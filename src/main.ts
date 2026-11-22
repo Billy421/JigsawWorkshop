@@ -1,6 +1,16 @@
 import './style.css';
 import { Bounds } from './core/Bounds';
 import { Jigsaw, resizeImageIfTooBig } from './core/Jigsaw';
+import {
+  ExtendedDirectoryHandle,
+  ensureDirectoryPermission,
+  findMatchingImageInDirectory,
+  isDirectoryPickerSupported,
+  listJgwPuzzles,
+  loadSavedDirectoryHandle,
+  pickPuzzleDirectory,
+  writeFileToDirectory,
+} from './core/PuzzleFolder';
 import { Settings } from './core/Settings';
 import { Sound } from './core/Sound';
 import {
@@ -47,6 +57,7 @@ class JigsawApp {
   private pendingImageName = 'sample.jpg';
   private pendingAspect = 1;
   private pendingWidthGreaterHeight = true;
+  private puzzleDirHandle: ExtendedDirectoryHandle | null = null;
 
   // Display flags
   private showImage = false;
@@ -123,6 +134,20 @@ class JigsawApp {
       const url = URL.createObjectURL(file);
       this.loadImageUrl(url, file.name, () => URL.revokeObjectURL(url));
     });
+
+    const btnFolder = document.getElementById('btn-folder') as HTMLButtonElement;
+    const btnEmptyFolder = document.getElementById('btn-empty-folder') as HTMLButtonElement;
+    if (isDirectoryPickerSupported()) {
+      const openFolder = () => { void this.openPuzzleFolderModal(false); };
+      btnFolder.addEventListener('click', openFolder);
+      btnEmptyFolder.addEventListener('click', openFolder);
+      document.getElementById('btn-folder-change')!.addEventListener('click', () => {
+        void this.openPuzzleFolderModal(true);
+      });
+    } else {
+      btnFolder.classList.add('hidden');
+      btnEmptyFolder.classList.add('hidden');
+    }
 
     document.getElementById('btn-open')!.addEventListener('click', () => { fileJgw.value = ''; fileJgw.click(); });
     fileJgw.addEventListener('change', () => {
@@ -347,36 +372,126 @@ class JigsawApp {
     }
   }
 
+  private async openPuzzleFolderModal(forcePick: boolean): Promise<void> {
+    let handle = forcePick ? null : this.puzzleDirHandle;
+    if (!handle && !forcePick) {
+      handle = await loadSavedDirectoryHandle();
+    }
+    if (handle) {
+      const ok = await ensureDirectoryPermission(handle, 'read', true);
+      if (!ok) handle = null;
+    }
+    if (!handle) {
+      handle = await pickPuzzleDirectory();
+      if (!handle) return;
+    }
+
+    this.puzzleDirHandle = handle;
+    const entries = await listJgwPuzzles(handle);
+
+    document.getElementById('folder-name')!.textContent = handle.name;
+    const listEl = document.getElementById('folder-list')!;
+    listEl.innerHTML = '';
+
+    if (entries.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'folder-empty';
+      empty.textContent = 'Keine .jgw-Dateien in diesem Ordner gefunden.';
+      listEl.appendChild(empty);
+    } else {
+      for (const entry of entries) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'folder-item';
+
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'folder-item-name';
+        nameSpan.textContent = entry.baseName;
+
+        const metaSpan = document.createElement('span');
+        metaSpan.className = entry.imageName ? 'folder-item-meta' : 'folder-item-meta missing';
+        metaSpan.textContent = entry.imageName ? `✓ ${entry.imageName.split('.').pop()}` : '⚠ Bild fehlt';
+
+        btn.append(nameSpan, metaSpan);
+        btn.addEventListener('click', async () => {
+          document.getElementById('modal-folder')!.classList.add('hidden');
+          const jgwFile = await entry.jgwHandle.getFile();
+          if (entry.imageHandle) {
+            const imgFile = await entry.imageHandle.getFile();
+            await this.loadJgwWithImage(jgwFile, imgFile);
+          } else {
+            await this.openJgwFile(jgwFile);
+          }
+        });
+        listEl.appendChild(btn);
+      }
+    }
+
+    document.getElementById('modal-folder')!.classList.remove('hidden');
+  }
+
+  private async loadJgwWithImage(jgwFile: File, imgFile: File): Promise<void> {
+    const buffer = await jgwFile.arrayBuffer();
+    const url = URL.createObjectURL(imgFile);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      try {
+        const canvasImg = resizeImageIfTooBig(img, this.maxTextureSize);
+        const { jigsaw } = Jigsaw.deserialize(jgwFile.name, buffer, canvasImg);
+        this.setJigsaw(jigsaw);
+      } catch (err) {
+        alert('Fehler beim Laden der .jgw-Datei: ' + (err as Error).message);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      alert('Zugehöriges Bild konnte nicht geladen werden.');
+    };
+    img.src = url;
+  }
+
   private async openJgwFile(file: File): Promise<void> {
-    const buffer = await file.arrayBuffer();
-    // Ask user for the corresponding image file
+    // If a puzzle folder is connected (or saved with permission), try finding the matching image automatically
+    let dir = this.puzzleDirHandle;
+    if (!dir && isDirectoryPickerSupported()) {
+      const saved = await loadSavedDirectoryHandle();
+      if (saved && (await ensureDirectoryPermission(saved, 'read', false))) {
+        dir = saved;
+        this.puzzleDirHandle = saved;
+      }
+    }
+    if (dir) {
+      const matchedImg = await findMatchingImageInDirectory(dir, file.name);
+      if (matchedImg) {
+        await this.loadJgwWithImage(file, matchedImg);
+        return;
+      }
+    }
+
+    // Fallback: ask user for the corresponding image file
     const imgInput = document.createElement('input');
     imgInput.type = 'file';
     imgInput.accept = 'image/*';
     imgInput.onchange = () => {
       const imgFile = imgInput.files?.[0];
       if (!imgFile) return;
-      const url = URL.createObjectURL(imgFile);
-      const img = new Image();
-      img.onload = () => {
-        URL.revokeObjectURL(url);
-        try {
-          const canvasImg = resizeImageIfTooBig(img, this.maxTextureSize);
-          const { jigsaw } = Jigsaw.deserialize(file.name, buffer, canvasImg);
-          this.setJigsaw(jigsaw);
-        } catch (err) {
-          alert('Fehler beim Laden der .jgw-Datei: ' + (err as Error).message);
-        }
-      };
-      img.src = url;
+      void this.loadJgwWithImage(file, imgFile);
     };
     alert('Bitte wähle jetzt das zugehörige Puzzle-Bild aus.');
     imgInput.click();
   }
 
-  private saveJgwFile(): void {
+  private async saveJgwFile(): Promise<void> {
     if (!this.jigsaw) return;
     const bytes = this.jigsaw.serialize();
+    if (this.puzzleDirHandle) {
+      const saved = await writeFileToDirectory(this.puzzleDirHandle, this.jigsaw.filename, bytes);
+      if (saved) {
+        this.updateStatus();
+        return;
+      }
+    }
     const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/octet-stream' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);

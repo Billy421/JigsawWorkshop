@@ -11,6 +11,7 @@
         <div class="toolbar-group">
           <button id="btn-new" class="btn btn-primary" title="Neues Puzzle aus Bild erstellen">Neu…</button>
           <button id="btn-sample" class="btn" title="Beispielbild laden">Beispiel</button>
+          <button id="btn-folder" class="btn" title="Puzzle-Ordner öffnen (.jgw + Bild automatisch)">Ordner…</button>
           <button id="btn-open" class="btn" title="Spielstand (.jgw) öffnen">Öffnen</button>
           <button id="btn-save" class="btn" title="Spielstand (.jgw) speichern" disabled>Speichern</button>
         </div>
@@ -54,6 +55,7 @@
           <p>Lade ein eigenes Bild oder starte direkt mit dem Beispielbild.</p>
           <div class="empty-actions">
             <button id="btn-empty-new" class="btn btn-primary">Bild wählen…</button>
+            <button id="btn-empty-folder" class="btn">Puzzle-Ordner öffnen…</button>
             <button id="btn-empty-sample" class="btn">Beispielbild starten</button>
           </div>
           <div class="shortcuts">
@@ -149,6 +151,23 @@
         <div class="modal-body" id="colors-body"></div>
         <div class="modal-footer">
           <button class="btn btn-primary" data-close="modal-colors">Fertig</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Puzzle Folder Modal -->
+    <div id="modal-folder" class="modal hidden">
+      <div class="modal-card modal-wide">
+        <div class="modal-header">
+          <h2>Puzzle-Ordner: <span id="folder-name">–</span></h2>
+          <button class="modal-close" data-close="modal-folder">×</button>
+        </div>
+        <div class="modal-body">
+          <div id="folder-list" class="folder-list"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-folder-change" class="btn">Anderen Ordner wählen…</button>
+          <button class="btn" data-close="modal-folder">Schließen</button>
         </div>
       </div>
     </div>
