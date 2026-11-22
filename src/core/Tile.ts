@@ -92,6 +92,11 @@ void main(void) {
   public get portion(): Rect { return this._portion; }
   public get destination(): Rect { return this._destination; }
 
+  private get tileSize(): number {
+    const avg = (this._width + this._height) * 0.5;
+    return avg > 0 ? avg : 180;
+  }
+
   public setDimensions(width: number, height: number, portion: Rect, destination: Rect): void {
     this._width = width;
     this._height = height;
@@ -114,7 +119,7 @@ void main(void) {
       return;
     }
 
-    const bevelW = 6.0;
+    const bevelW = Math.max(1.0, this.tileSize * 0.035);
     const highlightScale = 0.55;
     const shadowScale = 0.60;
     const vertCount = (n + 1) * 2;
@@ -284,11 +289,14 @@ void main(void) {
     if (this._glPrepared !== gl) this.prepare(gl);
 
     const tileMatrix = this.matrix.toMat4();
-    const shadowFar = mat4Multiply(tileMatrix, mat4Translation(6, 8, 0));
+    const s = this.tileSize;
+    const farX = s * 0.035;
+    const farY = s * 0.045;
+    const shadowFar = mat4Multiply(tileMatrix, mat4Translation(farX, farY, 0));
     const mvpFar = context.getMVP(shadowFar);
     PrimitiveRenderer.drawVaoTriangles(gl, mvpFar, rgba(0, 0, 0, 40), this._trianglesVAO!, this._triangles!.length * 3);
 
-    const shadowNear = mat4Multiply(tileMatrix, mat4Translation(3, 4, 0));
+    const shadowNear = mat4Multiply(tileMatrix, mat4Translation(farX * 0.5, farY * 0.5, 0));
     const mvpNear = context.getMVP(shadowNear);
     PrimitiveRenderer.drawVaoTriangles(gl, mvpNear, rgba(0, 0, 0, 65), this._trianglesVAO!, this._triangles!.length * 3);
   }
@@ -298,20 +306,23 @@ void main(void) {
     const mvp = context.getMVP(this.matrix.toMat4());
     const glowColor = rgba(255, 195, 25, 120);
     const coreColor = rgba(255, 250, 190, 245);
+    const s = this.tileSize;
+    const glowWidth = Math.max(1.0, s * 0.03);
+    const coreWidth = Math.max(0.5, s * 0.012);
 
     if (!this.topConnected && !this.rightConnected && !this.bottomConnected && !this.leftConnected && this._polygon.length > 0) {
-      PrimitiveRenderer.drawGlowPolyline(gl, mvp, this._polygon, true, 5.0, glowColor, 2.0, coreColor);
+      PrimitiveRenderer.drawGlowPolyline(gl, mvp, this._polygon, true, glowWidth, glowColor, coreWidth, coreColor);
       return;
     }
 
     if (!this.topConnected && this.topPath.length > 0)
-      PrimitiveRenderer.drawGlowPolyline(gl, mvp, this.topPath, false, 5.0, glowColor, 2.0, coreColor);
+      PrimitiveRenderer.drawGlowPolyline(gl, mvp, this.topPath, false, glowWidth, glowColor, coreWidth, coreColor);
     if (!this.rightConnected && this.rightPath.length > 0)
-      PrimitiveRenderer.drawGlowPolyline(gl, mvp, this.rightPath, false, 5.0, glowColor, 2.0, coreColor);
+      PrimitiveRenderer.drawGlowPolyline(gl, mvp, this.rightPath, false, glowWidth, glowColor, coreWidth, coreColor);
     if (!this.bottomConnected && this.bottomPath.length > 0)
-      PrimitiveRenderer.drawGlowPolyline(gl, mvp, this.bottomPath, false, 5.0, glowColor, 2.0, coreColor);
+      PrimitiveRenderer.drawGlowPolyline(gl, mvp, this.bottomPath, false, glowWidth, glowColor, coreWidth, coreColor);
     if (!this.leftConnected && this.leftPath.length > 0)
-      PrimitiveRenderer.drawGlowPolyline(gl, mvp, this.leftPath, false, 5.0, glowColor, 2.0, coreColor);
+      PrimitiveRenderer.drawGlowPolyline(gl, mvp, this.leftPath, false, glowWidth, glowColor, coreWidth, coreColor);
   }
 
   public drawConnections(context: RenderContext): void {
