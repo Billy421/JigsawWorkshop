@@ -1,0 +1,839 @@
+import './style.css';
+import { Bounds } from './core/Bounds';
+import { Jigsaw, resizeImageIfTooBig } from './core/Jigsaw';
+import { Settings } from './core/Settings';
+import { Sound } from './core/Sound';
+import {
+  TilePathMethod,
+  TilePathMethodClassic,
+  TilePathMethodExperimental,
+  TilePathMethodOnePoint,
+} from './core/TilePathMethod';
+import {
+  Color,
+  Matrix2D,
+  Point,
+  colorToHex,
+  hexToColor,
+  mat4Multiply,
+  mat4OrthoOffCenter,
+  mat4Translation,
+  rgba,
+} from './core/types';
+import { PrimitiveRenderer } from './gl/PrimitiveRenderer';
+import { RenderContext } from './gl/RenderContext';
+
+class JigsawApp {
+  private canvas: HTMLCanvasElement;
+  private gl: WebGL2RenderingContext;
+  private maxTextureSize = 2048;
+
+  private jigsaw: Jigsaw | null = null;
+  private viewMatrix = new Matrix2D();
+
+  // Interaction state
+  private leftDown = false;
+  private rightDown = false;
+  private middleDown = false;
+  private lastPosDevice: Point = { x: 0, y: 0 };
+  private mousePosWorld: Point = { x: 0, y: 0 };
+  private selectStart: Point = { x: 0, y: 0 };
+  private selectEnd: Point = { x: 0, y: 0 };
+  private tdx = 0;
+  private tdy = 0;
+
+  // Pending new image
+  private pendingImage: HTMLImageElement | null = null;
+  private pendingImageName = 'sample.jpg';
+
+  // Display flags
+  private showImage = false;
+  private showCutLines = Settings.instance.showCutLines;
+  private showBoxBackground = true;
+  private showConnections = false;
+
+  // UI elements
+  private emptyState = document.getElementById('empty-state')!;
+  private statusText = document.getElementById('status-text')!;
+  private boxButtonsContainer = document.getElementById('box-buttons')!;
+
+  constructor() {
+    this.canvas = document.getElementById('gl-canvas') as HTMLCanvasElement;
+    const gl = this.canvas.getContext('webgl2', { antialias: true, alpha: false });
+    if (!gl) {
+      alert('WebGL 2 wird von diesem Browser nicht unterstützt.');
+      throw new Error('WebGL 2 not supported');
+    }
+    this.gl = gl;
+    this.maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 2048;
+
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.disable(gl.DEPTH_TEST);
+    PrimitiveRenderer.ensureInitialized(gl);
+
+    this.initUI();
+    this.initEvents();
+    this.resizeCanvas();
+
+    Sound.preload();
+    TilePathMethod.loadBuiltInStyles().then(() => {
+      this.populateStyleSelect();
+    });
+
+    // Edge auto-scroll timer (50ms, matching Form1)
+    window.setInterval(() => this.onTimer(), 50);
+    this.draw();
+  }
+
+  private initUI(): void {
+    const chkImage = document.getElementById('chk-image') as HTMLInputElement;
+    const chkCutLines = document.getElementById('chk-cutlines') as HTMLInputElement;
+    const chkBoxBg = document.getElementById('chk-boxbg') as HTMLInputElement;
+    const chkConnections = document.getElementById('chk-connections') as HTMLInputElement;
+
+    chkCutLines.checked = this.showCutLines;
+
+    chkImage.addEventListener('change', () => { this.showImage = chkImage.checked; this.draw(); });
+    chkCutLines.addEventListener('change', () => {
+      this.showCutLines = chkCutLines.checked;
+      Settings.instance.showCutLines = this.showCutLines;
+      this.draw();
+    });
+    chkBoxBg.addEventListener('change', () => { this.showBoxBackground = chkBoxBg.checked; this.draw(); });
+    chkConnections.addEventListener('change', () => { this.showConnections = chkConnections.checked; this.draw(); });
+
+    const fileImage = document.getElementById('file-image') as HTMLInputElement;
+    const fileJgw = document.getElementById('file-jgw') as HTMLInputElement;
+    const fileJpt = document.getElementById('file-jpt') as HTMLInputElement;
+
+    const openImagePicker = () => { fileImage.value = ''; fileImage.click(); };
+    document.getElementById('btn-new')!.addEventListener('click', openImagePicker);
+    document.getElementById('btn-empty-new')!.addEventListener('click', openImagePicker);
+
+    const loadSample = () => this.loadImageUrl('./sample.jpg', 'Tuscany.jpg');
+    document.getElementById('btn-sample')!.addEventListener('click', loadSample);
+    document.getElementById('btn-empty-sample')!.addEventListener('click', loadSample);
+
+    fileImage.addEventListener('change', () => {
+      const file = fileImage.files?.[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      this.loadImageUrl(url, file.name, () => URL.revokeObjectURL(url));
+    });
+
+    document.getElementById('btn-open')!.addEventListener('click', () => { fileJgw.value = ''; fileJgw.click(); });
+    fileJgw.addEventListener('change', () => {
+      const file = fileJgw.files?.[0];
+      if (file) this.openJgwFile(file);
+    });
+
+    document.getElementById('btn-save')!.addEventListener('click', () => this.saveJgwFile());
+
+    document.getElementById('btn-view-all')!.addEventListener('click', () => { this.viewAll(); this.draw(); });
+    document.getElementById('btn-view-loose')!.addEventListener('click', () => { this.viewTileGroups(); this.draw(); });
+    document.getElementById('btn-view-1to1')!.addEventListener('click', () => { this.view1To1(); this.draw(); });
+
+    document.getElementById('btn-hint')!.addEventListener('click', () => {
+      this.jigsaw?.hint();
+      this.draw();
+    });
+    document.getElementById('btn-edges')!.addEventListener('click', () => {
+      this.jigsaw?.moveEdgeTilesToBox(9);
+      this.draw();
+    });
+    document.getElementById('btn-unrotate')!.addEventListener('click', () => {
+      this.jigsaw?.unrotateTiles();
+      this.draw();
+    });
+
+    // Modals close buttons
+    document.querySelectorAll('[data-close]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const id = (el as HTMLElement).dataset.close!;
+        document.getElementById(id)?.classList.add('hidden');
+      });
+    });
+
+    // New puzzle modal controls
+    const nxInput = document.getElementById('new-nx') as HTMLInputElement;
+    const nyInput = document.getElementById('new-ny') as HTMLInputElement;
+    const gridInput = document.getElementById('new-grid') as HTMLInputElement;
+    const rotInput = document.getElementById('new-rotate') as HTMLInputElement;
+    gridInput.checked = Settings.instance.moveTilesToGrid;
+    rotInput.checked = Settings.instance.rotateTiles;
+
+    const updateNewPreview = () => {
+      const nx = parseInt(nxInput.value, 10);
+      const ny = parseInt(nyInput.value, 10);
+      document.getElementById('new-nx-val')!.textContent = String(nx);
+      document.getElementById('new-ny-val')!.textContent = String(ny);
+      document.getElementById('new-total')!.textContent = String(nx * ny);
+      this.drawNewPuzzlePreview(nx, ny);
+    };
+    nxInput.addEventListener('input', updateNewPreview);
+    nyInput.addEventListener('input', updateNewPreview);
+
+    document.getElementById('btn-create-puzzle')!.addEventListener('click', () => {
+      if (!this.pendingImage) return;
+      const nx = parseInt(nxInput.value, 10);
+      const ny = parseInt(nyInput.value, 10);
+      const moveToGrid = gridInput.checked;
+      const rotate = rotInput.checked;
+      Settings.instance.moveTilesToGrid = moveToGrid;
+      Settings.instance.rotateTiles = rotate;
+
+      const styleIdx = (document.getElementById('new-style') as HTMLSelectElement).selectedIndex;
+      const style = TilePathMethod.styles[styleIdx];
+      if (style) TilePathMethod.current = style.method;
+
+      const canvasImg = resizeImageIfTooBig(this.pendingImage, this.maxTextureSize);
+      this.setJigsaw(Jigsaw.createNew(this.pendingImageName, canvasImg, nx, ny, moveToGrid, rotate, true));
+      document.getElementById('modal-new')!.classList.add('hidden');
+    });
+
+    // Path editor
+    document.getElementById('btn-path-editor')!.addEventListener('click', () => this.openPathEditor());
+    document.getElementById('path-method')!.addEventListener('change', (e) => {
+      const val = (e.target as HTMLSelectElement).value;
+      const found = TilePathMethod.methods.find((m) => m.name === val);
+      if (found) {
+        TilePathMethod.current = found;
+        this.renderPathControls();
+        this.drawPathPreview();
+      }
+    });
+    document.getElementById('btn-path-random')!.addEventListener('click', () => {
+      TilePathMethod.newRandom();
+      this.drawPathPreview();
+    });
+    document.getElementById('btn-path-default')!.addEventListener('click', () => {
+      TilePathMethod.current.setDefault();
+      this.renderPathControls();
+      this.drawPathPreview();
+    });
+    document.getElementById('btn-path-import')!.addEventListener('click', () => { fileJpt.value = ''; fileJpt.click(); });
+    fileJpt.addEventListener('change', async () => {
+      const file = fileJpt.files?.[0];
+      if (!file) return;
+      const xml = await file.text();
+      const method = TilePathMethod.deserializeXml(xml);
+      if (method) {
+        TilePathMethod.current = method;
+        (document.getElementById('path-method') as HTMLSelectElement).value = method.name;
+        this.renderPathControls();
+        this.drawPathPreview();
+      }
+    });
+    document.getElementById('btn-path-export')!.addEventListener('click', () => {
+      const xml = TilePathMethod.current.serializeXml();
+      const blob = new Blob([xml], { type: 'application/xml' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${TilePathMethod.current.name}.jpt`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    // Colors modal
+    document.getElementById('btn-colors')!.addEventListener('click', () => this.openColorsModal());
+  }
+
+  private populateStyleSelect(): void {
+    const sel = document.getElementById('new-style') as HTMLSelectElement;
+    sel.innerHTML = '';
+    for (const st of TilePathMethod.styles) {
+      const opt = document.createElement('option');
+      opt.textContent = st.name;
+      sel.appendChild(opt);
+    }
+  }
+
+  private loadImageUrl(url: string, name: string, onDone?: () => void): void {
+    const img = new Image();
+    img.onload = () => {
+      this.pendingImage = img;
+      this.pendingImageName = name;
+      onDone?.();
+
+      // Compute sensible default Nx/Ny based on aspect ratio
+      const aspect = img.naturalWidth / (img.naturalHeight || 1);
+      const defaultNx = Math.max(4, Math.min(20, Math.round(Math.sqrt(60 * aspect))));
+      const defaultNy = Math.max(3, Math.min(20, Math.round(defaultNx / aspect)));
+      (document.getElementById('new-nx') as HTMLInputElement).value = String(defaultNx);
+      (document.getElementById('new-ny') as HTMLInputElement).value = String(defaultNy);
+      document.getElementById('new-nx-val')!.textContent = String(defaultNx);
+      document.getElementById('new-ny-val')!.textContent = String(defaultNy);
+      document.getElementById('new-total')!.textContent = String(defaultNx * defaultNy);
+
+      this.drawNewPuzzlePreview(defaultNx, defaultNy);
+      document.getElementById('modal-new')!.classList.remove('hidden');
+    };
+    img.onerror = () => {
+      alert('Bild konnte nicht geladen werden.');
+      onDone?.();
+    };
+    img.src = url;
+  }
+
+  private drawNewPuzzlePreview(nx: number, ny: number): void {
+    const canvas = document.getElementById('new-preview-canvas') as HTMLCanvasElement;
+    const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!this.pendingImage) return;
+
+    const iw = this.pendingImage.naturalWidth;
+    const ih = this.pendingImage.naturalHeight;
+    const scale = Math.min(canvas.width / iw, canvas.height / ih);
+    const dw = iw * scale;
+    const dh = ih * scale;
+    const ox = (canvas.width - dw) / 2;
+    const oy = (canvas.height - dh) / 2;
+
+    ctx.drawImage(this.pendingImage, ox, oy, dw, dh);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = 1;
+    for (let x = 1; x < nx; x++) {
+      const px = ox + (dw * x) / nx;
+      ctx.beginPath(); ctx.moveTo(px, oy); ctx.lineTo(px, oy + dh); ctx.stroke();
+    }
+    for (let y = 1; y < ny; y++) {
+      const py = oy + (dh * y) / ny;
+      ctx.beginPath(); ctx.moveTo(ox, py); ctx.lineTo(ox + dw, py); ctx.stroke();
+    }
+  }
+
+  private async openJgwFile(file: File): Promise<void> {
+    const buffer = await file.arrayBuffer();
+    // Ask user for the corresponding image file
+    const imgInput = document.createElement('input');
+    imgInput.type = 'file';
+    imgInput.accept = 'image/*';
+    imgInput.onchange = () => {
+      const imgFile = imgInput.files?.[0];
+      if (!imgFile) return;
+      const url = URL.createObjectURL(imgFile);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        try {
+          const canvasImg = resizeImageIfTooBig(img, this.maxTextureSize);
+          const { jigsaw } = Jigsaw.deserialize(file.name, buffer, canvasImg);
+          this.setJigsaw(jigsaw);
+        } catch (err) {
+          alert('Fehler beim Laden der .jgw-Datei: ' + (err as Error).message);
+        }
+      };
+      img.src = url;
+    };
+    alert('Bitte wähle jetzt das zugehörige Puzzle-Bild aus.');
+    imgInput.click();
+  }
+
+  private saveJgwFile(): void {
+    if (!this.jigsaw) return;
+    const bytes = this.jigsaw.serialize();
+    const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/octet-stream' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = this.jigsaw.filename;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  private setJigsaw(jigsaw: Jigsaw): void {
+    if (this.jigsaw) this.jigsaw.dispose();
+    this.jigsaw = jigsaw;
+    this.jigsaw.onTileGroupsLeftChanged = () => this.updateStatus();
+    this.emptyState.classList.add('hidden');
+    this.updateToolbarEnabled(true);
+    this.updateStatus();
+    this.viewAll();
+    this.draw();
+  }
+
+  private updateToolbarEnabled(enabled: boolean): void {
+    for (const id of ['btn-save', 'btn-view-all', 'btn-view-loose', 'btn-view-1to1', 'btn-hint', 'btn-edges', 'btn-unrotate']) {
+      (document.getElementById(id) as HTMLButtonElement).disabled = !enabled;
+    }
+  }
+
+  private updateStatus(): void {
+    if (!this.jigsaw) {
+      this.statusText.textContent = 'Kein Puzzle geladen';
+      return;
+    }
+    const name = this.jigsaw.filename.replace(/\.jgw$/i, '');
+    const total = this.jigsaw.nx * this.jigsaw.ny;
+    const left = this.jigsaw.getTileGroupsLeft();
+    this.statusText.textContent = `${name} • ${this.jigsaw.nx}×${this.jigsaw.ny}=${total} (${left} Gruppen)`;
+  }
+
+  private adjustBoxButtons(): void {
+    this.boxButtonsContainer.innerHTML = '';
+    if (!this.jigsaw) return;
+    const counts = this.jigsaw.getBoxCounts();
+    for (let i = 0; i < 9; i++) {
+      if (counts[i] <= 0) continue;
+      const boxId = i + 1;
+      const c = this.jigsaw.getBoxColor(boxId);
+      const btn = document.createElement('button');
+      btn.className = 'box-btn';
+      btn.textContent = String(boxId);
+      btn.title = `Box ${boxId} (${counts[i]} Gruppen)`;
+      btn.style.borderColor = `rgb(${c.r}, ${c.g}, ${c.b})`;
+      btn.style.color = `rgb(${c.r}, ${c.g}, ${c.b})`;
+      btn.style.background = `rgba(${c.r}, ${c.g}, ${c.b}, 0.2)`;
+      btn.addEventListener('click', () => {
+        this.viewBox(boxId);
+        this.draw();
+      });
+      this.boxButtonsContainer.appendChild(btn);
+    }
+  }
+
+  private initEvents(): void {
+    window.addEventListener('resize', () => {
+      this.resizeCanvas();
+      this.draw();
+    });
+
+    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    this.canvas.addEventListener('mousedown', (e) => this.onMouseDown(e));
+    window.addEventListener('mousemove', (e) => this.onMouseMove(e));
+    window.addEventListener('mouseup', (e) => this.onMouseUp(e));
+    this.canvas.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
+    window.addEventListener('keydown', (e) => this.onKeyDown(e));
+  }
+
+  private resizeCanvas(): void {
+    const rect = this.canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    this.canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+    this.canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+  }
+
+  private getDevicePos(e: MouseEvent): Point {
+    const rect = this.canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  private deviceToWorld(p: Point): Point {
+    const inv = this.viewMatrix.clone();
+    inv.invert();
+    return inv.transformPoint(p);
+  }
+
+  private onMouseDown(e: MouseEvent): void {
+    if (!this.jigsaw) return;
+    const posDev = this.getDevicePos(e);
+    const posWorld = this.deviceToWorld(posDev);
+
+    if (e.button === 0) {
+      this.leftDown = true;
+      this.jigsaw.unselectBox();
+      if (e.shiftKey) {
+        this.jigsaw.toggleSelectionIfHit(posWorld);
+      } else {
+        this.jigsaw.select(posWorld);
+        if (!this.jigsaw.selected) {
+          this.jigsaw.unselectAll();
+          this.jigsaw.selectBox(posWorld);
+        }
+      }
+      this.selectStart = { ...posDev };
+      this.selectEnd = { ...posDev };
+    } else if (e.button === 2) {
+      this.rightDown = true;
+    } else if (e.button === 1) {
+      e.preventDefault();
+      this.middleDown = true;
+      this.jigsaw.unselectBox();
+      this.jigsaw.toggleSelectionIfHit(posWorld);
+      this.selectStart = { ...posDev };
+      this.selectEnd = { ...posDev };
+    }
+
+    this.lastPosDevice = posDev;
+    this.draw();
+  }
+
+  private onMouseMove(e: MouseEvent): void {
+    if (!this.jigsaw) return;
+    const posDev = this.getDevicePos(e);
+    const inv = this.viewMatrix.clone();
+    inv.invert();
+    this.mousePosWorld = inv.transformPoint(posDev);
+    const lastWorld = inv.transformPoint(this.lastPosDevice);
+
+    const selected = this.jigsaw.selected;
+
+    if (this.rightDown) {
+      this.moveAll(posDev.x - this.lastPosDevice.x, posDev.y - this.lastPosDevice.y, e.ctrlKey);
+      if (selected) {
+        const dx = this.mousePosWorld.x - lastWorld.x;
+        const dy = this.mousePosWorld.y - lastWorld.y;
+        if (selected.isSelected) this.jigsaw.moveSelectedTileGroups(dx, dy);
+        else this.jigsaw.moveSelectedTileGroup(dx, dy);
+      }
+      this.lastPosDevice = posDev;
+      this.draw();
+      return;
+    }
+
+    if (!selected || e.ctrlKey) {
+      if (this.leftDown || this.middleDown) {
+        if (e.shiftKey || this.middleDown) {
+          this.selectEnd = posDev;
+        } else {
+          if (!this.jigsaw.selectedBox || e.ctrlKey) {
+            this.moveAll(posDev.x - this.lastPosDevice.x, posDev.y - this.lastPosDevice.y, e.ctrlKey);
+          } else {
+            this.jigsaw.selectedBox.move(this.mousePosWorld.x - lastWorld.x, this.mousePosWorld.y - lastWorld.y);
+          }
+        }
+        this.draw();
+      }
+      this.lastPosDevice = posDev;
+      return;
+    }
+
+    // Edge auto-scroll
+    const rect = this.canvas.getBoundingClientRect();
+    const margin = 15;
+    if (posDev.x < margin) this.tdx = Math.min(margin, margin - posDev.x);
+    else if (posDev.x > rect.width - margin) this.tdx = Math.max(-margin, rect.width - margin - posDev.x);
+    else this.tdx = 0;
+
+    if (posDev.y < margin) this.tdy = Math.min(margin, margin - posDev.y);
+    else if (posDev.y > rect.height - margin) this.tdy = Math.max(-margin, rect.height - margin - posDev.y);
+    else this.tdy = 0;
+
+    const dx = this.mousePosWorld.x - lastWorld.x;
+    const dy = this.mousePosWorld.y - lastWorld.y;
+    if (selected.isSelected) this.jigsaw.moveSelectedTileGroups(dx, dy);
+    else this.jigsaw.moveSelectedTileGroup(dx, dy);
+
+    this.lastPosDevice = posDev;
+    this.draw();
+  }
+
+  private onMouseUp(e: MouseEvent): void {
+    if (e.button === 2) {
+      this.rightDown = false;
+      return;
+    }
+    this.tdx = 0;
+    this.tdy = 0;
+    if (!this.jigsaw) return;
+
+    const eps = 1e-6;
+    if (Math.abs(this.selectStart.x - this.selectEnd.x) > eps && Math.abs(this.selectStart.y - this.selectEnd.y) > eps) {
+      const p1 = this.deviceToWorld(this.selectStart);
+      const p2 = this.deviceToWorld(this.selectEnd);
+      this.jigsaw.toggleSelectionIfEnclosed(
+        Math.min(p1.x, p2.x),
+        Math.min(p1.y, p2.y),
+        Math.max(p1.x, p2.x),
+        Math.max(p1.y, p2.y)
+      );
+    }
+    const posDev = this.getDevicePos(e);
+    this.selectStart = posDev;
+    this.selectEnd = posDev;
+
+    this.leftDown = false;
+    this.middleDown = false;
+
+    if (this.jigsaw.selected) {
+      this.jigsaw.checkMatch();
+      this.jigsaw.unselectTile();
+    }
+    this.draw();
+  }
+
+  private onWheel(e: WheelEvent): void {
+    if (!this.jigsaw) return;
+    e.preventDefault();
+
+    const posDev = this.getDevicePos(e);
+    const posWorld = this.deviceToWorld(posDev);
+
+    let selected = null;
+    if (!e.ctrlKey) {
+      if (this.jigsaw.selected) {
+        selected = this.jigsaw.selected;
+      } else {
+        const hitTile = this.jigsaw.hit(posWorld);
+        if (hitTile) selected = hitTile.tileGroup;
+      }
+    }
+
+    // Normalize wheel delta (browser deltaY is positive when scrolling down, opposite of WinForms e.Delta)
+    const delta = -Math.sign(e.deltaY) * 120;
+
+    if (!selected) {
+      const b = e.altKey ? 0.9999 : 0.9995;
+      const scale = delta < 0 ? 1 / Math.pow(b, delta) : Math.pow(b, -delta);
+      this.viewMatrix.translate(posWorld.x, posWorld.y);
+      this.viewMatrix.scale(scale, scale);
+      this.viewMatrix.translate(-posWorld.x, -posWorld.y);
+      this.draw();
+      return;
+    }
+
+    selected.rotate(posWorld.x, posWorld.y, (delta / -120) * (360 / 32));
+    this.draw();
+  }
+
+  private onKeyDown(e: KeyboardEvent): void {
+    if (!this.jigsaw) return;
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+    if (e.key >= '0' && e.key <= '9') {
+      const box = parseInt(e.key, 10);
+      this.jigsaw.moveToBoxAt(this.mousePosWorld, box);
+      this.draw();
+    }
+  }
+
+  private moveAll(tdx: number, tdy: number, ctrlKey: boolean): void {
+    this.viewMatrix.translate(tdx, tdy, 'append');
+    const mtdx = tdx / this.viewMatrix.m11;
+    const mtdy = tdy / this.viewMatrix.m22;
+    if (this.jigsaw?.selected && !ctrlKey) {
+      if (this.jigsaw.selected.isSelected) this.jigsaw.moveSelectedTileGroups(-mtdx, -mtdy);
+      else this.jigsaw.moveSelectedTileGroup(-mtdx, -mtdy);
+    }
+  }
+
+  private onTimer(): void {
+    if (Math.abs(this.tdx) < 1e-6 && Math.abs(this.tdy) < 1e-6) return;
+    this.moveAll(this.tdx, this.tdy, false);
+    this.draw();
+  }
+
+  private viewAll(): void {
+    if (!this.jigsaw) return;
+    this.viewTransform(this.jigsaw.calculateBounds());
+  }
+
+  private viewTileGroups(): void {
+    if (!this.jigsaw) return;
+    this.viewTransform(this.jigsaw.calculateBoundsTileGroups());
+  }
+
+  private viewBox(boxId: number): void {
+    if (!this.jigsaw) return;
+    this.viewTransform(this.jigsaw.calculateBoundsBox(boxId));
+  }
+
+  private view1To1(): void {
+    const scaleX = 1 / this.viewMatrix.m11;
+    const scaleY = 1 / this.viewMatrix.m22;
+    const rect = this.canvas.getBoundingClientRect();
+    const centerWorld = this.deviceToWorld({ x: rect.width / 2, y: rect.height / 2 });
+    this.viewMatrix.translate(centerWorld.x, centerWorld.y);
+    this.viewMatrix.scale(scaleX, scaleY);
+    this.viewMatrix.translate(-centerWorld.x, -centerWorld.y);
+  }
+
+  private viewTransform(bounds: Bounds | null): void {
+    if (!bounds || bounds.width <= 0 || bounds.height <= 0) return;
+    const margin = 10;
+    const rect = this.canvas.getBoundingClientRect();
+    const sx = (rect.width - 2 * margin) / bounds.width;
+    const sy = (rect.height - 2 * margin) / bounds.height;
+    const s = Math.min(sx, sy);
+
+    this.viewMatrix.reset();
+    this.viewMatrix.translate(margin, margin);
+    this.viewMatrix.scale(s, s);
+    this.viewMatrix.translate(-bounds.xMin, -bounds.yMin);
+  }
+
+  private draw(): void {
+    this.adjustBoxButtons();
+    const gl = this.gl;
+    const rect = this.canvas.getBoundingClientRect();
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+
+    if (this.jigsaw) {
+      const proj = mat4OrthoOffCenter(0, rect.width, rect.height, 0, -1, 1);
+      const view = mat4Multiply(this.viewMatrix.toMat4(), mat4Translation(0.375, 0.375, 0));
+      const context = new RenderContext(gl, proj, view, rect.width, rect.height);
+      this.jigsaw.draw(context, this.showImage, this.showCutLines, this.showBoxBackground, this.showConnections);
+    } else {
+      const bc = Settings.instance.backColor;
+      gl.clearColor(bc.r / 255, bc.g / 255, bc.b / 255, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+
+    // Marquee selection rectangle
+    const eps = 1e-6;
+    if (Math.abs(this.selectStart.x - this.selectEnd.x) > eps && Math.abs(this.selectStart.y - this.selectEnd.y) > eps) {
+      const x = Math.min(this.selectStart.x, this.selectEnd.x);
+      const y = Math.min(this.selectStart.y, this.selectEnd.y);
+      const w = Math.abs(this.selectEnd.x - this.selectStart.x);
+      const h = Math.abs(this.selectEnd.y - this.selectStart.y);
+      const screenMVP = mat4OrthoOffCenter(0, rect.width, rect.height, 0, -1, 1);
+      const c1 = rgba(255, 255, 100, 150);
+      const c2 = rgba(255, 255, 100, 100);
+      const c3 = rgba(255, 255, 100, 50);
+
+      PrimitiveRenderer.drawRectangle(gl, screenMVP, c1, x, y, w, h);
+      PrimitiveRenderer.drawRectangle(gl, screenMVP, c2, x + 1, y + 1, w - 2, h - 2);
+      PrimitiveRenderer.drawRectangle(gl, screenMVP, c3, x + 2, y + 2, w - 4, h - 4);
+      PrimitiveRenderer.drawRectangle(gl, screenMVP, c2, x - 1, y - 1, w + 2, h + 2);
+    }
+  }
+
+  // --- Path Editor ---
+  private openPathEditor(): void {
+    (document.getElementById('path-method') as HTMLSelectElement).value = TilePathMethod.current.name;
+    this.renderPathControls();
+    this.drawPathPreview();
+    document.getElementById('modal-path')!.classList.remove('hidden');
+  }
+
+  private renderPathControls(): void {
+    const container = document.getElementById('path-controls')!;
+    container.innerHTML = '';
+    const m = TilePathMethod.current;
+
+    const addPct = (label: string, get: () => number, set: (v: number) => void) => {
+      const row = document.createElement('div');
+      row.className = 'param-row';
+      row.innerHTML = `<span>${label}</span>`;
+      const inp = document.createElement('input');
+      inp.type = 'number'; inp.min = '0'; inp.max = '100'; inp.step = '5';
+      inp.value = String(Math.round(get() * 100));
+      inp.addEventListener('input', () => {
+        set(Math.max(0, Math.min(100, Number(inp.value) || 0)) / 100);
+        this.drawPathPreview();
+      });
+      row.appendChild(inp);
+      container.appendChild(row);
+    };
+
+    const addInt = (label: string, get: () => number, set: (v: number) => void) => {
+      const row = document.createElement('div');
+      row.className = 'param-row';
+      row.innerHTML = `<span>${label}</span>`;
+      const inp = document.createElement('input');
+      inp.type = 'number'; inp.min = '0'; inp.max = '10'; inp.step = '1';
+      inp.value = String(get());
+      inp.addEventListener('input', () => {
+        set(Math.max(0, Math.min(10, parseInt(inp.value, 10) || 0)));
+        this.drawPathPreview();
+      });
+      row.appendChild(inp);
+      container.appendChild(row);
+    };
+
+    if (m instanceof TilePathMethodClassic) {
+      addPct('Excess', () => m._excess, (v) => (m._excess = v));
+      addPct('Variance', () => m._variance, (v) => (m._variance = v));
+      addPct('Middle', () => m._middle, (v) => (m._middle = v));
+      addPct('Height Min', () => m._heightMin, (v) => (m._heightMin = v));
+      addPct('Height Max', () => m._heightMax, (v) => (m._heightMax = v));
+      addPct('Base Min', () => m._baseMin, (v) => (m._baseMin = v));
+      addPct('Base Max', () => m._baseMax, (v) => (m._baseMax = v));
+      addPct('Waist Min', () => m._waistMin, (v) => (m._waistMin = v));
+      addPct('Waist Max', () => m._waistMax, (v) => (m._waistMax = v));
+      addPct('Breadth Min', () => m._breadthMin, (v) => (m._breadthMin = v));
+      addPct('Breadth Max', () => m._breadthMax, (v) => (m._breadthMax = v));
+      addPct('Wing Min', () => m._wingMin, (v) => (m._wingMin = v));
+      addPct('Wing Max', () => m._wingMax, (v) => (m._wingMax = v));
+      addPct('Flap Min', () => m._flapMin, (v) => (m._flapMin = v));
+      addPct('Flap Max', () => m._flapMax, (v) => (m._flapMax = v));
+      addInt('Interpolations', () => m._interpolations, (v) => (m._interpolations = v));
+    } else if (m instanceof TilePathMethodOnePoint) {
+      addPct('Excess', () => m._excess, (v) => (m._excess = v));
+      addPct('Variance', () => m._variance, (v) => (m._variance = v));
+      addPct('Middle', () => m._middle, (v) => (m._middle = v));
+      addPct('Height Min', () => m._heightMin, (v) => (m._heightMin = v));
+      addPct('Height Max', () => m._heightMax, (v) => (m._heightMax = v));
+      addInt('Interpolations', () => m._interpolations, (v) => (m._interpolations = v));
+    } else if (m instanceof TilePathMethodExperimental) {
+      addPct('Excess', () => m._excess, (v) => (m._excess = v));
+      addPct('Variance', () => m._variance, (v) => (m._variance = v));
+      addPct('Middle Min', () => m._middleMin, (v) => (m._middleMin = v));
+      addPct('Middle Max', () => m._middleMax, (v) => (m._middleMax = v));
+      addPct('Height Min', () => m._heightMin, (v) => (m._heightMin = v));
+      addPct('Height Max', () => m._heightMax, (v) => (m._heightMax = v));
+      addPct('Base Min', () => m._baseMin, (v) => (m._baseMin = v));
+      addPct('Base Max', () => m._baseMax, (v) => (m._baseMax = v));
+      addInt('Interpolations', () => m._interpolations, (v) => (m._interpolations = v));
+    }
+  }
+
+  private drawPathPreview(): void {
+    const canvas = document.getElementById('path-preview-canvas') as HTMLCanvasElement;
+    const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    TilePathMethod.resetRandom();
+    const poly = TilePathMethod.current.getPolygon(canvas.width - 20, canvas.height - 20);
+    if (poly.length < 3) return;
+
+    ctx.save();
+    ctx.translate(10, 10);
+    ctx.beginPath();
+    ctx.moveTo(poly[0].x, poly[0].y);
+    for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(76, 139, 245, 0.35)';
+    ctx.fill();
+    ctx.strokeStyle = '#e6e9ef';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // --- Colors Modal ---
+  private openColorsModal(): void {
+    const body = document.getElementById('colors-body')!;
+    body.innerHTML = '';
+
+    const addColorRow = (label: string, get: () => Color, set: (c: Color) => void) => {
+      const row = document.createElement('div');
+      row.className = 'color-row';
+      row.innerHTML = `<span>${label}</span>`;
+      const inputs = document.createElement('div');
+      inputs.className = 'color-inputs';
+
+      const colorInp = document.createElement('input');
+      colorInp.type = 'color';
+      colorInp.value = colorToHex(get());
+
+      const alphaInp = document.createElement('input');
+      alphaInp.type = 'range';
+      alphaInp.min = '0';
+      alphaInp.max = '255';
+      alphaInp.value = String(get().a);
+
+      const update = () => {
+        set(hexToColor(colorInp.value, parseInt(alphaInp.value, 10)));
+        this.draw();
+      };
+      colorInp.addEventListener('input', update);
+      alphaInp.addEventListener('input', update);
+
+      inputs.appendChild(colorInp);
+      inputs.appendChild(alphaInp);
+      row.appendChild(inputs);
+      body.appendChild(row);
+    };
+
+    addColorRow('Hintergrund / Bild-Deckkraft', () => Settings.instance.backColor, (c) => (Settings.instance.backColor = c));
+    for (let i = 1; i <= 9; i++) {
+      const idx = i;
+      addColorRow(`Box ${idx}`, () => Settings.instance.getBoxColor(idx), (c) => Settings.instance.setBoxColor(idx, c));
+    }
+
+    document.getElementById('modal-colors')!.classList.remove('hidden');
+  }
+}
+
+new JigsawApp();

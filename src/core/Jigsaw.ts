@@ -1,0 +1,874 @@
+import { BinaryReader, BinaryWriter } from './BinaryIO';
+import { Bounds } from './Bounds';
+import { Box } from './Box';
+import { Intersect } from './Intersect';
+import { Settings } from './Settings';
+import { Tile } from './Tile';
+import { TileGroup } from './TileGroup';
+import { TilePathMethod } from './TilePathMethod';
+import { Color, Matrix2D, Point, Rect } from './types';
+import { RenderContext } from '../gl/RenderContext';
+import { Texture } from '../gl/Texture';
+
+export class Jigsaw {
+  public filename: string;
+  public readonly pictureName: string;
+  public readonly image: HTMLCanvasElement;
+
+  private readonly _tileGroups: TileGroup[] = [];
+  private readonly _boxes: Box[] = [];
+  private readonly _boxesOrdered: Box[] = [];
+  private _selectedBox: Box | null = null;
+
+  public readonly nx: number;
+  public readonly ny: number;
+  public readonly width: number;
+  public readonly height: number;
+
+  private readonly _matrix: Matrix2D;
+  private _imageTexture: Texture | null = null;
+  private _selected: TileGroup | null = null;
+  private _selectedTile: Tile | null = null;
+  private _tileGroupsLeft = 0;
+
+  public onTileGroupsLeftChanged: ((left: number) => void) | null = null;
+
+  public static createNew(
+    name: string,
+    image: HTMLCanvasElement,
+    nx: number,
+    ny: number,
+    moveToGrid = true,
+    rotate = true,
+    shuffle = true
+  ): Jigsaw {
+    const method = TilePathMethod.current;
+    const actualNy = ny <= 0 ? Math.max(1, Math.trunc((nx * image.height) / image.width)) : ny;
+    const w = Math.trunc(image.width / nx);
+    const h = Math.trunc(image.height / actualNy);
+    const dw = Math.trunc((w / 2) * method.excess);
+    const dh = Math.trunc((h / 2) * method.excess);
+
+    const tiles: Tile[] = [];
+    const tileGroups: TileGroup[] = [];
+
+    for (let y = 0; y < actualNy; y++) {
+      for (let x = 0; x < nx; x++) {
+        const tile = new Tile();
+        const group = new TileGroup();
+        group.addTile(tile);
+        tiles.push(tile);
+        tileGroups.push(group);
+      }
+    }
+
+    const order: [number, number][] = [];
+    for (let y = 0; y < actualNy; y++) {
+      for (let x = 0; x < nx; x++) {
+        order.push([x, y]);
+      }
+    }
+
+    if (shuffle) {
+      for (let i = 0; i < tileGroups.length; i++) {
+        const a = Math.floor(Math.random() * tileGroups.length);
+        const b = Math.floor(Math.random() * tileGroups.length);
+        const tmp = order[a];
+        order[a] = order[b];
+        order[b] = tmp;
+      }
+    }
+
+    // Rotate
+    for (let i = 0; i < tiles.length; i++) {
+      if (rotate) {
+        const angle = (Math.floor(Math.random() * 32) * 360) / 32;
+        tiles[i].tileGroup.rotate(dw + w / 2, dh + h / 2, angle);
+      }
+    }
+
+    // Position
+    if (moveToGrid) {
+      const dx = w + 2 * dw + Math.trunc(w / 4);
+      const dy = h + 2 * dh + Math.trunc(h / 4);
+      for (let i = 0; i < tiles.length; i++) {
+        const [gx, gy] = order[i];
+        tiles[i].tileGroup.move(dw + dw + gx * dx, dh + dh + gy * dy);
+      }
+    } else {
+      const tilesOrder = [...tiles];
+      if (shuffle) {
+        for (let i = 0; i < tilesOrder.length; i++) {
+          const a = Math.floor(Math.random() * tilesOrder.length);
+          const b = Math.floor(Math.random() * tilesOrder.length);
+          const tmp = tilesOrder[a];
+          tilesOrder[a] = tilesOrder[b];
+          tilesOrder[b] = tmp;
+        }
+      }
+      for (const tile of tilesOrder) {
+        tile.tileGroup.move(
+          Math.floor(Math.random() * (image.width / 2)),
+          Math.floor(Math.random() * (image.height / 2))
+        );
+      }
+    }
+
+    // Neighborhood
+    for (let y = 0; y < actualNy; y++) {
+      for (let x = 0; x < nx; x++) {
+        const i = y * nx + x;
+        const tile = tiles[i];
+        if (x > 0) tile.left = tiles[i - 1];
+        if (y > 0) tile.top = tiles[i - nx];
+        if (x < nx - 1) tile.right = tiles[i + 1];
+        if (y < actualNy - 1) tile.bottom = tiles[i + nx];
+      }
+    }
+
+    // Vertices
+    const sPoints: Point[][] = [];
+    for (let sy = 0; sy <= actualNy; sy++) {
+      const row: Point[] = [];
+      for (let sx = 0; sx <= nx; sx++) {
+        const vx = sx === 0 || sx === nx ? 0 : Math.trunc((Math.random() * method.variance * 2 - method.variance) * dw);
+        const vy = sy === 0 || sy === actualNy ? 0 : Math.trunc((Math.random() * method.variance * 2 - method.variance) * dh);
+        row.push({ x: vx, y: vy });
+      }
+      sPoints.push(row);
+    }
+
+    for (let y = 0; y < actualNy; y++) {
+      for (let x = 0; x < nx; x++) {
+        const tile = tiles[y * nx + x];
+        const tl = sPoints[y][x];
+        const bl = sPoints[y + 1][x];
+        const tr = sPoints[y][x + 1];
+        const br = sPoints[y + 1][x + 1];
+
+        tile.topLeft = { x: dw + tl.x, y: dh + tl.y };
+        tile.bottomLeft = { x: dw + bl.x, y: dh + bl.y + h };
+        tile.bottomRight = { x: dw + br.x + w, y: dh + br.y + h };
+        tile.topRight = { x: dw + tr.x + w, y: dh + tr.y };
+      }
+    }
+
+    // Vertical paths
+    for (let y = 0; y < actualNy; y++) {
+      for (let x = 0; x < nx; x++) {
+        const i = y * nx + x;
+        const tile = tiles[i];
+
+        if (x === nx - 1) {
+          tile.rightPath = [tile.topRight, tile.bottomRight];
+        } else {
+          tile.rightPath = method.getPath(tile.topRight, tile.bottomRight, w, h, dw, dh, true);
+        }
+
+        if (x === 0) {
+          tile.leftPath = [tile.bottomLeft, tile.topLeft];
+        } else {
+          const rp = tiles[i - 1].rightPath;
+          tile.leftPath = new Array(rp.length);
+          for (let t = 0; t < rp.length; t++) {
+            const p = rp[rp.length - t - 1];
+            tile.leftPath[t] = { x: p.x - w, y: p.y };
+          }
+        }
+      }
+    }
+
+    // Horizontal paths
+    for (let y = 0; y < actualNy; y++) {
+      for (let x = 0; x < nx; x++) {
+        const i = y * nx + x;
+        const tile = tiles[i];
+
+        if (y === actualNy - 1) {
+          tile.bottomPath = [tile.bottomRight, tile.bottomLeft];
+        } else {
+          let bottomPath: Point[];
+          let intersects = false;
+          let guard = 0;
+          do {
+            guard++;
+            bottomPath = method.getPath(tile.bottomRight, tile.bottomLeft, w, h, dw, dh, false);
+            intersects = Intersect.pathsIntersect(bottomPath, tile.leftPath);
+            if (!intersects) intersects = Intersect.pathsIntersect(bottomPath, tile.rightPath);
+            if (!intersects) {
+              const topPath: Point[] = new Array(bottomPath.length);
+              for (let t = 0; t < bottomPath.length; t++) {
+                const p = bottomPath[bottomPath.length - t - 1];
+                topPath[t] = { x: p.x, y: p.y - h };
+              }
+              const bottomTile = tiles[i + nx];
+              intersects = Intersect.pathsIntersect(topPath, bottomTile.leftPath);
+              if (!intersects) intersects = Intersect.pathsIntersect(topPath, bottomTile.rightPath);
+            }
+          } while (intersects && guard < 50);
+          tile.bottomPath = bottomPath;
+        }
+
+        if (y === 0) {
+          tile.topPath = [tile.topLeft, tile.topRight];
+        } else {
+          const bp = tiles[i - nx].bottomPath;
+          tile.topPath = new Array(bp.length);
+          for (let t = 0; t < bp.length; t++) {
+            const p = bp[bp.length - t - 1];
+            tile.topPath[t] = { x: p.x, y: p.y - h };
+          }
+        }
+      }
+    }
+
+    // Dimensions
+    const tileW = w + 2 * dw;
+    const tileH = h + 2 * dh;
+    for (let y = 0; y < actualNy; y++) {
+      for (let x = 0; x < nx; x++) {
+        const tile = tiles[y * nx + x];
+        const portion: Rect = { x: x * w, y: y * h, width: w, height: h };
+        if (x > 0) { portion.x -= dw; portion.width += dw; }
+        if (y > 0) { portion.y -= dh; portion.height += dh; }
+        if (x < nx - 1) portion.width += dw;
+        if (y < actualNy - 1) portion.height += dh;
+
+        const destination: Rect = {
+          x: x > 0 ? 0 : dw,
+          y: y > 0 ? 0 : dh,
+          width: portion.width,
+          height: portion.height,
+        };
+        tile.setDimensions(tileW, tileH, portion, destination);
+        tile.triangulate();
+      }
+    }
+
+    const boxes: Box[] = [];
+    const d = (w + h) / 2;
+    for (let i = 1; i <= 9; i++) {
+      boxes.push(new Box(i, d));
+    }
+
+    const baseName = name.replace(/\.[^.]+$/, '') + '.jgw';
+    return new Jigsaw(baseName, name, nx, actualNy, w, h, new Matrix2D(), tileGroups, boxes, image);
+  }
+
+  private constructor(
+    filename: string,
+    pictureName: string,
+    nx: number,
+    ny: number,
+    width: number,
+    height: number,
+    matrix: Matrix2D,
+    tileGroups: TileGroup[],
+    boxes: Box[],
+    image: HTMLCanvasElement
+  ) {
+    this.filename = filename;
+    this.pictureName = pictureName;
+    this.nx = nx;
+    this.ny = ny;
+    this.width = width;
+    this.height = height;
+    this._matrix = matrix;
+    this._tileGroups = tileGroups;
+    this._boxes = [...boxes];
+    this._boxesOrdered = [...boxes];
+    this.image = image;
+  }
+
+  public getImageTexture(gl: WebGL2RenderingContext): Texture {
+    if (!this._imageTexture || this._imageTexture.gl !== gl) {
+      this._imageTexture = new Texture(gl, this.image);
+    }
+    return this._imageTexture;
+  }
+
+  public dispose(): void {
+    for (const tile of this.allTiles()) {
+      tile.dispose();
+    }
+    if (this._imageTexture) {
+      this._imageTexture.dispose();
+      this._imageTexture = null;
+    }
+  }
+
+  public draw(
+    context: RenderContext,
+    showImage: boolean,
+    drawCutLines: boolean,
+    showBoxBackground: boolean,
+    drawConnections: boolean
+  ): void {
+    const gl = context.gl;
+    const backColor = Settings.instance.backColor;
+    gl.clearColor(backColor.r / 255, backColor.g / 255, backColor.b / 255, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    const texture = this.getImageTexture(gl);
+
+    if (showImage) {
+      const w = this.nx * this.width;
+      const h = this.ny * this.height;
+      const alpha = backColor.a / 255;
+      texture.draw(context, 0, 0, w, h, 0, w / this.image.width, 0, h / this.image.height, alpha);
+    }
+
+    for (const box of this._boxes) {
+      box.drawBackground(context, showBoxBackground);
+    }
+
+    const liftedGroups = new Set<TileGroup>();
+    if (this._selected) {
+      if (this._selected.isSelected) {
+        for (const tg of this.allTileGroups()) {
+          if (tg.isSelected) liftedGroups.add(tg);
+        }
+      } else {
+        liftedGroups.add(this._selected);
+      }
+    }
+
+    // 1. Resting tile groups on table
+    for (const tg of this._tileGroups) {
+      if (!tg.box && !liftedGroups.has(tg)) {
+        tg.draw(context, texture, drawCutLines, false);
+      }
+    }
+
+    // 2. Boxes and their resting tiles
+    for (const box of this._boxes) {
+      box.drawBorder(context);
+      for (const bg of box.tileGroups) {
+        if (!liftedGroups.has(bg)) {
+          bg.draw(context, texture, drawCutLines, false);
+        }
+      }
+    }
+
+    // 3. Lifted groups on top
+    if (liftedGroups.size > 0) {
+      for (const g of liftedGroups) g.drawShadow(context);
+      for (const g of liftedGroups) {
+        for (const t of g.tiles) t.draw(context, texture, drawCutLines);
+      }
+      for (const g of liftedGroups) {
+        if (g.isSelected) g.drawSelectionOutline(context);
+      }
+    }
+
+    if (drawConnections && this._selectedTile) {
+      this._selectedTile.drawConnections(context);
+      if (this._selectedTile.top) this._selectedTile.top.draw(context, texture, drawCutLines);
+      if (this._selectedTile.right) this._selectedTile.right.draw(context, texture, drawCutLines);
+      if (this._selectedTile.bottom) this._selectedTile.bottom.draw(context, texture, drawCutLines);
+      if (this._selectedTile.left) this._selectedTile.left.draw(context, texture, drawCutLines);
+      this._selectedTile.draw(context, texture, drawCutLines);
+    }
+  }
+
+  public get selected(): TileGroup | null { return this._selected; }
+  public get selectedBox(): Box | null { return this._selectedBox; }
+
+  public hit(pos: Point): Tile | null {
+    for (let i = this._boxes.length - 1; i >= 0; i--) {
+      const box = this._boxes[i];
+      for (let j = box.tileGroups.length - 1; j >= 0; j--) {
+        const tile = box.tileGroups[j].hit(pos);
+        if (tile) return tile;
+      }
+    }
+    for (let i = this._tileGroups.length - 1; i >= 0; i--) {
+      const tile = this._tileGroups[i].hit(pos);
+      if (tile) return tile;
+    }
+    return null;
+  }
+
+  public select(pos: Point): void {
+    this._selectedTile = this.hit(pos);
+    if (this._selectedTile) {
+      this._selected = this._selectedTile.tileGroup;
+      if (this._selected.isSelected) {
+        const selectedGroups: TileGroup[] = [];
+        for (const tg of this.allTileGroups()) {
+          if (tg.isSelected) selectedGroups.push(tg);
+        }
+        for (const tg of selectedGroups) this.bringToFront(tg);
+      } else {
+        this.bringToFront(this._selected);
+      }
+    }
+  }
+
+  public moveSelectedTileGroup(dx: number, dy: number): void {
+    if (this._selected) this._selected.move(dx, dy);
+  }
+
+  public unselectTile(): void {
+    this._selected = null;
+    this._selectedTile = null;
+  }
+
+  public moveSelectedTileGroups(dx: number, dy: number): void {
+    for (const tg of this.allTileGroups()) {
+      tg.moveIfSelected(dx, dy);
+    }
+  }
+
+  public toggleSelectionIfHit(pos: Point): void {
+    for (const tg of this.allTileGroupsReverse()) {
+      if (tg.toggleSelectionIfHit(pos)) return;
+    }
+  }
+
+  public toggleSelectionIfEnclosed(xMin: number, yMin: number, xMax: number, yMax: number): void {
+    for (const tg of this.allTileGroups()) {
+      const b = tg.calculateBounds();
+      if (b && xMin <= b.xMin && yMin <= b.yMin && xMax >= b.xMax && yMax >= b.yMax) {
+        tg.toggleSelection();
+      }
+    }
+  }
+
+  public unselectAll(): void {
+    for (const tg of this.allTileGroups()) tg.deselect();
+  }
+
+  public checkMatch(): void {
+    if (this._selected) this._selected.checkMatch(this);
+  }
+
+  public calculateBounds(): Bounds | null {
+    let bounds: Bounds | null = null;
+    for (const tg of this._tileGroups) {
+      const b = tg.calculateBounds();
+      if (!b) continue;
+      if (!bounds) bounds = Bounds.fromBounds(b);
+      else bounds.combineBounds(b);
+    }
+    for (const box of this._boxesOrdered) {
+      box.recalculateBounds();
+      const bb = box.calculateBounds();
+      if (Math.abs(bb.width) < 0.1 || Math.abs(bb.height) < 0.1) continue;
+      if (!bounds) bounds = Bounds.fromBounds(bb);
+      else bounds.combineBounds(bb);
+    }
+    return bounds;
+  }
+
+  public calculateBoundsTileGroups(): Bounds | null {
+    let bounds: Bounds | null = null;
+    for (const tg of this._tileGroups) {
+      const b = tg.calculateBounds();
+      if (!b) continue;
+      if (!bounds) bounds = Bounds.fromBounds(b);
+      else bounds.combineBounds(b);
+    }
+    return bounds;
+  }
+
+  public calculateBoundsBox(boxId: number): Bounds {
+    const box = this._boxesOrdered[boxId - 1];
+    if (!box || box.tileGroups.length === 0) return new Bounds(0, 0);
+    return box.calculateBounds();
+  }
+
+  public getBoxColor(boxId: number): Color {
+    return this._boxesOrdered[boxId - 1].color;
+  }
+
+  public getBoxCounts(): number[] {
+    return this._boxesOrdered.map((b) => b.tileGroups.length);
+  }
+
+  public getTileGroupsCount(): number {
+    return this._tileGroups.length;
+  }
+
+  public hint(): void {
+    this.unselectAll();
+    const groups = Array.from(this.allTileGroups());
+    const count = groups.length;
+    if (count === 0) return;
+    const s = Math.floor(Math.random() * count);
+
+    let tileGroup: TileGroup | null = null;
+    let neighbor: Tile | null = null;
+
+    for (let i = 0; i < count; i++) {
+      tileGroup = groups[(i + s) % count];
+      for (const tile of tileGroup.tiles) {
+        if (!tile.leftConnected && tile.left) { neighbor = tile.left; break; }
+        if (!tile.rightConnected && tile.right) { neighbor = tile.right; break; }
+        if (!tile.topConnected && tile.top) { neighbor = tile.top; break; }
+        if (!tile.bottomConnected && tile.bottom) { neighbor = tile.bottom; break; }
+      }
+      if (neighbor) break;
+    }
+
+    if (!tileGroup || !neighbor) return;
+    tileGroup.toggleSelection();
+    neighbor.tileGroup.toggleSelection();
+  }
+
+  public selectBox(pos: Point): Box | null {
+    const hitBoxes: Box[] = [];
+    for (let i = this._boxes.length - 1; i >= 0; i--) {
+      if (this._boxes[i].hit(pos)) hitBoxes.push(this._boxes[i]);
+    }
+    if (hitBoxes.length === 0) return null;
+
+    if (hitBoxes.length > 1) {
+      const contains = (b1: Box, b2: Box) => {
+        const r1 = b1.calculateBounds();
+        const r2 = b2.calculateBounds();
+        return r1.xMin < r2.xMin && r1.xMax > r2.xMax && r1.yMin < r2.yMin && r1.yMax > r2.yMax;
+      };
+      for (let i = 0; i < hitBoxes.length - 1; i++) {
+        for (let j = i + 1; j < hitBoxes.length; ) {
+          if (contains(hitBoxes[i], hitBoxes[j])) {
+            hitBoxes.splice(i, 1);
+            i--;
+            break;
+          } else if (contains(hitBoxes[j], hitBoxes[i])) {
+            hitBoxes.splice(j, 1);
+          } else {
+            j++;
+          }
+        }
+      }
+    }
+
+    this._selectedBox = hitBoxes[0];
+    this.bringBoxToFront(this._selectedBox);
+    return this._selectedBox;
+  }
+
+  public bringBoxToFront(box: Box): void {
+    const idx = this._boxes.indexOf(box);
+    if (idx >= 0) {
+      this._boxes.splice(idx, 1);
+      this._boxes.push(box);
+    }
+  }
+
+  public unselectBox(): void {
+    this._selectedBox = null;
+  }
+
+  public moveToBoxAt(pos: Point, b: number): void {
+    if (this._boxesOrdered.length < b) return;
+    const tile = this.hit(pos);
+    if (!tile) return;
+    this.moveToBox(tile.tileGroup, b);
+  }
+
+  public moveToBox(tileGroup: TileGroup, b: number): void {
+    if (this._boxesOrdered.length < b) return;
+    if (b === 0) {
+      if (tileGroup.box) {
+        if (tileGroup.isSelected) {
+          this.removeSelectedTilesFromBoxes();
+        } else {
+          tileGroup.box.removeTileGroup(tileGroup);
+          this._tileGroups.push(tileGroup);
+        }
+      }
+    } else {
+      if (tileGroup.isSelected) {
+        this.moveSelectedTilesToBox(b);
+      } else {
+        const box = this._boxesOrdered[b - 1];
+        if (tileGroup.box !== box) {
+          this.removeTileGroup(tileGroup);
+          box.addTileGroup(tileGroup);
+        }
+      }
+    }
+  }
+
+  public removeTileGroup(tileGroup: TileGroup): void {
+    const idx = this._tileGroups.indexOf(tileGroup);
+    if (idx >= 0) this._tileGroups.splice(idx, 1);
+  }
+
+  private bringToFront(tileGroup: TileGroup): void {
+    if (!tileGroup.box) {
+      const idx = this._tileGroups.indexOf(tileGroup);
+      if (idx >= 0) {
+        this._tileGroups.splice(idx, 1);
+        this._tileGroups.push(tileGroup);
+      }
+    } else {
+      tileGroup.box.bringToFront(this, tileGroup);
+    }
+  }
+
+  public sendToBack(tileGroup: TileGroup): void {
+    if (!tileGroup.box) {
+      const idx = this._tileGroups.indexOf(tileGroup);
+      if (idx >= 0) {
+        this._tileGroups.splice(idx, 1);
+        this._tileGroups.unshift(tileGroup);
+      }
+    } else {
+      tileGroup.box.sendToBack(tileGroup);
+    }
+  }
+
+  private *allTileGroups(): Generator<TileGroup> {
+    for (const tg of this._tileGroups) yield tg;
+    for (const box of this._boxesOrdered) {
+      for (const tg of box.tileGroups) yield tg;
+    }
+  }
+
+  private *allTiles(): Generator<Tile> {
+    for (const tg of this.allTileGroups()) {
+      for (const t of tg.tiles) yield t;
+    }
+  }
+
+  private *allTileGroupsReverse(): Generator<TileGroup> {
+    for (let i = this._boxesOrdered.length - 1; i >= 0; i--) {
+      const box = this._boxesOrdered[i];
+      for (let j = box.tileGroups.length - 1; j >= 0; j--) {
+        yield box.tileGroups[j];
+      }
+    }
+    for (let i = this._tileGroups.length - 1; i >= 0; i--) {
+      yield this._tileGroups[i];
+    }
+  }
+
+  public moveEdgeTilesToBox(boxIndex: number): void {
+    const edgeGroups: TileGroup[] = [];
+    for (const tg of this._tileGroups) {
+      if (tg.tiles.length > 1) continue;
+      const tile = tg.tiles[0];
+      if (tile.left && tile.right && tile.top && tile.bottom) continue;
+      edgeGroups.push(tg);
+    }
+    if (edgeGroups.length === 0) return;
+
+    for (let i = 0; i < edgeGroups.length; i++) {
+      const t1 = Math.floor(Math.random() * edgeGroups.length);
+      const t2 = Math.floor(Math.random() * edgeGroups.length);
+      const tmp = edgeGroups[t1];
+      edgeGroups[t1] = edgeGroups[t2];
+      edgeGroups[t2] = tmp;
+    }
+
+    const bounds = Bounds.fromBoundsList(this._tileGroups.map((tg) => tg.calculateClipBounds()));
+    const fx = this.image.width / (bounds.width || 1);
+    const fy = this.image.height / (bounds.height || 1);
+    const box = this._boxesOrdered[boxIndex - 1];
+
+    for (const eg of edgeGroups) {
+      if (box.tileGroups.length === 0) {
+        const eb = eg.calculateClipBounds();
+        if (eb) {
+          if (fx > fy) eg.move(bounds.xMax - eb.xMin, bounds.yMin - eb.yMin);
+          else eg.move(bounds.xMin - eb.xMin, bounds.yMax - eb.yMin);
+        }
+      }
+      eg.deselect();
+      this.moveToBox(eg, boxIndex);
+    }
+  }
+
+  public unrotateTiles(): void {
+    for (const tg of this._tileGroups) tg.unrotate();
+    for (const box of this._boxesOrdered) {
+      for (const tg of box.tileGroups) tg.unrotate();
+      box.recalculateBounds();
+    }
+  }
+
+  private removeSelectedTilesFromBoxes(): void {
+    const selected: TileGroup[] = [];
+    for (const tg of this.allTileGroups()) {
+      if (tg.isSelected && tg.box) selected.push(tg);
+    }
+    for (const tg of selected) {
+      tg.deselect();
+      tg.box!.removeTileGroup(tg);
+      this._tileGroups.push(tg);
+    }
+  }
+
+  private moveSelectedTilesToBox(boxIndex: number): void {
+    const selected: TileGroup[] = [];
+    for (const tg of this.allTileGroups()) {
+      if (tg.isSelected) selected.push(tg);
+    }
+    for (let i = 0; i < selected.length; i++) {
+      const t1 = Math.floor(Math.random() * selected.length);
+      const t2 = Math.floor(Math.random() * selected.length);
+      const tmp = selected[t1];
+      selected[t1] = selected[t2];
+      selected[t2] = tmp;
+    }
+
+    const bounds = this.calculateBounds() ?? new Bounds(0, 0, this.image.width, this.image.height);
+    const fx = this.image.width / (bounds.width || 1);
+    const fy = this.image.height / (bounds.height || 1);
+    const box = this._boxesOrdered[boxIndex - 1];
+
+    for (const sg of selected) {
+      if (box.tileGroups.length === 0) {
+        const sb = sg.calculateClipBounds();
+        if (sb) {
+          if (fx > fy) sg.move(bounds.xMax - sb.xMin + 100, bounds.yMin - sb.yMin);
+          else sg.move(bounds.xMin - sb.xMin, bounds.yMax - sb.yMin + 100);
+        }
+      }
+      sg.deselect();
+      this.moveToBox(sg, boxIndex);
+    }
+  }
+
+  public getTileGroupsLeft(): number {
+    if (this._tileGroupsLeft === 0) {
+      let count = 0;
+      for (const _ of this.allTileGroups()) count++;
+      this._tileGroupsLeft = count;
+    }
+    return this._tileGroupsLeft;
+  }
+
+  public decreaseTileGroupsLeft(): void {
+    this._tileGroupsLeft = Math.max(1, this.getTileGroupsLeft() - 1);
+    this.onTileGroupsLeftChanged?.(this._tileGroupsLeft);
+  }
+
+  public serialize(): Uint8Array {
+    const tileMap = new Map<Tile, { group: number; box: number }>();
+    let groupIndex = 0;
+    for (const tg of this._tileGroups) {
+      for (const tile of tg.tiles) tileMap.set(tile, { group: groupIndex, box: -1 });
+      groupIndex++;
+    }
+    let boxIndex = 0;
+    for (const box of this._boxesOrdered) {
+      for (const tg of box.tileGroups) {
+        for (const tile of tg.tiles) tileMap.set(tile, { group: groupIndex, box: boxIndex });
+        groupIndex++;
+      }
+      boxIndex++;
+    }
+
+    let topLeft = tileMap.keys().next().value as Tile;
+    while (topLeft.top) topLeft = topLeft.top;
+    while (topLeft.left) topLeft = topLeft.left;
+
+    const w = new BinaryWriter();
+    w.writeString('Version');
+    w.writeInt32(1);
+    w.writeString(this.pictureName);
+    w.writeInt32(this.nx);
+    w.writeInt32(this.ny);
+    w.writeInt32(this.width);
+    w.writeInt32(this.height);
+
+    w.writeFloat32(this._matrix.m11);
+    w.writeFloat32(this._matrix.m12);
+    w.writeFloat32(this._matrix.m21);
+    w.writeFloat32(this._matrix.m22);
+    w.writeFloat32(this._matrix.dx);
+    w.writeFloat32(this._matrix.dy);
+
+    let firstInRow: Tile | null = topLeft;
+    while (firstInRow) {
+      let cur: Tile | null = firstInRow;
+      while (cur) {
+        const info = tileMap.get(cur)!;
+        cur.serialize(w, info.group, info.box);
+        cur = cur.right;
+      }
+      firstInRow = firstInRow.bottom;
+    }
+
+    return w.toUint8Array();
+  }
+
+  public static deserialize(
+    filename: string,
+    buffer: ArrayBuffer,
+    image: HTMLCanvasElement
+  ): { jigsaw: Jigsaw; expectedPictureName: string } {
+    const r = new BinaryReader(buffer);
+    let version = 0;
+    const versionString = r.readString();
+    if (versionString === 'Version') {
+      version = r.readInt32();
+    }
+    const pictureName = version === 0 ? versionString : r.readString();
+    const nx = r.readInt32();
+    const ny = r.readInt32();
+    const width = r.readInt32();
+    const height = r.readInt32();
+    if (version === 0) {
+      r.readByte(); r.readByte(); r.readByte();
+    }
+
+    const groups = new Map<number, TileGroup>();
+    const boxes = new Map<number, Box>();
+    const d = (width + height) / 2;
+    for (let i = 0; i < 9; i++) boxes.set(i, new Box(i + 1, d));
+
+    const m11 = r.readFloat32();
+    const m12 = r.readFloat32();
+    const m21 = r.readFloat32();
+    const m22 = r.readFloat32();
+    const dx = r.readFloat32();
+    const dy = r.readFloat32();
+    const matrix = new Matrix2D(m11, m12, m21, m22, dx, dy);
+
+    const tiles: Tile[] = [];
+    for (let i = 0; i < nx * ny; i++) {
+      tiles.push(Tile.deserialize(r, groups, boxes, () => new TileGroup()));
+    }
+
+    for (let t = 0; t < tiles.length; t++) {
+      const tile = tiles[t];
+      if (t >= nx) tile.top = tiles[t - nx];
+      if (t < tiles.length - nx) tile.bottom = tiles[t + nx];
+      if (t % nx !== 0) tile.left = tiles[t - 1];
+      if (t % nx !== nx - 1) tile.right = tiles[t + 1];
+      tile.triangulate();
+    }
+
+    const groupList: TileGroup[] = [];
+    for (const g of groups.values()) {
+      if (!g.box) groupList.push(g);
+    }
+    const boxList = Array.from(boxes.values());
+
+    return {
+      jigsaw: new Jigsaw(filename, pictureName, nx, ny, width, height, matrix, groupList, boxList, image),
+      expectedPictureName: pictureName,
+    };
+  }
+}
+
+export function resizeImageIfTooBig(img: HTMLImageElement, maxTextureSize: number): HTMLCanvasElement {
+  let w = img.naturalWidth || img.width;
+  let h = img.naturalHeight || img.height;
+  if (w > maxTextureSize || h > maxTextureSize) {
+    const f = Math.min(maxTextureSize / w, maxTextureSize / h);
+    w = Math.max(1, Math.floor(w * f));
+    h = Math.max(1, Math.floor(h * f));
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(img, 0, 0, w, h);
+  return canvas;
+}

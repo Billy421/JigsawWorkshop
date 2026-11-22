@@ -1,0 +1,1 @@
+<Classic variance="0.3" excess="0.65" middle="0.65" heightMin="0.75" heightMax="1" breadthMin="0.15" breadthMax="0.4" breadthHeightMin="0.8" breadthHeightMax="0.9" waistMin="0.05" waistMax="0.15" waistHeightMin="0.4" waistHeightMax="0.5" baseMin="0.15" baseMax="0.25" wingMin="0.4" wingMax="0.6" flapMin="0" flapMax="0.25" interpolations="4" interpolationDistance="0.3333333" />

@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>JigsawWeb</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="toolbar">
+        <div class="toolbar-group">
+          <button id="btn-new" class="btn btn-primary" title="Neues Puzzle aus Bild erstellen">Neu…</button>
+          <button id="btn-sample" class="btn" title="Beispielbild laden">Beispiel</button>
+          <button id="btn-open" class="btn" title="Spielstand (.jgw) öffnen">Öffnen</button>
+          <button id="btn-save" class="btn" title="Spielstand (.jgw) speichern" disabled>Speichern</button>
+        </div>
+
+        <div class="toolbar-sep"></div>
+
+        <div class="toolbar-group">
+          <button id="btn-view-all" class="btn" title="Alles anzeigen" disabled>Alles</button>
+          <button id="btn-view-loose" class="btn" title="Freie Teile anzeigen" disabled>Teile</button>
+          <button id="btn-view-1to1" class="btn" title="Zoom 1:1" disabled>1:1</button>
+          <div id="box-buttons" class="box-buttons"></div>
+        </div>
+
+        <div class="toolbar-sep"></div>
+
+        <div class="toolbar-group">
+          <button id="btn-hint" class="btn" title="Passendes Paar markieren" disabled>Hinweis</button>
+          <button id="btn-edges" class="btn" title="Randteile in Box 9 sortieren" disabled>Ränder → 9</button>
+          <button id="btn-unrotate" class="btn" title="Alle Teile gerade ausrichten" disabled>Ausrichten</button>
+          <button id="btn-path-editor" class="btn" title="Stanzform-Editor öffnen">Form-Editor</button>
+          <button id="btn-colors" class="btn" title="Hintergrund- und Boxfarben">Farben</button>
+        </div>
+
+        <div class="toolbar-sep"></div>
+
+        <div class="toolbar-group toggles">
+          <label class="toggle"><input type="checkbox" id="chk-image" /> Bild</label>
+          <label class="toggle"><input type="checkbox" id="chk-cutlines" checked /> Stanzkanten</label>
+          <label class="toggle"><input type="checkbox" id="chk-boxbg" checked /> Box-HG</label>
+          <label class="toggle"><input type="checkbox" id="chk-connections" /> Nachbarn</label>
+        </div>
+
+        <div class="toolbar-spacer"></div>
+        <div id="status-text" class="status-text">Kein Puzzle geladen</div>
+      </header>
+
+      <main class="canvas-wrap">
+        <canvas id="gl-canvas"></canvas>
+        <div id="empty-state" class="empty-state">
+          <h1>JigsawWeb</h1>
+          <p>Lade ein eigenes Bild oder starte direkt mit dem Beispielbild.</p>
+          <div class="empty-actions">
+            <button id="btn-empty-new" class="btn btn-primary">Bild wählen…</button>
+            <button id="btn-empty-sample" class="btn">Beispielbild starten</button>
+          </div>
+          <div class="shortcuts">
+            <span><b>Linksklick:</b> Teil/Box ziehen</span>
+            <span><b>Mausrad:</b> Drehen / Zoomen</span>
+            <span><b>Rechtsklick:</b> Verschieben</span>
+            <span><b>Shift / Mittelklick:</b> Mehrfachauswahl</span>
+            <span><b>Tasten 1–9 / 0:</b> In Box / Aus Box</span>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <!-- Hidden file inputs -->
+    <input type="file" id="file-image" accept="image/*" hidden />
+    <input type="file" id="file-jgw" accept=".jgw" hidden />
+    <input type="file" id="file-jpt" accept=".jpt,.xml" hidden />
+
+    <!-- New Puzzle Modal -->
+    <div id="modal-new" class="modal hidden">
+      <div class="modal-card modal-wide">
+        <div class="modal-header">
+          <h2>Neues Puzzle</h2>
+          <button class="modal-close" data-close="modal-new">×</button>
+        </div>
+        <div class="modal-body new-puzzle-grid">
+          <div class="preview-box">
+            <canvas id="new-preview-canvas" width="420" height="300"></canvas>
+          </div>
+          <div class="form-col">
+            <label class="field">
+              <span>Stil / Form</span>
+              <select id="new-style"></select>
+            </label>
+            <label class="field">
+              <span>Spalten (Nx): <b id="new-nx-val">10</b></span>
+              <input type="range" id="new-nx" min="2" max="50" value="10" />
+            </label>
+            <label class="field">
+              <span>Zeilen (Ny): <b id="new-ny-val">7</b></span>
+              <input type="range" id="new-ny" min="2" max="50" value="7" />
+            </label>
+            <div class="piece-summary">Teile gesamt: <b id="new-total">70</b></div>
+            <label class="check-field"><input type="checkbox" id="new-grid" checked /> Im Raster anordnen</label>
+            <label class="check-field"><input type="checkbox" id="new-rotate" checked /> Teile zufällig drehen</label>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn" data-close="modal-new">Abbrechen</button>
+          <button id="btn-create-puzzle" class="btn btn-primary">Puzzle erstellen</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Path Editor Modal -->
+    <div id="modal-path" class="modal hidden">
+      <div class="modal-card modal-wide">
+        <div class="modal-header">
+          <h2>Stanzform-Editor</h2>
+          <button class="modal-close" data-close="modal-path">×</button>
+        </div>
+        <div class="modal-body path-editor-grid">
+          <div class="preview-box">
+            <canvas id="path-preview-canvas" width="280" height="280"></canvas>
+            <div class="preview-actions">
+              <button id="btn-path-random" class="btn">Neu würfeln</button>
+              <button id="btn-path-default" class="btn">Standard</button>
+              <button id="btn-path-import" class="btn">Import .jpt</button>
+              <button id="btn-path-export" class="btn">Export .jpt</button>
+            </div>
+          </div>
+          <div class="form-col">
+            <label class="field">
+              <span>Methode</span>
+              <select id="path-method">
+                <option value="Classic">Classic</option>
+                <option value="One Point">One Point</option>
+                <option value="Experimental">Experimental</option>
+              </select>
+            </label>
+            <div id="path-controls" class="path-controls"></div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-primary" data-close="modal-path">Übernehmen</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Colors Modal -->
+    <div id="modal-colors" class="modal hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2>Farben & Transparenz</h2>
+          <button class="modal-close" data-close="modal-colors">×</button>
+        </div>
+        <div class="modal-body" id="colors-body"></div>
+        <div class="modal-footer">
+          <button class="btn btn-primary" data-close="modal-colors">Fertig</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
