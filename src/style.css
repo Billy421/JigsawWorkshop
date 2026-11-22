@@ -329,6 +329,23 @@ html, body, #app {
   background: #1a1d24;
   border-radius: 5px;
   color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.piece-summary.res-good {
+  border-left: 3px solid #4caf50;
+  color: #a5d6a7;
+}
+
+.piece-summary.res-medium {
+  border-left: 3px solid #fbc02d;
+  color: #ffe082;
+}
+
+.piece-summary.res-low {
+  border-left: 3px solid #f44336;
+  color: #ef9a9a;
 }
 
 .path-controls {

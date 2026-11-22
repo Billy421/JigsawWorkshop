@@ -45,6 +45,8 @@ class JigsawApp {
   // Pending new image
   private pendingImage: HTMLImageElement | null = null;
   private pendingImageName = 'sample.jpg';
+  private pendingAspect = 1;
+  private pendingWidthGreaterHeight = true;
 
   // Display flags
   private showImage = false;
@@ -155,29 +157,18 @@ class JigsawApp {
       });
     });
 
-    // New puzzle modal controls
-    const nxInput = document.getElementById('new-nx') as HTMLInputElement;
-    const nyInput = document.getElementById('new-ny') as HTMLInputElement;
+    // New puzzle modal controls (single slider keeping ~1:1 piece aspect ratio)
+    const piecesInput = document.getElementById('new-pieces') as HTMLInputElement;
     const gridInput = document.getElementById('new-grid') as HTMLInputElement;
     const rotInput = document.getElementById('new-rotate') as HTMLInputElement;
     gridInput.checked = Settings.instance.moveTilesToGrid;
     rotInput.checked = Settings.instance.rotateTiles;
 
-    const updateNewPreview = () => {
-      const nx = parseInt(nxInput.value, 10);
-      const ny = parseInt(nyInput.value, 10);
-      document.getElementById('new-nx-val')!.textContent = String(nx);
-      document.getElementById('new-ny-val')!.textContent = String(ny);
-      document.getElementById('new-total')!.textContent = String(nx * ny);
-      this.drawNewPuzzlePreview(nx, ny);
-    };
-    nxInput.addEventListener('input', updateNewPreview);
-    nyInput.addEventListener('input', updateNewPreview);
+    piecesInput.addEventListener('input', () => this.updateNewPuzzleUI());
 
     document.getElementById('btn-create-puzzle')!.addEventListener('click', () => {
       if (!this.pendingImage) return;
-      const nx = parseInt(nxInput.value, 10);
-      const ny = parseInt(nyInput.value, 10);
+      const { nx, ny } = this.getNewPuzzleGrid();
       const moveToGrid = gridInput.checked;
       const rotate = rotInput.checked;
       Settings.instance.moveTilesToGrid = moveToGrid;
@@ -249,6 +240,43 @@ class JigsawApp {
     }
   }
 
+  private getNewPuzzleGrid(): { nx: number; ny: number } {
+    const piecesInput = document.getElementById('new-pieces') as HTMLInputElement;
+    const val = parseInt(piecesInput.value, 10) || 2;
+    if (this.pendingWidthGreaterHeight) {
+      return { nx: Math.floor(val * this.pendingAspect + 0.5), ny: val };
+    }
+    return { nx: val, ny: Math.floor(val * this.pendingAspect + 0.5) };
+  }
+
+  private updateNewPuzzleUI(): void {
+    if (!this.pendingImage) return;
+    const { nx, ny } = this.getNewPuzzleGrid();
+    const total = nx * ny;
+    const iw = this.pendingImage.naturalWidth || this.pendingImage.width;
+    const ih = this.pendingImage.naturalHeight || this.pendingImage.height;
+    const rx = Math.floor(iw / nx);
+    const ry = Math.floor(ih / ny);
+    const r = Math.min(rx, ry);
+
+    document.getElementById('new-count-label')!.textContent = `${nx} × ${ny} = ${total}`;
+
+    const infoEl = document.getElementById('new-res-info')!;
+    infoEl.classList.remove('res-good', 'res-medium', 'res-low');
+    if (r < Settings.instance.mediumPieceResolution) {
+      infoEl.classList.add('res-low');
+      infoEl.innerHTML = `<b>${rx} × ${ry} px/Teil</b><br/>⚠ Bildauflösung für diese Teileanzahl unzureichend`;
+    } else if (r < Settings.instance.goodPieceResolution) {
+      infoEl.classList.add('res-medium');
+      infoEl.innerHTML = `<b>${rx} × ${ry} px/Teil</b><br/>Mittlere Auflösung`;
+    } else {
+      infoEl.classList.add('res-good');
+      infoEl.innerHTML = `<b>${rx} × ${ry} px/Teil</b><br/>Gute Auflösung`;
+    }
+
+    this.drawNewPuzzlePreview(nx, ny);
+  }
+
   private loadImageUrl(url: string, name: string, onDone?: () => void): void {
     const img = new Image();
     img.onload = () => {
@@ -256,17 +284,33 @@ class JigsawApp {
       this.pendingImageName = name;
       onDone?.();
 
-      // Compute sensible default Nx/Ny based on aspect ratio
-      const aspect = img.naturalWidth / (img.naturalHeight || 1);
-      const defaultNx = Math.max(4, Math.min(20, Math.round(Math.sqrt(60 * aspect))));
-      const defaultNy = Math.max(3, Math.min(20, Math.round(defaultNx / aspect)));
-      (document.getElementById('new-nx') as HTMLInputElement).value = String(defaultNx);
-      (document.getElementById('new-ny') as HTMLInputElement).value = String(defaultNy);
-      document.getElementById('new-nx-val')!.textContent = String(defaultNx);
-      document.getElementById('new-ny-val')!.textContent = String(defaultNy);
-      document.getElementById('new-total')!.textContent = String(defaultNx * defaultNy);
+      const iw = img.naturalWidth || img.width;
+      const ih = img.naturalHeight || img.height;
+      let aspect = iw / (ih || 1);
+      this.pendingWidthGreaterHeight = aspect >= 1;
+      if (!this.pendingWidthGreaterHeight) aspect = 1 / aspect;
+      this.pendingAspect = aspect;
 
-      this.drawNewPuzzlePreview(defaultNx, defaultNy);
+      const s = Settings.instance;
+      const maxByMaxPieces = Math.floor(Math.sqrt(s.maxPieces / aspect));
+      const maxByWidth = iw / s.minimumPieceResolution;
+      const maxByHeight = ih / s.minimumPieceResolution;
+      const max = Math.max(
+        2,
+        this.pendingWidthGreaterHeight
+          ? Math.min(maxByMaxPieces, Math.floor(maxByHeight), Math.floor(maxByWidth / aspect))
+          : Math.min(maxByMaxPieces, Math.floor(maxByWidth), Math.floor(maxByHeight / aspect))
+      );
+
+      const n = Math.floor((this.pendingWidthGreaterHeight ? ih : iw) / s.defaultPieceResolution + 0.5);
+      const initialVal = Math.max(2, Math.min(max, n));
+
+      const piecesInput = document.getElementById('new-pieces') as HTMLInputElement;
+      piecesInput.min = '2';
+      piecesInput.max = String(max);
+      piecesInput.value = String(initialVal);
+
+      this.updateNewPuzzleUI();
       document.getElementById('modal-new')!.classList.remove('hidden');
     };
     img.onerror = () => {

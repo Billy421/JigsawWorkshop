@@ -89,14 +89,10 @@
               <select id="new-style"></select>
             </label>
             <label class="field">
-              <span>Spalten (Nx): <b id="new-nx-val">10</b></span>
-              <input type="range" id="new-nx" min="2" max="50" value="10" />
+              <span>Teileanzahl: <b id="new-count-label">10 × 7 = 70</b></span>
+              <input type="range" id="new-pieces" min="2" max="50" value="7" />
             </label>
-            <label class="field">
-              <span>Zeilen (Ny): <b id="new-ny-val">7</b></span>
-              <input type="range" id="new-ny" min="2" max="50" value="7" />
-            </label>
-            <div class="piece-summary">Teile gesamt: <b id="new-total">70</b></div>
+            <div id="new-res-info" class="piece-summary"></div>
             <label class="check-field"><input type="checkbox" id="new-grid" checked /> Im Raster anordnen</label>
             <label class="check-field"><input type="checkbox" id="new-rotate" checked /> Teile zufällig drehen</label>
           </div>
