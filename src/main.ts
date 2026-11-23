@@ -69,6 +69,7 @@ class JigsawApp {
   private emptyState = document.getElementById('empty-state')!;
   private statusText = document.getElementById('status-text')!;
   private boxButtonsContainer = document.getElementById('box-buttons')!;
+  private lastBoxButtonsKey = '';
 
   constructor() {
     this.canvas = document.getElementById('gl-canvas') as HTMLCanvasElement;
@@ -544,9 +545,24 @@ class JigsawApp {
   }
 
   private adjustBoxButtons(): void {
-    this.boxButtonsContainer.innerHTML = '';
-    if (!this.jigsaw) return;
+    if (!this.jigsaw) {
+      if (this.lastBoxButtonsKey !== '') {
+        this.boxButtonsContainer.innerHTML = '';
+        this.lastBoxButtonsKey = '';
+      }
+      return;
+    }
     const counts = this.jigsaw.getBoxCounts();
+    let key = '';
+    for (let i = 0; i < 9; i++) {
+      if (counts[i] <= 0) continue;
+      const c = this.jigsaw.getBoxColor(i + 1);
+      key += `${i + 1}:${counts[i]}:${c.r},${c.g},${c.b};`;
+    }
+    if (key === this.lastBoxButtonsKey) return;
+    this.lastBoxButtonsKey = key;
+
+    this.boxButtonsContainer.innerHTML = '';
     for (let i = 0; i < 9; i++) {
       if (counts[i] <= 0) continue;
       const boxId = i + 1;
@@ -814,14 +830,16 @@ class JigsawApp {
 
   private viewTransform(bounds: Bounds | null): void {
     if (!bounds || bounds.width <= 0 || bounds.height <= 0) return;
-    const margin = 10;
+    const margin = 20;
     const rect = this.canvas.getBoundingClientRect();
     const sx = (rect.width - 2 * margin) / bounds.width;
     const sy = (rect.height - 2 * margin) / bounds.height;
     const s = Math.min(sx, sy);
+    const offsetX = (rect.width - bounds.width * s) / 2;
+    const offsetY = (rect.height - bounds.height * s) / 2;
 
     this.viewMatrix.reset();
-    this.viewMatrix.translate(margin, margin);
+    this.viewMatrix.translate(offsetX, offsetY);
     this.viewMatrix.scale(s, s);
     this.viewMatrix.translate(-bounds.xMin, -bounds.yMin);
   }

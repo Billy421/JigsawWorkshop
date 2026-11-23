@@ -475,6 +475,7 @@ export class Jigsaw {
   public calculateBoundsBox(boxId: number): Bounds {
     const box = this._boxesOrdered[boxId - 1];
     if (!box || box.tileGroups.length === 0) return new Bounds(0, 0);
+    box.recalculateBounds();
     return box.calculateBounds();
   }
 
