@@ -56,6 +56,18 @@ class JigsawApp {
   private canvasCssWidth = 0;
   private canvasCssHeight = 0;
 
+  // Offscreen FBO cache for static scene while dragging a piece
+  private cacheMsaaFbo: WebGLFramebuffer | null = null;
+  private cacheMsaaColorRb: WebGLRenderbuffer | null = null;
+  private cacheMsaaDepthRb: WebGLRenderbuffer | null = null;
+  private cacheResolveFbo: WebGLFramebuffer | null = null;
+  private cacheResolveColorRb: WebGLRenderbuffer | null = null;
+  private cacheResolveDepthRb: WebGLRenderbuffer | null = null;
+  private cacheWidth = 0;
+  private cacheHeight = 0;
+  private cacheValid = false;
+  private cacheKey = '';
+
   // Pending new image
   private pendingImage: HTMLImageElement | null = null;
   private pendingImageName = 'sample.jpg';
@@ -80,6 +92,7 @@ class JigsawApp {
     const gl = this.canvas.getContext('webgl2', {
       antialias: true,
       alpha: false,
+      depth: true,
       powerPreference: 'high-performance',
     });
     if (!gl) {
@@ -610,6 +623,7 @@ class JigsawApp {
     const dpr = window.devicePixelRatio || 1;
     this.canvas.width = Math.max(1, Math.floor(rect.width * dpr));
     this.canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+    this.invalidateSceneCache();
   }
 
   private getDevicePos(e: MouseEvent): Point {
@@ -625,6 +639,7 @@ class JigsawApp {
 
   private onMouseDown(e: MouseEvent): void {
     if (!this.jigsaw) return;
+    this.invalidateSceneCache();
     const posDev = this.getDevicePos(e);
     const posWorld = this.deviceToWorld(posDev);
 
@@ -728,6 +743,7 @@ class JigsawApp {
     this.tdx = 0;
     this.tdy = 0;
     this.stopAutoScroll();
+    this.invalidateSceneCache();
     if (!this.jigsaw) return;
 
     const eps = 1e-6;
@@ -795,6 +811,7 @@ class JigsawApp {
     if (e.key >= '0' && e.key <= '9') {
       const box = parseInt(e.key, 10);
       this.jigsaw.moveToBoxAt(this.mousePosWorld, box);
+      this.invalidateSceneCache();
       this.draw();
     }
   }
@@ -883,6 +900,110 @@ class JigsawApp {
     this.viewMatrix.translate(-bounds.xMin, -bounds.yMin);
   }
 
+  private invalidateSceneCache(): void {
+    this.cacheValid = false;
+    this.cacheKey = '';
+  }
+
+  private disposeSceneCache(): void {
+    const gl = this.gl;
+    if (this.cacheMsaaFbo) gl.deleteFramebuffer(this.cacheMsaaFbo);
+    if (this.cacheMsaaColorRb) gl.deleteRenderbuffer(this.cacheMsaaColorRb);
+    if (this.cacheMsaaDepthRb) gl.deleteRenderbuffer(this.cacheMsaaDepthRb);
+    if (this.cacheResolveFbo) gl.deleteFramebuffer(this.cacheResolveFbo);
+    if (this.cacheResolveColorRb) gl.deleteRenderbuffer(this.cacheResolveColorRb);
+    if (this.cacheResolveDepthRb) gl.deleteRenderbuffer(this.cacheResolveDepthRb);
+    this.cacheMsaaFbo = null;
+    this.cacheMsaaColorRb = null;
+    this.cacheMsaaDepthRb = null;
+    this.cacheResolveFbo = null;
+    this.cacheResolveColorRb = null;
+    this.cacheResolveDepthRb = null;
+    this.cacheWidth = 0;
+    this.cacheHeight = 0;
+    this.invalidateSceneCache();
+  }
+
+  private ensureSceneCache(w: number, h: number): boolean {
+    if (w <= 0 || h <= 0) return false;
+    if (this.cacheResolveFbo && this.cacheWidth === w && this.cacheHeight === h) {
+      return true;
+    }
+    this.disposeSceneCache();
+
+    const gl = this.gl;
+    const maxSamples = gl.getParameter(gl.MAX_SAMPLES) || 0;
+    const samples = Math.min(4, maxSamples);
+
+    const resolveFbo = gl.createFramebuffer();
+    const resolveColor = gl.createRenderbuffer();
+    if (!resolveFbo || !resolveColor) {
+      this.disposeSceneCache();
+      return false;
+    }
+
+    gl.bindRenderbuffer(gl.RENDERBUFFER, resolveColor);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, w, h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, resolveFbo);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, resolveColor);
+
+    this.cacheResolveFbo = resolveFbo;
+    this.cacheResolveColorRb = resolveColor;
+
+    if (samples > 0) {
+      const msaaFbo = gl.createFramebuffer();
+      const msaaColor = gl.createRenderbuffer();
+      const msaaDepth = gl.createRenderbuffer();
+      if (msaaFbo && msaaColor && msaaDepth) {
+        gl.bindRenderbuffer(gl.RENDERBUFFER, msaaColor);
+        gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, w, h);
+        gl.bindRenderbuffer(gl.RENDERBUFFER, msaaDepth);
+        gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT16, w, h);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, msaaFbo);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, msaaColor);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, msaaDepth);
+
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
+          this.cacheMsaaFbo = msaaFbo;
+          this.cacheMsaaColorRb = msaaColor;
+          this.cacheMsaaDepthRb = msaaDepth;
+        } else {
+          gl.deleteFramebuffer(msaaFbo);
+          gl.deleteRenderbuffer(msaaColor);
+          gl.deleteRenderbuffer(msaaDepth);
+        }
+      }
+    }
+
+    if (!this.cacheMsaaFbo) {
+      const resolveDepth = gl.createRenderbuffer();
+      if (!resolveDepth) {
+        this.disposeSceneCache();
+        return false;
+      }
+      gl.bindRenderbuffer(gl.RENDERBUFFER, resolveDepth);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, resolveFbo);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, resolveDepth);
+      this.cacheResolveDepthRb = resolveDepth;
+    }
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, resolveFbo);
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+
+    if (!ok) {
+      this.disposeSceneCache();
+      return false;
+    }
+
+    this.cacheWidth = w;
+    this.cacheHeight = h;
+    return true;
+  }
+
   private draw(): void {
     this.adjustBoxButtons();
     const gl = this.gl;
@@ -906,7 +1027,45 @@ class JigsawApp {
       const scale = Math.max(Math.abs(this.viewMatrix.m11), Math.abs(this.viewMatrix.m22), 1e-4);
       viewBounds.addMargin(24 / scale);
       const context = new RenderContext(gl, proj, view, width, height, viewBounds);
-      this.jigsaw.draw(context, this.showImage, this.showCutLines, this.showBoxBackground, this.showConnections);
+
+      const liftedGroups = this.jigsaw.getLiftedGroups();
+      const isAutoScrolling = Math.abs(this.tdx) >= 1e-6 || Math.abs(this.tdy) >= 1e-6;
+      const canUseCache = liftedGroups.size > 0 && !this.rightDown && !isAutoScrolling;
+
+      if (canUseCache && this.ensureSceneCache(this.canvas.width, this.canvas.height)) {
+        const key = `${this.canvas.width}x${this.canvas.height}|${this.viewMatrix.m11},${this.viewMatrix.m12},${this.viewMatrix.m21},${this.viewMatrix.m22},${this.viewMatrix.dx},${this.viewMatrix.dy}|${this.showImage ? 1 : 0}${this.showCutLines ? 1 : 0}${this.showBoxBackground ? 1 : 0}${Settings.instance.drawBoundings ? 1 : 0}|${liftedGroups.size}`;
+        if (!this.cacheValid || this.cacheKey !== key) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, this.cacheMsaaFbo ?? this.cacheResolveFbo);
+          gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+          this.jigsaw.drawStaticScene(context, this.showImage, this.showCutLines, this.showBoxBackground, liftedGroups);
+          if (this.cacheMsaaFbo) {
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.cacheMsaaFbo);
+            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.cacheResolveFbo);
+            gl.blitFramebuffer(
+              0, 0, this.canvas.width, this.canvas.height,
+              0, 0, this.canvas.width, this.canvas.height,
+              gl.COLOR_BUFFER_BIT, gl.NEAREST
+            );
+          }
+          this.cacheValid = true;
+          this.cacheKey = key;
+        }
+
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.cacheResolveFbo);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+        gl.blitFramebuffer(
+          0, 0, this.canvas.width, this.canvas.height,
+          0, 0, this.canvas.width, this.canvas.height,
+          gl.COLOR_BUFFER_BIT, gl.NEAREST
+        );
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+        this.jigsaw.drawDynamicOverlay(context, this.showCutLines, this.showConnections, liftedGroups);
+      } else {
+        this.cacheValid = false;
+        this.jigsaw.drawStaticScene(context, this.showImage, this.showCutLines, this.showBoxBackground, liftedGroups);
+        this.jigsaw.drawDynamicOverlay(context, this.showCutLines, this.showConnections, liftedGroups);
+      }
     } else {
       const bc = Settings.instance.backColor;
       gl.clearColor(bc.r / 255, bc.g / 255, bc.b / 255, 1);

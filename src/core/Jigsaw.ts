@@ -31,6 +31,9 @@ export class Jigsaw {
   private _selected: TileGroup | null = null;
   private _selectedTile: Tile | null = null;
   private _tileGroupsLeft = 0;
+  private readonly _batchTiles: Tile[] = [];
+  private readonly _batchDepths: number[] = [];
+  private readonly _batchSelectedGroups: TileGroup[] = [];
 
   public onTileGroupsLeftChanged: ((left: number) => void) | null = null;
 
@@ -298,12 +301,100 @@ export class Jigsaw {
     }
   }
 
-  public draw(
+  public getLiftedGroups(): Set<TileGroup> {
+    const liftedGroups = new Set<TileGroup>();
+    if (this._selected) {
+      if (this._selected.isSelected) {
+        for (const tg of this.allTileGroups()) {
+          if (tg.isSelected) liftedGroups.add(tg);
+        }
+      } else {
+        liftedGroups.add(this._selected);
+      }
+    }
+    return liftedGroups;
+  }
+
+  private drawGroupsDepthBatched(
+    context: RenderContext,
+    groups: TileGroup[],
+    liftedGroups: Set<TileGroup>,
+    texture: Texture,
+    drawCutLines: boolean,
+    excludeBoxed: boolean
+  ): void {
+    const tiles = this._batchTiles;
+    const depths = this._batchDepths;
+    const selectedGroups = this._batchSelectedGroups;
+    tiles.length = 0;
+    depths.length = 0;
+    selectedGroups.length = 0;
+
+    const total = groups.length;
+    const invTotal = total > 0 ? 1.8 / total : 0;
+
+    for (let gi = 0; gi < total; gi++) {
+      const tg = groups[gi];
+      if ((excludeBoxed && tg.box) || liftedGroups.has(tg)) continue;
+      const depth = 0.9 - gi * invTotal;
+      let groupHasVisible = false;
+      for (const tile of tg.tiles) {
+        if (context.isVisible(tile.calculateBounds())) {
+          tiles.push(tile);
+          depths.push(depth);
+          groupHasVisible = true;
+        }
+      }
+      if (groupHasVisible && tg.isSelected) {
+        selectedGroups.push(tg);
+      }
+    }
+
+    const count = tiles.length;
+    if (count === 0) return;
+
+    const gl = context.gl;
+    gl.clearDepth(1.0);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(true);
+
+    // Pass 1: Opaque tile textures (front-to-back for Early-Z)
+    Tile.beginTextureBatch(gl, texture);
+    for (let i = count - 1; i >= 0; i--) {
+      tiles[i].drawTextureOnly(context, texture, depths[i]);
+    }
+
+    // Pass 2: Semi-transparent die-cut bevels clipped by upper tiles' depth
+    if (drawCutLines) {
+      gl.depthMask(false);
+      PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071);
+      for (let i = 0; i < count; i++) {
+        tiles[i].drawDieCutOnly(context, depths[i]);
+      }
+    }
+
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+
+    if (Settings.instance.drawBoundings) {
+      for (let i = 0; i < count; i++) {
+        tiles[i].drawBoundings(context);
+      }
+    }
+
+    for (let i = 0; i < selectedGroups.length; i++) {
+      selectedGroups[i].drawSelectionOutline(context);
+    }
+  }
+
+  public drawStaticScene(
     context: RenderContext,
     showImage: boolean,
     drawCutLines: boolean,
     showBoxBackground: boolean,
-    drawConnections: boolean
+    liftedGroups: Set<TileGroup>
   ): void {
     const gl = context.gl;
     const backColor = Settings.instance.backColor;
@@ -323,60 +414,57 @@ export class Jigsaw {
       box.drawBackground(context, showBoxBackground);
     }
 
-    const liftedGroups = new Set<TileGroup>();
-    if (this._selected) {
-      if (this._selected.isSelected) {
-        for (const tg of this.allTileGroups()) {
-          if (tg.isSelected) liftedGroups.add(tg);
-        }
-      } else {
-        liftedGroups.add(this._selected);
-      }
-    }
+    // 1. Resting tile groups on table (2-pass depth-batched)
+    this.drawGroupsDepthBatched(context, this._tileGroups, liftedGroups, texture, drawCutLines, true);
 
-    // 1. Resting tile groups on table
-    for (const tg of this._tileGroups) {
-      if (!tg.box && !liftedGroups.has(tg)) {
-        tg.draw(context, texture, drawCutLines, false);
-      }
-    }
-
-    // 2. Boxes and their resting tiles
+    // 2. Boxes and their resting tiles (2-pass depth-batched per box)
     for (const box of this._boxes) {
       box.drawBorder(context);
-      for (const bg of box.tileGroups) {
-        if (!liftedGroups.has(bg)) {
-          bg.draw(context, texture, drawCutLines, false);
-        }
+      if (box.tileGroups.length > 0) {
+        this.drawGroupsDepthBatched(context, box.tileGroups, liftedGroups, texture, drawCutLines, false);
       }
     }
+  }
+
+  public drawDynamicOverlay(
+    context: RenderContext,
+    drawCutLines: boolean,
+    drawConnections: boolean,
+    liftedGroups: Set<TileGroup>
+  ): void {
+    const gl = context.gl;
+    const texture = this.getImageTexture(gl);
 
     // 3. Lifted groups on top
     if (liftedGroups.size > 0) {
       for (const g of liftedGroups) g.drawShadow(context);
-      Tile.beginTextureBatch(gl, texture);
-      for (const g of liftedGroups) {
-        for (const t of g.tiles) {
-          if (context.isVisible(t.calculateBounds())) t.drawTextureOnly(context, texture);
-        }
-      }
-      if (drawCutLines) {
-        PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071);
+      if (liftedGroups.size === 1) {
+        Tile.beginTextureBatch(gl, texture);
         for (const g of liftedGroups) {
           for (const t of g.tiles) {
-            if (context.isVisible(t.calculateBounds())) t.drawDieCutOnly(context);
+            if (context.isVisible(t.calculateBounds())) t.drawTextureOnly(context, texture, 0);
           }
         }
-      }
-      if (Settings.instance.drawBoundings) {
+        if (drawCutLines) {
+          PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071);
+          for (const g of liftedGroups) {
+            for (const t of g.tiles) {
+              if (context.isVisible(t.calculateBounds())) t.drawDieCutOnly(context, 0);
+            }
+          }
+        }
+        if (Settings.instance.drawBoundings) {
+          for (const g of liftedGroups) {
+            for (const t of g.tiles) {
+              if (context.isVisible(t.calculateBounds())) t.drawBoundings(context);
+            }
+          }
+        }
         for (const g of liftedGroups) {
-          for (const t of g.tiles) {
-            if (context.isVisible(t.calculateBounds())) t.drawBoundings(context);
-          }
+          if (g.isSelected) g.drawSelectionOutline(context);
         }
-      }
-      for (const g of liftedGroups) {
-        if (g.isSelected) g.drawSelectionOutline(context);
+      } else {
+        this.drawGroupsDepthBatched(context, Array.from(liftedGroups), new Set<TileGroup>(), texture, drawCutLines, false);
       }
     }
 
@@ -388,6 +476,18 @@ export class Jigsaw {
       if (this._selectedTile.left) this._selectedTile.left.draw(context, texture, drawCutLines);
       this._selectedTile.draw(context, texture, drawCutLines);
     }
+  }
+
+  public draw(
+    context: RenderContext,
+    showImage: boolean,
+    drawCutLines: boolean,
+    showBoxBackground: boolean,
+    drawConnections: boolean
+  ): void {
+    const liftedGroups = this.getLiftedGroups();
+    this.drawStaticScene(context, showImage, drawCutLines, showBoxBackground, liftedGroups);
+    this.drawDynamicOverlay(context, drawCutLines, drawConnections, liftedGroups);
   }
 
   public get selected(): TileGroup | null { return this._selected; }

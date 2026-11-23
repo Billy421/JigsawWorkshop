@@ -57,6 +57,7 @@ export class Tile {
   private static _texGl: WebGL2RenderingContext | null = null;
   private static _texProgram: WebGLProgram = null!;
   private static _texMvpLoc: WebGLUniformLocation | null = null;
+  private static _texDepthLoc: WebGLUniformLocation | null = null;
   private static _texSizeOffsetLoc: WebGLUniformLocation | null = null;
   private static _texSamplerLoc: WebGLUniformLocation | null = null;
 
@@ -66,10 +67,11 @@ export class Tile {
     const vs = `#version 300 es
 layout(location = 0) in vec2 coord2d;
 uniform mat4 uMVP;
+uniform float uDepth;
 uniform vec4 sizeAndOffset;
 out vec2 texcoord;
 void main(void) {
-  gl_Position = uMVP * vec4(coord2d, 0.0, 1.0);
+  gl_Position = vec4((uMVP * vec4(coord2d, 0.0, 1.0)).xy, uDepth, 1.0);
   texcoord.x = (coord2d.x + sizeAndOffset.z) / sizeAndOffset.x;
   texcoord.y = (coord2d.y + sizeAndOffset.w) / sizeAndOffset.y;
 }`;
@@ -83,6 +85,7 @@ void main(void) {
 }`;
     Tile._texProgram = createShaderProgram(gl, vs, fs);
     Tile._texMvpLoc = gl.getUniformLocation(Tile._texProgram, 'uMVP');
+    Tile._texDepthLoc = gl.getUniformLocation(Tile._texProgram, 'uDepth');
     Tile._texSizeOffsetLoc = gl.getUniformLocation(Tile._texProgram, 'sizeAndOffset');
     Tile._texSamplerLoc = gl.getUniformLocation(Tile._texProgram, 'textureName');
   }
@@ -258,13 +261,14 @@ void main(void) {
     gl.uniform1i(Tile._texSamplerLoc, 0);
   }
 
-  public drawTextureOnly(context: RenderContext, texture: Texture): void {
+  public drawTextureOnly(context: RenderContext, texture: Texture, depth = 0): void {
     const gl = context.gl;
     if (!this._triangles) this.triangulate();
     if (this._glPrepared !== gl) this.prepare(gl);
 
     const { mvp } = context.computeTileMatrices(this.matrix);
     gl.uniformMatrix4fv(Tile._texMvpLoc, false, mvp);
+    gl.uniform1f(Tile._texDepthLoc, depth);
     gl.uniform4f(
       Tile._texSizeOffsetLoc,
       texture.width,
@@ -277,7 +281,7 @@ void main(void) {
     gl.drawArrays(gl.TRIANGLES, 0, this._triangles!.length * 3);
   }
 
-  public drawDieCutOnly(context: RenderContext): void {
+  public drawDieCutOnly(context: RenderContext, depth = 0): void {
     if (this._dieCutVertexCount <= 0 || !this._dieCutVAO) return;
     const { model, mvp } = context.computeTileMatrices(this.matrix);
     PrimitiveRenderer.drawDieCutBevelVaoBatched(
@@ -285,7 +289,8 @@ void main(void) {
       mvp,
       model,
       this._dieCutVAO,
-      this._dieCutVertexCount
+      this._dieCutVertexCount,
+      depth
     );
   }
 

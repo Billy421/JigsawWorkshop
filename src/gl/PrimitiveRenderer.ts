@@ -62,6 +62,7 @@ export class PrimitiveRenderer {
 
   private static _dcProgram: WebGLProgram = null!;
   private static _dcMvpLoc: WebGLUniformLocation | null = null;
+  private static _dcDepthLoc: WebGLUniformLocation | null = null;
   private static _dcModelLoc: WebGLUniformLocation | null = null;
   private static _dcLightDirLoc: WebGLUniformLocation | null = null;
   private static _dcVao: WebGLVertexArrayObject = null!;
@@ -178,6 +179,7 @@ layout(location = 2) in float aAlphaScale;
 layout(location = 3) in float aIsInner;
 
 uniform mat4 uMVP;
+uniform float uDepth;
 uniform vec4 uModelRot;
 
 out vec2 vWorldNormal;
@@ -185,7 +187,7 @@ out float vIsInner;
 out float vAlphaScale;
 
 void main() {
-  gl_Position = uMVP * vec4(aPosition, 0.0, 1.0);
+  gl_Position = vec4((uMVP * vec4(aPosition, 0.0, 1.0)).xy, uDepth, 1.0);
   vWorldNormal = normalize(vec2(
     uModelRot.x * aNormal.x + uModelRot.z * aNormal.y,
     uModelRot.y * aNormal.x + uModelRot.w * aNormal.y
@@ -233,6 +235,7 @@ void main() {
 }`;
     this._dcProgram = createShaderProgram(gl, vs, fs);
     this._dcMvpLoc = gl.getUniformLocation(this._dcProgram, 'uMVP');
+    this._dcDepthLoc = gl.getUniformLocation(this._dcProgram, 'uDepth');
     this._dcModelLoc = gl.getUniformLocation(this._dcProgram, 'uModelRot');
     this._dcLightDirLoc = gl.getUniformLocation(this._dcProgram, 'uLightDir');
     this._dcVao = gl.createVertexArray()!;
@@ -290,6 +293,7 @@ void main() {
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this._dcProgram);
     gl.uniformMatrix4fv(this._dcMvpLoc, false, mvp);
+    gl.uniform1f(this._dcDepthLoc, 0);
     gl.uniform4f(this._dcModelLoc, modelMatrix[0], modelMatrix[1], modelMatrix[4], modelMatrix[5]);
     gl.uniform2f(this._dcLightDirLoc, lightDirX, lightDirY);
 
@@ -316,10 +320,12 @@ void main() {
     mvp: Float32Array,
     modelMatrix: Float32Array,
     vao: WebGLVertexArrayObject,
-    vertexCount: number
+    vertexCount: number,
+    depth = 0
   ): void {
     if (vertexCount < 2) return;
     gl.uniformMatrix4fv(this._dcMvpLoc, false, mvp);
+    gl.uniform1f(this._dcDepthLoc, depth);
     gl.uniform4f(this._dcModelLoc, modelMatrix[0], modelMatrix[1], modelMatrix[4], modelMatrix[5]);
     gl.bindVertexArray(vao);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, vertexCount);
