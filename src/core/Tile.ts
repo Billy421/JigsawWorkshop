@@ -47,6 +47,8 @@ export class Tile {
 
   private _trianglesVAO: WebGLVertexArrayObject | null = null;
   private _trianglesVBO: WebGLBuffer | null = null;
+  private _dieCutVAO: WebGLVertexArrayObject | null = null;
+  private _dieCutVBO: WebGLBuffer | null = null;
   private _glPrepared: WebGL2RenderingContext | null = null;
 
   private _dieCutVertices: Float32Array = new Float32Array(0);
@@ -190,6 +192,26 @@ void main(void) {
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
     gl.bindVertexArray(null);
 
+    if (this._dieCutVertexCount > 0) {
+      this._dieCutVBO = gl.createBuffer()!;
+      gl.bindBuffer(gl.ARRAY_BUFFER, this._dieCutVBO);
+      gl.bufferData(gl.ARRAY_BUFFER, this._dieCutVertices, gl.STATIC_DRAW);
+
+      this._dieCutVAO = gl.createVertexArray()!;
+      gl.bindVertexArray(this._dieCutVAO);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this._dieCutVBO);
+      const stride = 6 * 4;
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, stride, 0);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 2, gl.FLOAT, false, stride, 2 * 4);
+      gl.enableVertexAttribArray(2);
+      gl.vertexAttribPointer(2, 1, gl.FLOAT, false, stride, 4 * 4);
+      gl.enableVertexAttribArray(3);
+      gl.vertexAttribPointer(3, 1, gl.FLOAT, false, stride, 5 * 4);
+      gl.bindVertexArray(null);
+    }
+
     this._glPrepared = gl;
   }
 
@@ -197,8 +219,12 @@ void main(void) {
     if (this._glPrepared) {
       if (this._trianglesVAO) this._glPrepared.deleteVertexArray(this._trianglesVAO);
       if (this._trianglesVBO) this._glPrepared.deleteBuffer(this._trianglesVBO);
+      if (this._dieCutVAO) this._glPrepared.deleteVertexArray(this._dieCutVAO);
+      if (this._dieCutVBO) this._glPrepared.deleteBuffer(this._dieCutVBO);
       this._trianglesVAO = null;
       this._trianglesVBO = null;
+      this._dieCutVAO = null;
+      this._dieCutVBO = null;
       this._glPrepared = null;
     }
   }
@@ -225,18 +251,19 @@ void main(void) {
     return Bounds.fromPoints(this.getCornerPoints());
   }
 
-  public draw(context: RenderContext, texture: Texture, drawCutLines: boolean): void {
+  public static beginTextureBatch(gl: WebGL2RenderingContext, texture: Texture): void {
+    Tile.ensureTextureShader(gl);
+    gl.useProgram(Tile._texProgram);
+    texture.bind();
+    gl.uniform1i(Tile._texSamplerLoc, 0);
+  }
+
+  public drawTextureOnly(context: RenderContext, texture: Texture): void {
     const gl = context.gl;
     if (!this._triangles) this.triangulate();
     if (this._glPrepared !== gl) this.prepare(gl);
 
-    const tileMatrix = this.matrix.toMat4();
-    const mvp = context.getMVP(tileMatrix);
-
-    Tile.ensureTextureShader(gl);
-    gl.useProgram(Tile._texProgram);
-    texture.bind();
-
+    const { mvp } = context.computeTileMatrices(this.matrix);
     gl.uniformMatrix4fv(Tile._texMvpLoc, false, mvp);
     gl.uniform4f(
       Tile._texSizeOffsetLoc,
@@ -245,41 +272,53 @@ void main(void) {
       this._portion.x - this._destination.x,
       this._portion.y - this._destination.y
     );
-    gl.uniform1i(Tile._texSamplerLoc, 0);
-
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
     gl.bindVertexArray(this._trianglesVAO);
     gl.drawArrays(gl.TRIANGLES, 0, this._triangles!.length * 3);
-    gl.bindVertexArray(null);
-    gl.useProgram(null);
+  }
 
-    if (drawCutLines && this._dieCutVertexCount > 0) {
-      PrimitiveRenderer.drawDieCutBevel(
-        gl,
-        mvp,
-        tileMatrix,
-        this._dieCutVertices,
-        this._dieCutVertexCount,
-        -0.7071,
-        -0.7071
-      );
+  public drawDieCutOnly(context: RenderContext): void {
+    if (this._dieCutVertexCount <= 0 || !this._dieCutVAO) return;
+    const { model, mvp } = context.computeTileMatrices(this.matrix);
+    PrimitiveRenderer.drawDieCutBevelVaoBatched(
+      context.gl,
+      mvp,
+      model,
+      this._dieCutVAO,
+      this._dieCutVertexCount
+    );
+  }
+
+  public drawBoundings(context: RenderContext): void {
+    if (!Settings.instance.drawBoundings || !this._boundingCircle) return;
+    const gl = context.gl;
+    const { mvp } = context.computeTileMatrices(this.matrix);
+    const numVertices = 50;
+    const circleCoords = new Float32Array(numVertices * 2);
+    for (let i = 0; i < numVertices; i++) {
+      const a = (2 * Math.PI * i) / numVertices;
+      circleCoords[i * 2] = this._boundingCircle.m.x + this._boundingCircle.r * Math.sin(a);
+      circleCoords[i * 2 + 1] = this._boundingCircle.m.y + this._boundingCircle.r * Math.cos(a);
+    }
+    PrimitiveRenderer.drawLineLoop(gl, mvp, rgba(255, 0, 0, 255), circleCoords);
+    const b = this.calculateBounds();
+    PrimitiveRenderer.drawRectangle(gl, context.viewProjection, rgba(0, 255, 0, 255), b.xMin, b.yMin, b.width, b.height);
+    const cb = this.calculateClipBounds();
+    PrimitiveRenderer.drawRectangle(gl, context.viewProjection, rgba(0, 0, 255, 255), cb.xMin, cb.yMin, cb.width, cb.height);
+  }
+
+  public draw(context: RenderContext, texture: Texture, drawCutLines: boolean): void {
+    const gl = context.gl;
+    Tile.beginTextureBatch(gl, texture);
+    this.drawTextureOnly(context, texture);
+
+    if (drawCutLines && this._dieCutVertexCount > 0 && this._dieCutVAO) {
+      PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071);
+      this.drawDieCutOnly(context);
     }
 
-    if (Settings.instance.drawBoundings && this._boundingCircle) {
-      const numVertices = 50;
-      const circleCoords = new Float32Array(numVertices * 2);
-      for (let i = 0; i < numVertices; i++) {
-        const a = (2 * Math.PI * i) / numVertices;
-        circleCoords[i * 2] = this._boundingCircle.m.x + this._boundingCircle.r * Math.sin(a);
-        circleCoords[i * 2 + 1] = this._boundingCircle.m.y + this._boundingCircle.r * Math.cos(a);
-      }
-      PrimitiveRenderer.drawLineLoop(gl, mvp, rgba(255, 0, 0, 255), circleCoords);
-      const b = this.calculateBounds();
-      PrimitiveRenderer.drawRectangle(gl, context.viewProjection, rgba(0, 255, 0, 255), b.xMin, b.yMin, b.width, b.height);
-      const cb = this.calculateClipBounds();
-      PrimitiveRenderer.drawRectangle(gl, context.viewProjection, rgba(0, 0, 255, 255), cb.xMin, cb.yMin, cb.width, cb.height);
+    if (Settings.instance.drawBoundings) {
+      this.drawBoundings(context);
     }
   }
 
@@ -387,8 +426,8 @@ void main(void) {
 
   public move(dx: number, dy: number): void {
     this.matrix.translate(dx, dy, 'append');
-    this._bounds = null;
-    this._clipBounds = null;
+    if (this._bounds) this._bounds.move(dx, dy);
+    if (this._clipBounds) this._clipBounds.move(dx, dy);
   }
 
   public rotate(m: Matrix2D): void {

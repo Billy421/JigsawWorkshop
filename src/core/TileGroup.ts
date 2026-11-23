@@ -1,7 +1,9 @@
 import { Bounds } from './Bounds';
+import { Settings } from './Settings';
 import { Sound } from './Sound';
 import { Tile } from './Tile';
 import { Matrix2D, Point } from './types';
+import { PrimitiveRenderer } from '../gl/PrimitiveRenderer';
 import { RenderContext } from '../gl/RenderContext';
 import { Texture } from '../gl/Texture';
 import type { Box } from './Box';
@@ -34,26 +36,68 @@ export class TileGroup {
   }
 
   public draw(context: RenderContext, texture: Texture, drawCutLines: boolean, isLifted = false): void {
-    if (isLifted) {
-      this.drawShadow(context);
-    }
-    for (const tile of this.tiles) {
+    const count = this.tiles.length;
+    if (count === 0) return;
+
+    if (count === 1) {
+      const tile = this.tiles[0];
+      if (!context.isVisible(tile.calculateBounds())) return;
+      if (isLifted) tile.drawShadow(context);
       tile.draw(context, texture, drawCutLines);
+      if (this._selected) tile.drawSelectionOutline(context);
+      return;
     }
+
+    let anyVisible = false;
+    for (let i = 0; i < count; i++) {
+      if (context.isVisible(this.tiles[i].calculateBounds())) {
+        anyVisible = true;
+        break;
+      }
+    }
+    if (!anyVisible) return;
+
+    const gl = context.gl;
+    if (isLifted) {
+      for (const tile of this.tiles) {
+        if (context.isVisible(tile.calculateBounds())) tile.drawShadow(context);
+      }
+    }
+
+    Tile.beginTextureBatch(gl, texture);
+    for (const tile of this.tiles) {
+      if (context.isVisible(tile.calculateBounds())) tile.drawTextureOnly(context, texture);
+    }
+
+    if (drawCutLines) {
+      PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071);
+      for (const tile of this.tiles) {
+        if (context.isVisible(tile.calculateBounds())) tile.drawDieCutOnly(context);
+      }
+    }
+
+    if (Settings.instance.drawBoundings) {
+      for (const tile of this.tiles) {
+        if (context.isVisible(tile.calculateBounds())) tile.drawBoundings(context);
+      }
+    }
+
     if (this._selected) {
-      this.drawSelectionOutline(context);
+      for (const tile of this.tiles) {
+        if (context.isVisible(tile.calculateBounds())) tile.drawSelectionOutline(context);
+      }
     }
   }
 
   public drawShadow(context: RenderContext): void {
     for (const tile of this.tiles) {
-      tile.drawShadow(context);
+      if (context.isVisible(tile.calculateBounds())) tile.drawShadow(context);
     }
   }
 
   public drawSelectionOutline(context: RenderContext): void {
     for (const tile of this.tiles) {
-      tile.drawSelectionOutline(context);
+      if (context.isVisible(tile.calculateBounds())) tile.drawSelectionOutline(context);
     }
   }
 

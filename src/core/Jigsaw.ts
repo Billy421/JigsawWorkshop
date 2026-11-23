@@ -7,6 +7,7 @@ import { Tile } from './Tile';
 import { TileGroup } from './TileGroup';
 import { TilePathMethod } from './TilePathMethod';
 import { Color, Matrix2D, Point, Rect } from './types';
+import { PrimitiveRenderer } from '../gl/PrimitiveRenderer';
 import { RenderContext } from '../gl/RenderContext';
 import { Texture } from '../gl/Texture';
 
@@ -353,8 +354,26 @@ export class Jigsaw {
     // 3. Lifted groups on top
     if (liftedGroups.size > 0) {
       for (const g of liftedGroups) g.drawShadow(context);
+      Tile.beginTextureBatch(gl, texture);
       for (const g of liftedGroups) {
-        for (const t of g.tiles) t.draw(context, texture, drawCutLines);
+        for (const t of g.tiles) {
+          if (context.isVisible(t.calculateBounds())) t.drawTextureOnly(context, texture);
+        }
+      }
+      if (drawCutLines) {
+        PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071);
+        for (const g of liftedGroups) {
+          for (const t of g.tiles) {
+            if (context.isVisible(t.calculateBounds())) t.drawDieCutOnly(context);
+          }
+        }
+      }
+      if (Settings.instance.drawBoundings) {
+        for (const g of liftedGroups) {
+          for (const t of g.tiles) {
+            if (context.isVisible(t.calculateBounds())) t.drawBoundings(context);
+          }
+        }
       }
       for (const g of liftedGroups) {
         if (g.isSelected) g.drawSelectionOutline(context);

@@ -301,6 +301,44 @@ void main() {
     gl.useProgram(null);
   }
 
+  public static beginDieCutBatch(
+    gl: WebGL2RenderingContext,
+    lightDirX: number,
+    lightDirY: number
+  ): void {
+    this.ensureInitialized(gl);
+    gl.useProgram(this._dcProgram);
+    gl.uniform2f(this._dcLightDirLoc, lightDirX, lightDirY);
+  }
+
+  public static drawDieCutBevelVaoBatched(
+    gl: WebGL2RenderingContext,
+    mvp: Float32Array,
+    modelMatrix: Float32Array,
+    vao: WebGLVertexArrayObject,
+    vertexCount: number
+  ): void {
+    if (vertexCount < 2) return;
+    gl.uniformMatrix4fv(this._dcMvpLoc, false, mvp);
+    gl.uniform4f(this._dcModelLoc, modelMatrix[0], modelMatrix[1], modelMatrix[4], modelMatrix[5]);
+    gl.bindVertexArray(vao);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, vertexCount);
+  }
+
+  public static drawDieCutBevelVao(
+    gl: WebGL2RenderingContext,
+    mvp: Float32Array,
+    modelMatrix: Float32Array,
+    vao: WebGLVertexArrayObject,
+    vertexCount: number,
+    lightDirX: number,
+    lightDirY: number
+  ): void {
+    if (vertexCount < 2) return;
+    this.beginDieCutBatch(gl, lightDirX, lightDirY);
+    this.drawDieCutBevelVaoBatched(gl, mvp, modelMatrix, vao, vertexCount);
+  }
+
   public static drawVaoTriangles(
     gl: WebGL2RenderingContext,
     mvp: Float32Array,

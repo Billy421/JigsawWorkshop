@@ -51,6 +51,10 @@ class JigsawApp {
   private selectEnd: Point = { x: 0, y: 0 };
   private tdx = 0;
   private tdy = 0;
+  private autoScrollRafId: number | null = null;
+  private autoScrollLastTime = 0;
+  private canvasCssWidth = 0;
+  private canvasCssHeight = 0;
 
   // Pending new image
   private pendingImage: HTMLImageElement | null = null;
@@ -73,7 +77,11 @@ class JigsawApp {
 
   constructor() {
     this.canvas = document.getElementById('gl-canvas') as HTMLCanvasElement;
-    const gl = this.canvas.getContext('webgl2', { antialias: true, alpha: false });
+    const gl = this.canvas.getContext('webgl2', {
+      antialias: true,
+      alpha: false,
+      powerPreference: 'high-performance',
+    });
     if (!gl) {
       alert('WebGL 2 wird von diesem Browser nicht unterstützt.');
       throw new Error('WebGL 2 not supported');
@@ -95,8 +103,6 @@ class JigsawApp {
       this.populateStyleSelect();
     });
 
-    // Edge auto-scroll timer (50ms, matching Form1)
-    window.setInterval(() => this.onTimer(), 50);
     this.draw();
   }
 
@@ -599,6 +605,8 @@ class JigsawApp {
 
   private resizeCanvas(): void {
     const rect = this.canvas.getBoundingClientRect();
+    this.canvasCssWidth = rect.width;
+    this.canvasCssHeight = rect.height;
     const dpr = window.devicePixelRatio || 1;
     this.canvas.width = Math.max(1, Math.floor(rect.width * dpr));
     this.canvas.height = Math.max(1, Math.floor(rect.height * dpr));
@@ -673,6 +681,9 @@ class JigsawApp {
     }
 
     if (!selected || e.ctrlKey) {
+      this.tdx = 0;
+      this.tdy = 0;
+      this.stopAutoScroll();
       if (this.leftDown || this.middleDown) {
         if (e.shiftKey || this.middleDown) {
           this.selectEnd = posDev;
@@ -690,15 +701,15 @@ class JigsawApp {
     }
 
     // Edge auto-scroll
-    const rect = this.canvas.getBoundingClientRect();
     const margin = 15;
     if (posDev.x < margin) this.tdx = Math.min(margin, margin - posDev.x);
-    else if (posDev.x > rect.width - margin) this.tdx = Math.max(-margin, rect.width - margin - posDev.x);
+    else if (posDev.x > this.canvasCssWidth - margin) this.tdx = Math.max(-margin, this.canvasCssWidth - margin - posDev.x);
     else this.tdx = 0;
 
     if (posDev.y < margin) this.tdy = Math.min(margin, margin - posDev.y);
-    else if (posDev.y > rect.height - margin) this.tdy = Math.max(-margin, rect.height - margin - posDev.y);
+    else if (posDev.y > this.canvasCssHeight - margin) this.tdy = Math.max(-margin, this.canvasCssHeight - margin - posDev.y);
     else this.tdy = 0;
+    this.updateAutoScroll();
 
     const dx = this.mousePosWorld.x - lastWorld.x;
     const dy = this.mousePosWorld.y - lastWorld.y;
@@ -716,6 +727,7 @@ class JigsawApp {
     }
     this.tdx = 0;
     this.tdy = 0;
+    this.stopAutoScroll();
     if (!this.jigsaw) return;
 
     const eps = 1e-6;
@@ -797,10 +809,37 @@ class JigsawApp {
     }
   }
 
-  private onTimer(): void {
-    if (Math.abs(this.tdx) < 1e-6 && Math.abs(this.tdy) < 1e-6) return;
-    this.moveAll(this.tdx, this.tdy, false);
-    this.draw();
+  private updateAutoScroll(): void {
+    const active = Math.abs(this.tdx) >= 1e-6 || Math.abs(this.tdy) >= 1e-6;
+    if (active && this.autoScrollRafId === null) {
+      this.autoScrollLastTime = performance.now();
+      this.autoScrollRafId = window.requestAnimationFrame((now) => this.onAutoScrollFrame(now));
+    } else if (!active) {
+      this.stopAutoScroll();
+    }
+  }
+
+  private stopAutoScroll(): void {
+    if (this.autoScrollRafId !== null) {
+      window.cancelAnimationFrame(this.autoScrollRafId);
+      this.autoScrollRafId = null;
+    }
+  }
+
+  private onAutoScrollFrame(now: number): void {
+    this.autoScrollRafId = null;
+    if (!this.jigsaw?.selected || (Math.abs(this.tdx) < 1e-6 && Math.abs(this.tdy) < 1e-6)) {
+      return;
+    }
+    const dt = Math.min(now - this.autoScrollLastTime, 100);
+    this.autoScrollLastTime = now;
+    if (dt > 0) {
+      // Scale speed relative to the original 50ms timer step
+      const scale = dt / 50;
+      this.moveAll(this.tdx * scale, this.tdy * scale, false);
+      this.draw();
+    }
+    this.autoScrollRafId = window.requestAnimationFrame((t) => this.onAutoScrollFrame(t));
   }
 
   private viewAll(): void {
@@ -847,13 +886,26 @@ class JigsawApp {
   private draw(): void {
     this.adjustBoxButtons();
     const gl = this.gl;
-    const rect = this.canvas.getBoundingClientRect();
+    const width = this.canvasCssWidth;
+    const height = this.canvasCssHeight;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
 
     if (this.jigsaw) {
-      const proj = mat4OrthoOffCenter(0, rect.width, rect.height, 0, -1, 1);
+      const proj = mat4OrthoOffCenter(0, width, height, 0, -1, 1);
       const view = mat4Multiply(this.viewMatrix.toMat4(), mat4Translation(0.375, 0.375, 0));
-      const context = new RenderContext(gl, proj, view, rect.width, rect.height);
+      const inv = this.viewMatrix.clone();
+      inv.invert();
+      const topLeft = inv.transformPoint({ x: 0, y: 0 });
+      const bottomRight = inv.transformPoint({ x: width, y: height });
+      const viewBounds = new Bounds(
+        Math.min(topLeft.x, bottomRight.x),
+        Math.min(topLeft.y, bottomRight.y),
+        Math.max(topLeft.x, bottomRight.x),
+        Math.max(topLeft.y, bottomRight.y)
+      );
+      const scale = Math.max(Math.abs(this.viewMatrix.m11), Math.abs(this.viewMatrix.m22), 1e-4);
+      viewBounds.addMargin(24 / scale);
+      const context = new RenderContext(gl, proj, view, width, height, viewBounds);
       this.jigsaw.draw(context, this.showImage, this.showCutLines, this.showBoxBackground, this.showConnections);
     } else {
       const bc = Settings.instance.backColor;
@@ -868,7 +920,7 @@ class JigsawApp {
       const y = Math.min(this.selectStart.y, this.selectEnd.y);
       const w = Math.abs(this.selectEnd.x - this.selectStart.x);
       const h = Math.abs(this.selectEnd.y - this.selectStart.y);
-      const screenMVP = mat4OrthoOffCenter(0, rect.width, rect.height, 0, -1, 1);
+      const screenMVP = mat4OrthoOffCenter(0, width, height, 0, -1, 1);
       const c1 = rgba(255, 255, 100, 150);
       const c2 = rgba(255, 255, 100, 100);
       const c3 = rgba(255, 255, 100, 50);

@@ -166,6 +166,14 @@ export class Matrix2D {
       this.dx, this.dy, 0, 1,
     ]);
   }
+
+  public toMat4Into(out: Float32Array): Float32Array {
+    out[0] = this.m11; out[1] = this.m12; out[2] = 0; out[3] = 0;
+    out[4] = this.m21; out[5] = this.m22; out[6] = 0; out[7] = 0;
+    out[8] = 0;        out[9] = 0;        out[10] = 1; out[11] = 0;
+    out[12] = this.dx; out[13] = this.dy; out[14] = 0; out[15] = 1;
+    return out;
+  }
 }
 
 /**
@@ -176,8 +184,7 @@ export class Matrix2D {
  * `M_gl = B_gl * A_gl` (column-vector). So `mat4MultiplyOpenTK(a, b)` computes
  * the same Float32Array(16) as OpenTK's `a * b`.
  */
-export function mat4Multiply(a: Float32Array, b: Float32Array): Float32Array {
-  const out = new Float32Array(16);
+export function mat4MultiplyInto(a: Float32Array, b: Float32Array, out: Float32Array): Float32Array {
   for (let row = 0; row < 4; row++) {
     const r = row * 4;
     const a0 = a[r];
@@ -190,6 +197,10 @@ export function mat4Multiply(a: Float32Array, b: Float32Array): Float32Array {
     out[r + 3] = a0 * b[3] + a1 * b[7] + a2 * b[11] + a3 * b[15];
   }
   return out;
+}
+
+export function mat4Multiply(a: Float32Array, b: Float32Array): Float32Array {
+  return mat4MultiplyInto(a, b, new Float32Array(16));
 }
 
 export function mat4OrthoOffCenter(
