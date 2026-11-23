@@ -74,6 +74,17 @@ html, body, #app {
   border-color: #505a70;
 }
 
+.btn:active:not(:disabled) {
+  background: #222732;
+  transform: translateY(1px) scale(0.97);
+}
+
+.btn.btn-success {
+  background: #2e7d4f;
+  border-color: #3fa066;
+  color: #fff;
+}
+
 .btn:disabled {
   opacity: 0.45;
   cursor: default;

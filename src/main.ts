@@ -489,6 +489,7 @@ class JigsawApp {
       const saved = await writeFileToDirectory(this.puzzleDirHandle, this.jigsaw.filename, bytes);
       if (saved) {
         this.updateStatus();
+        this.showSaveFeedback();
         return;
       }
     }
@@ -498,6 +499,20 @@ class JigsawApp {
     a.download = this.jigsaw.filename;
     a.click();
     URL.revokeObjectURL(a.href);
+    this.showSaveFeedback();
+  }
+
+  private saveFeedbackTimer: number | undefined;
+
+  private showSaveFeedback(): void {
+    const btn = document.getElementById('btn-save') as HTMLButtonElement;
+    btn.textContent = 'Gespeichert ✓';
+    btn.classList.add('btn-success');
+    window.clearTimeout(this.saveFeedbackTimer);
+    this.saveFeedbackTimer = window.setTimeout(() => {
+      btn.textContent = 'Speichern';
+      btn.classList.remove('btn-success');
+    }, 2000);
   }
 
   private setJigsaw(jigsaw: Jigsaw): void {
