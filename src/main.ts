@@ -602,10 +602,17 @@ class JigsawApp {
   }
 
   private initEvents(): void {
-    window.addEventListener('resize', () => {
+    // Observe the canvas itself: layout changes without a window resize
+    // (e.g. toolbar height change when box buttons appear) alter its size.
+    const onResize = () => {
       this.resizeCanvas();
       this.draw();
-    });
+    };
+    window.addEventListener('resize', onResize);
+    new ResizeObserver(() => {
+      const rect = this.canvas.getBoundingClientRect();
+      if (rect.width !== this.canvasCssWidth || rect.height !== this.canvasCssHeight) onResize();
+    }).observe(this.canvas);
 
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
