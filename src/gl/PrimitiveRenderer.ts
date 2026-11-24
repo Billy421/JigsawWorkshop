@@ -533,6 +533,42 @@ void main() {
     gl.useProgram(null);
   }
 
+  public static drawFullscreenTexture(gl: WebGL2RenderingContext, texture: WebGLTexture): void {
+    this.ensureInitialized(gl);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DEPTH_TEST);
+
+    gl.useProgram(this._textureProgram);
+    gl.uniformMatrix4fv(this._textureMvpLoc, false, new Float32Array([
+      1, 0, 0, 0,
+      0, 1, 0, 0,
+      0, 0, 1, 0,
+      0, 0, 0, 1,
+    ]));
+    gl.uniform4f(this._textureColorLoc, 1, 1, 1, 1);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.uniform1i(this._textureSamplerLoc, 0);
+
+    const data = new Float32Array([
+      -1, -1, 0, 0,
+      1, -1, 1, 0,
+      -1, 1, 0, 1,
+      1, -1, 1, 0,
+      1, 1, 1, 1,
+      -1, 1, 0, 1,
+    ]);
+
+    gl.bindVertexArray(this._textureVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this._textureVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.bindVertexArray(null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.useProgram(null);
+    gl.enable(gl.BLEND);
+  }
+
   public static drawGlowPolyline(
     gl: WebGL2RenderingContext,
     mvp: Float32Array,

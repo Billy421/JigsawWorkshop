@@ -61,7 +61,7 @@ class JigsawApp {
   private cacheMsaaColorRb: WebGLRenderbuffer | null = null;
   private cacheMsaaDepthRb: WebGLRenderbuffer | null = null;
   private cacheResolveFbo: WebGLFramebuffer | null = null;
-  private cacheResolveColorRb: WebGLRenderbuffer | null = null;
+  private cacheResolveColorTex: WebGLTexture | null = null;
   private cacheResolveDepthRb: WebGLRenderbuffer | null = null;
   private cacheWidth = 0;
   private cacheHeight = 0;
@@ -911,13 +911,13 @@ class JigsawApp {
     if (this.cacheMsaaColorRb) gl.deleteRenderbuffer(this.cacheMsaaColorRb);
     if (this.cacheMsaaDepthRb) gl.deleteRenderbuffer(this.cacheMsaaDepthRb);
     if (this.cacheResolveFbo) gl.deleteFramebuffer(this.cacheResolveFbo);
-    if (this.cacheResolveColorRb) gl.deleteRenderbuffer(this.cacheResolveColorRb);
+    if (this.cacheResolveColorTex) gl.deleteTexture(this.cacheResolveColorTex);
     if (this.cacheResolveDepthRb) gl.deleteRenderbuffer(this.cacheResolveDepthRb);
     this.cacheMsaaFbo = null;
     this.cacheMsaaColorRb = null;
     this.cacheMsaaDepthRb = null;
     this.cacheResolveFbo = null;
-    this.cacheResolveColorRb = null;
+    this.cacheResolveColorTex = null;
     this.cacheResolveDepthRb = null;
     this.cacheWidth = 0;
     this.cacheHeight = 0;
@@ -936,19 +936,26 @@ class JigsawApp {
     const samples = Math.min(4, maxSamples);
 
     const resolveFbo = gl.createFramebuffer();
-    const resolveColor = gl.createRenderbuffer();
+    const resolveColor = gl.createTexture();
     if (!resolveFbo || !resolveColor) {
+      if (resolveFbo) gl.deleteFramebuffer(resolveFbo);
+      if (resolveColor) gl.deleteTexture(resolveColor);
       this.disposeSceneCache();
       return false;
     }
 
-    gl.bindRenderbuffer(gl.RENDERBUFFER, resolveColor);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, w, h);
+    gl.bindTexture(gl.TEXTURE_2D, resolveColor);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, resolveFbo);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, resolveColor);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, resolveColor, 0);
 
     this.cacheResolveFbo = resolveFbo;
-    this.cacheResolveColorRb = resolveColor;
+    this.cacheResolveColorTex = resolveColor;
 
     if (samples > 0) {
       const msaaFbo = gl.createFramebuffer();
@@ -1051,15 +1058,9 @@ class JigsawApp {
           this.cacheKey = key;
         }
 
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.cacheResolveFbo);
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
-        gl.blitFramebuffer(
-          0, 0, this.canvas.width, this.canvas.height,
-          0, 0, this.canvas.width, this.canvas.height,
-          gl.COLOR_BUFFER_BIT, gl.NEAREST
-        );
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+        PrimitiveRenderer.drawFullscreenTexture(gl, this.cacheResolveColorTex!);
         this.jigsaw.drawDynamicOverlay(context, this.showCutLines, this.showConnections, liftedGroups);
       } else {
         this.cacheValid = false;
