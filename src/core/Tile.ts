@@ -3,7 +3,7 @@ import { BoundingCircle } from './BoundingCircle';
 import { Bounds } from './Bounds';
 import { Settings } from './Settings';
 import { triangulatePolygon } from './Triangulate';
-import { Circle, Matrix2D, Point, Rect, Triangle, mat4Multiply, mat4Translation, rgba } from './types';
+import { Circle, Matrix2D, Point, Rect, Triangle, rgba } from './types';
 import { PrimitiveRenderer, createShaderProgram } from '../gl/PrimitiveRenderer';
 import { RenderContext } from '../gl/RenderContext';
 import { Texture } from '../gl/Texture';
@@ -51,6 +51,11 @@ export class Tile {
   private _dieCutVBO: WebGLBuffer | null = null;
   private _glPrepared: WebGL2RenderingContext | null = null;
 
+  private _outlineGl: WebGL2RenderingContext | null = null;
+  private _outlineVAO: WebGLVertexArrayObject | null = null;
+  private _outlineVBO: WebGLBuffer | null = null;
+  private _outlineRanges: number[] = [];
+  private _outlineKey = NaN;
   private _dieCutVertices: Float32Array = new Float32Array(0);
   private _dieCutVertexCount = 0;
 
@@ -219,6 +224,7 @@ void main(void) {
   }
 
   public dispose(): void {
+    this.disposeOutlineMesh();
     if (this._glPrepared) {
       if (this._trianglesVAO) this._glPrepared.deleteVertexArray(this._trianglesVAO);
       if (this._trianglesVBO) this._glPrepared.deleteBuffer(this._trianglesVBO);
@@ -328,45 +334,109 @@ void main(void) {
   }
 
   public drawShadow(context: RenderContext): void {
+    PrimitiveRenderer.beginColorBatch(context.gl);
+    this.drawShadowBatched(context);
+  }
+
+  /** Draws the shadow assuming PrimitiveRenderer.beginColorBatch was called. */
+  public drawShadowBatched(context: RenderContext): void {
     const gl = context.gl;
     if (!this._triangles) this.triangulate();
     if (this._glPrepared !== gl) this.prepare(gl);
 
-    const tileMatrix = this.matrix.toMat4();
     const s = this.tileSize;
     const farX = s * 0.035;
     const farY = s * 0.045;
-    const shadowFar = mat4Multiply(tileMatrix, mat4Translation(farX, farY, 0));
-    const mvpFar = context.getMVP(shadowFar);
-    PrimitiveRenderer.drawVaoTriangles(gl, mvpFar, rgba(0, 0, 0, 40), this._trianglesVAO!, this._triangles!.length * 3);
-
-    const shadowNear = mat4Multiply(tileMatrix, mat4Translation(farX * 0.5, farY * 0.5, 0));
-    const mvpNear = context.getMVP(shadowNear);
-    PrimitiveRenderer.drawVaoTriangles(gl, mvpNear, rgba(0, 0, 0, 65), this._trianglesVAO!, this._triangles!.length * 3);
+    const vertexCount = this._triangles!.length * 3;
+    PrimitiveRenderer.drawVaoTrianglesBatched(
+      gl, context.computeOffsetTileMvp(this.matrix, farX, farY), 0, 0, 0, 40 / 255, this._trianglesVAO!, vertexCount
+    );
+    PrimitiveRenderer.drawVaoTrianglesBatched(
+      gl, context.computeOffsetTileMvp(this.matrix, farX * 0.5, farY * 0.5), 0, 0, 0, 65 / 255, this._trianglesVAO!, vertexCount
+    );
   }
 
   public drawSelectionOutline(context: RenderContext): void {
+    PrimitiveRenderer.beginVertexColorBatch(context.gl);
+    this.drawSelectionOutlineBatched(context);
+  }
+
+  /** Draws the selection outline assuming PrimitiveRenderer.beginVertexColorBatch was called. */
+  public drawSelectionOutlineBatched(context: RenderContext): void {
     const gl = context.gl;
-    const mvp = context.getMVP(this.matrix.toMat4());
+    if (this._outlineGl !== gl || this._outlineKey !== this.outlineKey()) this.buildOutlineMesh(gl);
+    if (!this._outlineVAO || this._outlineRanges.length === 0) return;
+    const { mvp } = context.computeTileMatrices(this.matrix);
+    PrimitiveRenderer.drawVertexColorStripRanges(gl, mvp, this._outlineVAO, this._outlineRanges);
+  }
+
+  private outlineKey(): number {
+    return (
+      (this.topConnected ? 1 : 0) |
+      (this.rightConnected ? 2 : 0) |
+      (this.bottomConnected ? 4 : 0) |
+      (this.leftConnected ? 8 : 0)
+    ) + this.tileSize * 16;
+  }
+
+  private disposeOutlineMesh(): void {
+    if (this._outlineGl) {
+      if (this._outlineVAO) this._outlineGl.deleteVertexArray(this._outlineVAO);
+      if (this._outlineVBO) this._outlineGl.deleteBuffer(this._outlineVBO);
+    }
+    this._outlineVAO = null;
+    this._outlineVBO = null;
+    this._outlineRanges = [];
+    this._outlineGl = null;
+    this._outlineKey = NaN;
+  }
+
+  // Outline geometry only depends on tile shape, size and connection flags, so it is built once and reused.
+  private buildOutlineMesh(gl: WebGL2RenderingContext): void {
+    this.disposeOutlineMesh();
+    if (!this._triangles) this.triangulate();
+
     const glowColor = rgba(255, 195, 25, 120);
     const coreColor = rgba(255, 250, 190, 245);
     const s = this.tileSize;
     const glowWidth = Math.max(1.0, s * 0.03);
     const coreWidth = Math.max(0.5, s * 0.012);
 
+    const strips: Float32Array[] = [];
+    const add = (points: Point[], isLoop: boolean) => {
+      strips.push(...PrimitiveRenderer.buildGlowPolylineStrips(points, isLoop, glowWidth, glowColor, coreWidth, coreColor));
+    };
+
     if (!this.topConnected && !this.rightConnected && !this.bottomConnected && !this.leftConnected && this._polygon.length > 0) {
-      PrimitiveRenderer.drawGlowPolyline(gl, mvp, this._polygon, true, glowWidth, glowColor, coreWidth, coreColor);
-      return;
+      add(this._polygon, true);
+    } else {
+      if (!this.topConnected && this.topPath.length > 0) add(this.topPath, false);
+      if (!this.rightConnected && this.rightPath.length > 0) add(this.rightPath, false);
+      if (!this.bottomConnected && this.bottomPath.length > 0) add(this.bottomPath, false);
+      if (!this.leftConnected && this.leftPath.length > 0) add(this.leftPath, false);
     }
 
-    if (!this.topConnected && this.topPath.length > 0)
-      PrimitiveRenderer.drawGlowPolyline(gl, mvp, this.topPath, false, glowWidth, glowColor, coreWidth, coreColor);
-    if (!this.rightConnected && this.rightPath.length > 0)
-      PrimitiveRenderer.drawGlowPolyline(gl, mvp, this.rightPath, false, glowWidth, glowColor, coreWidth, coreColor);
-    if (!this.bottomConnected && this.bottomPath.length > 0)
-      PrimitiveRenderer.drawGlowPolyline(gl, mvp, this.bottomPath, false, glowWidth, glowColor, coreWidth, coreColor);
-    if (!this.leftConnected && this.leftPath.length > 0)
-      PrimitiveRenderer.drawGlowPolyline(gl, mvp, this.leftPath, false, glowWidth, glowColor, coreWidth, coreColor);
+    this._outlineGl = gl;
+    this._outlineKey = this.outlineKey();
+    if (strips.length === 0) return;
+
+    let totalFloats = 0;
+    for (const strip of strips) totalFloats += strip.length;
+    const data = new Float32Array(totalFloats);
+    const ranges: number[] = [];
+    let offset = 0;
+    for (const strip of strips) {
+      data.set(strip, offset);
+      ranges.push(offset / 6, strip.length / 6);
+      offset += strip.length;
+    }
+
+    const vbo = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    this._outlineVBO = vbo;
+    this._outlineVAO = PrimitiveRenderer.createVertexColorVao(gl, vbo);
+    this._outlineRanges = ranges;
   }
 
   public drawConnections(context: RenderContext): void {

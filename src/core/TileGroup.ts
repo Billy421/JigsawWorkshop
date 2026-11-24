@@ -58,11 +58,7 @@ export class TileGroup {
     if (!anyVisible) return;
 
     const gl = context.gl;
-    if (isLifted) {
-      for (const tile of this.tiles) {
-        if (context.isVisible(tile.calculateBounds())) tile.drawShadow(context);
-      }
-    }
+    if (isLifted) this.drawShadow(context);
 
     Tile.beginTextureBatch(gl, texture);
     for (const tile of this.tiles) {
@@ -82,22 +78,30 @@ export class TileGroup {
       }
     }
 
-    if (this._selected) {
-      for (const tile of this.tiles) {
-        if (context.isVisible(tile.calculateBounds())) tile.drawSelectionOutline(context);
-      }
-    }
+    if (this._selected) this.drawSelectionOutline(context);
   }
 
   public drawShadow(context: RenderContext): void {
+    let begun = false;
     for (const tile of this.tiles) {
-      if (context.isVisible(tile.calculateBounds())) tile.drawShadow(context);
+      if (!context.isVisible(tile.calculateBounds())) continue;
+      if (!begun) {
+        PrimitiveRenderer.beginColorBatch(context.gl);
+        begun = true;
+      }
+      tile.drawShadowBatched(context);
     }
   }
 
   public drawSelectionOutline(context: RenderContext): void {
+    let begun = false;
     for (const tile of this.tiles) {
-      if (context.isVisible(tile.calculateBounds())) tile.drawSelectionOutline(context);
+      if (!context.isVisible(tile.calculateBounds())) continue;
+      if (!begun) {
+        PrimitiveRenderer.beginVertexColorBatch(context.gl);
+        begun = true;
+      }
+      tile.drawSelectionOutlineBatched(context);
     }
   }
 

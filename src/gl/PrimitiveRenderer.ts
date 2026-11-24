@@ -367,6 +367,64 @@ void main() {
     gl.useProgram(null);
   }
 
+  public static beginColorBatch(gl: WebGL2RenderingContext): void {
+    this.ensureInitialized(gl);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(this._colorProgram);
+  }
+
+  public static drawVaoTrianglesBatched(
+    gl: WebGL2RenderingContext,
+    mvp: Float32Array,
+    r: number,
+    g: number,
+    b: number,
+    a: number,
+    vao: WebGLVertexArrayObject,
+    vertexCount: number
+  ): void {
+    if (vertexCount <= 0) return;
+    gl.uniformMatrix4fv(this._colorMvpLoc, false, mvp);
+    gl.uniform4f(this._colorColorLoc, r, g, b, a);
+    gl.bindVertexArray(vao);
+    gl.drawArrays(gl.TRIANGLES, 0, vertexCount);
+  }
+
+  public static beginVertexColorBatch(gl: WebGL2RenderingContext): void {
+    this.ensureInitialized(gl);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(this._vcProgram);
+  }
+
+  /** Draws pre-built vertex-color triangle strips; `ranges` holds (first, count) pairs. */
+  public static drawVertexColorStripRanges(
+    gl: WebGL2RenderingContext,
+    mvp: Float32Array,
+    vao: WebGLVertexArrayObject,
+    ranges: number[]
+  ): void {
+    gl.uniformMatrix4fv(this._vcMvpLoc, false, mvp);
+    gl.bindVertexArray(vao);
+    for (let i = 0; i < ranges.length; i += 2) {
+      gl.drawArrays(gl.TRIANGLE_STRIP, ranges[i], ranges[i + 1]);
+    }
+  }
+
+  /** Creates a VAO matching the vertex-color pipeline layout (position vec2 + color vec4) for the given buffer. */
+  public static createVertexColorVao(gl: WebGL2RenderingContext, vbo: WebGLBuffer): WebGLVertexArrayObject {
+    const vao = gl.createVertexArray()!;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 6 * 4, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 6 * 4, 2 * 4);
+    gl.bindVertexArray(null);
+    return vao;
+  }
+
   public static drawDynamic(
     gl: WebGL2RenderingContext,
     mvp: Float32Array,
@@ -579,8 +637,23 @@ void main() {
     coreWidth: number,
     coreColor: Color
   ): void {
-    if (!points || points.length < 2) return;
-    this.ensureInitialized(gl);
+    const strips = this.buildGlowPolylineStrips(points, isLoop, glowWidth, glowColor, coreWidth, coreColor);
+    for (const strip of strips) {
+      this.drawVertexColorTriangles(gl, mvp, strip, gl.TRIANGLE_STRIP);
+    }
+  }
+
+  /** Builds the vertex-color triangle strips (outer glow, inner glow, core) for a polyline outline. */
+  public static buildGlowPolylineStrips(
+    points: Point[],
+    isLoop: boolean,
+    glowWidth: number,
+    glowColor: Color,
+    coreWidth: number,
+    coreColor: Color
+  ): Float32Array[] {
+    const result: Float32Array[] = [];
+    if (!points || points.length < 2) return result;
 
     const n = points.length;
     const count = isLoop ? n + 1 : n;
@@ -665,8 +738,7 @@ void main() {
         innerGlow[vi + 8] = gr; innerGlow[vi + 9] = gg; innerGlow[vi + 10] = gb; innerGlow[vi + 11] = 0;
         vi += 12;
       }
-      this.drawVertexColorTriangles(gl, mvp, outerGlow, gl.TRIANGLE_STRIP);
-      this.drawVertexColorTriangles(gl, mvp, innerGlow, gl.TRIANGLE_STRIP);
+      result.push(outerGlow, innerGlow);
     }
 
     const coreData = new Float32Array(count * 12);
@@ -682,6 +754,7 @@ void main() {
       coreData[vi + 8] = cr; coreData[vi + 9] = cg; coreData[vi + 10] = cb; coreData[vi + 11] = ca;
       vi += 12;
     }
-    this.drawVertexColorTriangles(gl, mvp, coreData, gl.TRIANGLE_STRIP);
+    result.push(coreData);
+    return result;
   }
 }

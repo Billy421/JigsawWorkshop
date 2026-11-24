@@ -12,6 +12,8 @@ export class RenderContext {
 
   private readonly _modelMat = new Float32Array(16);
   private readonly _mvpMat = new Float32Array(16);
+  private readonly _offsetVP = new Float32Array(16);
+  private readonly _offsetMvpMat = new Float32Array(16);
 
   constructor(
     gl: WebGL2RenderingContext,
@@ -43,6 +45,18 @@ export class RenderContext {
 
   public getMVP(model: Float32Array): Float32Array {
     return mat4Multiply(model, this.viewProjection);
+  }
+
+  /** MVP for a tile drawn with an additional world-space offset (used for drop shadows). */
+  public computeOffsetTileMvp(matrix: Matrix2D, offsetX: number, offsetY: number): Float32Array {
+    const vp = this.viewProjection;
+    const s = this._offsetVP;
+    s.set(vp);
+    for (let c = 0; c < 4; c++) {
+      s[12 + c] = vp[12 + c] + offsetX * vp[c] + offsetY * vp[4 + c];
+    }
+    matrix.toMat4Into(this._modelMat);
+    return mat4MultiplyInto(this._modelMat, s, this._offsetMvpMat);
   }
 
   public getScreenMVP(model: Float32Array): Float32Array {

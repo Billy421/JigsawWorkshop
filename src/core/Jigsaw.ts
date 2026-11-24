@@ -34,6 +34,9 @@ export class Jigsaw {
   private readonly _batchTiles: Tile[] = [];
   private readonly _batchDepths: number[] = [];
   private readonly _batchSelectedGroups: TileGroup[] = [];
+  private readonly _liftedGroups = new Set<TileGroup>();
+  private readonly _liftedGroupsArray: TileGroup[] = [];
+  private readonly _emptyGroups: ReadonlySet<TileGroup> = new Set<TileGroup>();
 
   public onTileGroupsLeftChanged: ((left: number) => void) | null = null;
 
@@ -301,8 +304,10 @@ export class Jigsaw {
     }
   }
 
+  /** Returns a shared set that is only valid until the next call. */
   public getLiftedGroups(): Set<TileGroup> {
-    const liftedGroups = new Set<TileGroup>();
+    const liftedGroups = this._liftedGroups;
+    liftedGroups.clear();
     if (this._selected) {
       if (this._selected.isSelected) {
         for (const tg of this.allTileGroups()) {
@@ -318,7 +323,7 @@ export class Jigsaw {
   private drawGroupsDepthBatched(
     context: RenderContext,
     groups: TileGroup[],
-    liftedGroups: Set<TileGroup>,
+    liftedGroups: ReadonlySet<TileGroup>,
     texture: Texture,
     drawCutLines: boolean,
     excludeBoxed: boolean
@@ -411,6 +416,7 @@ export class Jigsaw {
     }
 
     for (const box of this._boxes) {
+      if (Jigsaw.boxHasLifted(box, liftedGroups)) continue;
       box.drawBackground(context, showBoxBackground);
     }
 
@@ -418,7 +424,9 @@ export class Jigsaw {
     this.drawGroupsDepthBatched(context, this._tileGroups, liftedGroups, texture, drawCutLines, true);
 
     // 2. Boxes and their resting tiles (2-pass depth-batched per box)
+    // Boxes holding a lifted group are drawn in drawDynamicOverlay, because their frame follows the dragged piece.
     for (const box of this._boxes) {
+      if (Jigsaw.boxHasLifted(box, liftedGroups)) continue;
       box.drawBorder(context);
       if (box.tileGroups.length > 0) {
         this.drawGroupsDepthBatched(context, box.tileGroups, liftedGroups, texture, drawCutLines, false);
@@ -426,14 +434,33 @@ export class Jigsaw {
     }
   }
 
+  private static boxHasLifted(box: Box, liftedGroups: ReadonlySet<TileGroup>): boolean {
+    if (liftedGroups.size === 0) return false;
+    for (const tg of box.tileGroups) {
+      if (liftedGroups.has(tg)) return true;
+    }
+    return false;
+  }
+
   public drawDynamicOverlay(
     context: RenderContext,
     drawCutLines: boolean,
     drawConnections: boolean,
+    showBoxBackground: boolean,
     liftedGroups: Set<TileGroup>
   ): void {
     const gl = context.gl;
     const texture = this.getImageTexture(gl);
+
+    // Boxes containing a lifted group: frame and background are recomputed from the current piece position
+    if (liftedGroups.size > 0) {
+      for (const box of this._boxes) {
+        if (!Jigsaw.boxHasLifted(box, liftedGroups)) continue;
+        box.drawBackground(context, showBoxBackground);
+        box.drawBorder(context);
+        this.drawGroupsDepthBatched(context, box.tileGroups, liftedGroups, texture, drawCutLines, false);
+      }
+    }
 
     // 3. Lifted groups on top
     if (liftedGroups.size > 0) {
@@ -464,7 +491,10 @@ export class Jigsaw {
           if (g.isSelected) g.drawSelectionOutline(context);
         }
       } else {
-        this.drawGroupsDepthBatched(context, Array.from(liftedGroups), new Set<TileGroup>(), texture, drawCutLines, false);
+        const lifted = this._liftedGroupsArray;
+        lifted.length = 0;
+        for (const g of liftedGroups) lifted.push(g);
+        this.drawGroupsDepthBatched(context, lifted, this._emptyGroups, texture, drawCutLines, false);
       }
     }
 
@@ -487,7 +517,7 @@ export class Jigsaw {
   ): void {
     const liftedGroups = this.getLiftedGroups();
     this.drawStaticScene(context, showImage, drawCutLines, showBoxBackground, liftedGroups);
-    this.drawDynamicOverlay(context, drawCutLines, drawConnections, liftedGroups);
+    this.drawDynamicOverlay(context, drawCutLines, drawConnections, showBoxBackground, liftedGroups);
   }
 
   public get selected(): TileGroup | null { return this._selected; }

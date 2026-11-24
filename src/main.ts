@@ -66,7 +66,18 @@ class JigsawApp {
   private cacheWidth = 0;
   private cacheHeight = 0;
   private cacheValid = false;
-  private cacheKey = '';
+  private readonly cacheKey = new Float64Array(13);
+  private readonly cacheKeyCurrent = new Float64Array(13);
+
+  // Frame scheduling (coalesces multiple input events into one draw per display frame)
+  private drawRafId: number | null = null;
+
+  // Optional performance overlay (enabled with ?perf)
+  private perfOverlay: HTMLDivElement | null = null;
+  private perfFrames = 0;
+  private perfCpuMs = 0;
+  private perfDrawCalls = 0;
+  private perfLastReport = 0;
 
   // Pending new image
   private pendingImage: HTMLImageElement | null = null;
@@ -106,6 +117,7 @@ class JigsawApp {
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.disable(gl.DEPTH_TEST);
     PrimitiveRenderer.ensureInitialized(gl);
+    if (new URLSearchParams(window.location.search).has('perf')) this.initPerfOverlay();
 
     this.initUI();
     this.initEvents();
@@ -117,6 +129,41 @@ class JigsawApp {
     });
 
     this.draw();
+  }
+
+  private initPerfOverlay(): void {
+    const el = document.createElement('div');
+    el.style.cssText =
+      'position:fixed;right:8px;bottom:8px;z-index:1000;padding:4px 8px;font:12px monospace;' +
+      'color:#fff;background:rgba(0,0,0,0.65);pointer-events:none;white-space:pre';
+    document.body.appendChild(el);
+    this.perfOverlay = el;
+
+    const gl = this.gl;
+    const origDrawArrays = gl.drawArrays.bind(gl);
+    gl.drawArrays = (mode: number, first: number, count: number) => {
+      this.perfDrawCalls++;
+      origDrawArrays(mode, first, count);
+    };
+  }
+
+  private updatePerfOverlay(cpuMs: number): void {
+    if (!this.perfOverlay) return;
+    this.perfFrames++;
+    this.perfCpuMs += cpuMs;
+    const now = performance.now();
+    if (this.perfLastReport === 0) this.perfLastReport = now;
+    const elapsed = now - this.perfLastReport;
+    if (elapsed < 500) return;
+    const frames = this.perfFrames;
+    this.perfOverlay.textContent =
+      `${(frames * 1000 / elapsed).toFixed(0)} fps drawn\n` +
+      `${(this.perfCpuMs / frames).toFixed(2)} ms CPU/frame\n` +
+      `${Math.round(this.perfDrawCalls / frames)} draw calls/frame`;
+    this.perfFrames = 0;
+    this.perfCpuMs = 0;
+    this.perfDrawCalls = 0;
+    this.perfLastReport = now;
   }
 
   private initUI(): void {
@@ -606,7 +653,7 @@ class JigsawApp {
     // (e.g. toolbar height change when box buttons appear) alter its size.
     const onResize = () => {
       this.resizeCanvas();
-      this.draw();
+      this.drawNow();
     };
     window.addEventListener('resize', onResize);
     new ResizeObserver(() => {
@@ -861,7 +908,7 @@ class JigsawApp {
       // Scale speed relative to the original 50ms timer step
       const scale = dt / 50;
       this.moveAll(this.tdx * scale, this.tdy * scale, false);
-      this.draw();
+      this.drawNow();
     }
     this.autoScrollRafId = window.requestAnimationFrame((t) => this.onAutoScrollFrame(t));
   }
@@ -909,7 +956,6 @@ class JigsawApp {
 
   private invalidateSceneCache(): void {
     this.cacheValid = false;
-    this.cacheKey = '';
   }
 
   private disposeSceneCache(): void {
@@ -1018,7 +1064,31 @@ class JigsawApp {
     return true;
   }
 
+  /** Schedules a redraw for the next animation frame; repeated calls within a frame are coalesced. */
   private draw(): void {
+    if (this.drawRafId !== null) return;
+    this.drawRafId = window.requestAnimationFrame(() => {
+      this.drawRafId = null;
+      this.renderFrame();
+    });
+  }
+
+  /** Draws immediately and cancels any pending scheduled draw. */
+  private drawNow(): void {
+    if (this.drawRafId !== null) {
+      window.cancelAnimationFrame(this.drawRafId);
+      this.drawRafId = null;
+    }
+    this.renderFrame();
+  }
+
+  private renderFrame(): void {
+    const perfStart = this.perfOverlay ? performance.now() : 0;
+    this.renderScene();
+    if (this.perfOverlay) this.updatePerfOverlay(performance.now() - perfStart);
+  }
+
+  private renderScene(): void {
     this.adjustBoxButtons();
     const gl = this.gl;
     const width = this.canvasCssWidth;
@@ -1047,8 +1117,18 @@ class JigsawApp {
       const canUseCache = liftedGroups.size > 0 && !this.rightDown && !isAutoScrolling;
 
       if (canUseCache && this.ensureSceneCache(this.canvas.width, this.canvas.height)) {
-        const key = `${this.canvas.width}x${this.canvas.height}|${this.viewMatrix.m11},${this.viewMatrix.m12},${this.viewMatrix.m21},${this.viewMatrix.m22},${this.viewMatrix.dx},${this.viewMatrix.dy}|${this.showImage ? 1 : 0}${this.showCutLines ? 1 : 0}${this.showBoxBackground ? 1 : 0}${Settings.instance.drawBoundings ? 1 : 0}|${liftedGroups.size}`;
-        if (!this.cacheValid || this.cacheKey !== key) {
+        const k = this.cacheKeyCurrent;
+        const vm = this.viewMatrix;
+        k[0] = this.canvas.width; k[1] = this.canvas.height;
+        k[2] = vm.m11; k[3] = vm.m12; k[4] = vm.m21; k[5] = vm.m22; k[6] = vm.dx; k[7] = vm.dy;
+        k[8] = this.showImage ? 1 : 0;
+        k[9] = this.showCutLines ? 1 : 0;
+        k[10] = this.showBoxBackground ? 1 : 0;
+        k[11] = Settings.instance.drawBoundings ? 1 : 0;
+        k[12] = liftedGroups.size;
+        let keyMatches = this.cacheValid;
+        for (let i = 0; keyMatches && i < k.length; i++) keyMatches = k[i] === this.cacheKey[i];
+        if (!keyMatches) {
           gl.bindFramebuffer(gl.FRAMEBUFFER, this.cacheMsaaFbo ?? this.cacheResolveFbo);
           gl.viewport(0, 0, this.canvas.width, this.canvas.height);
           this.jigsaw.drawStaticScene(context, this.showImage, this.showCutLines, this.showBoxBackground, liftedGroups);
@@ -1062,17 +1142,17 @@ class JigsawApp {
             );
           }
           this.cacheValid = true;
-          this.cacheKey = key;
+          this.cacheKey.set(k);
         }
 
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, this.canvas.width, this.canvas.height);
         PrimitiveRenderer.drawFullscreenTexture(gl, this.cacheResolveColorTex!);
-        this.jigsaw.drawDynamicOverlay(context, this.showCutLines, this.showConnections, liftedGroups);
+        this.jigsaw.drawDynamicOverlay(context, this.showCutLines, this.showConnections, this.showBoxBackground, liftedGroups);
       } else {
         this.cacheValid = false;
         this.jigsaw.drawStaticScene(context, this.showImage, this.showCutLines, this.showBoxBackground, liftedGroups);
-        this.jigsaw.drawDynamicOverlay(context, this.showCutLines, this.showConnections, liftedGroups);
+        this.jigsaw.drawDynamicOverlay(context, this.showCutLines, this.showConnections, this.showBoxBackground, liftedGroups);
       }
     } else {
       const bc = Settings.instance.backColor;
