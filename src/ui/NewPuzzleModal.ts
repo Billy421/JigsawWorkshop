@@ -1,0 +1,648 @@
+import { Settings } from '../core/Settings';
+import { TilePathMethod } from '../core/TilePathMethod';
+import {
+  evaluateImageSuitability,
+  ImageOrientation,
+  RemoteImageCandidate,
+} from '../images/ImageSource';
+import { WIKIMEDIA_PRESET_TOPICS, WikimediaSource } from '../images/WikimediaSource';
+import {
+  blobToImage,
+  estimateRecommendedPieces,
+  formatBytes,
+  prepareImageForStorage,
+  sanitizeFileName,
+} from '../storage/ImageUtils';
+import { PuzzleRepository } from '../storage/PuzzleRepository';
+import { ImageAttribution, StoredImage } from '../storage/types';
+
+export interface CreatePuzzleRequest {
+  title: string;
+  storedImage: StoredImage;
+  imgElement: HTMLImageElement;
+  nx: number;
+  ny: number;
+  moveToGrid: boolean;
+  rotate: boolean;
+}
+
+export type NewPuzzleStartTab = 'local' | 'stock' | 'saved';
+
+export class NewPuzzleModal {
+  private readonly modal = document.getElementById('modal-new')!;
+  private readonly stepSource = document.getElementById('new-step-source')!;
+  private readonly stepConfig = document.getElementById('new-step-config')!;
+  private readonly footerConfig = document.getElementById('new-footer-config')!;
+
+  private readonly tabButtons = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('#modal-new .tab-btn')
+  );
+  private readonly tabPanels: Record<NewPuzzleStartTab, HTMLElement> = {
+    local: document.getElementById('new-tab-local')!,
+    stock: document.getElementById('new-tab-stock')!,
+    saved: document.getElementById('new-tab-saved')!,
+  };
+
+  // Stock search controls
+  private readonly stockQueryInput = document.getElementById('stock-query') as HTMLInputElement;
+  private readonly stockMinPiecesSelect = document.getElementById('stock-min-pieces') as HTMLSelectElement;
+  private readonly stockOrientationSelect = document.getElementById('stock-orientation') as HTMLSelectElement;
+  private readonly stockFeaturedCheck = document.getElementById('stock-featured') as HTMLInputElement;
+  private readonly stockChipsContainer = document.getElementById('stock-chips')!;
+  private readonly stockStatus = document.getElementById('stock-status')!;
+  private readonly stockGrid = document.getElementById('stock-grid')!;
+  private readonly stockMoreBtn = document.getElementById('btn-stock-more') as HTMLButtonElement;
+
+  // Saved images panel
+  private readonly savedGrid = document.getElementById('new-saved-grid')!;
+
+  // Config controls
+  private readonly titleInput = document.getElementById('new-title') as HTMLInputElement;
+  private readonly styleSelect = document.getElementById('new-style') as HTMLSelectElement;
+  private readonly piecesInput = document.getElementById('new-pieces') as HTMLInputElement;
+  private readonly countLabel = document.getElementById('new-count-label')!;
+  private readonly resInfo = document.getElementById('new-res-info')!;
+  private readonly attributionInfo = document.getElementById('new-attribution')!;
+  private readonly gridInput = document.getElementById('new-grid') as HTMLInputElement;
+  private readonly rotInput = document.getElementById('new-rotate') as HTMLInputElement;
+  private readonly previewCanvas = document.getElementById('new-preview-canvas') as HTMLCanvasElement;
+  private readonly createBtn = document.getElementById('btn-create-puzzle') as HTMLButtonElement;
+
+  private readonly wikimedia = new WikimediaSource();
+  private searchAbort: AbortController | null = null;
+  private downloadAbort: AbortController | null = null;
+  private stockOffset = 0;
+  private stockHasLoadedOnce = false;
+  private stockLoading = false;
+  private activeObjectUrls: string[] = [];
+
+  // Pending image state for Step 2
+  private pendingStoredImage: StoredImage | null = null;
+  private pendingImageEl: HTMLImageElement | null = null;
+  private pendingAspect = 1;
+  private pendingWidthGreaterHeight = true;
+
+  constructor(
+    private readonly repo: PuzzleRepository,
+    private readonly maxTextureSize: number,
+    private readonly onCreate: (req: CreatePuzzleRequest) => Promise<void>
+  ) {
+    this.initEvents();
+    this.renderTopicChips();
+  }
+
+  public populateStyles(): void {
+    this.styleSelect.innerHTML = '';
+    for (const st of TilePathMethod.styles) {
+      const opt = document.createElement('option');
+      opt.textContent = st.name;
+      this.styleSelect.appendChild(opt);
+    }
+  }
+
+  public open(startTab: NewPuzzleStartTab = 'local'): void {
+    this.showStep('source');
+    this.switchTab(startTab);
+    this.modal.classList.remove('hidden');
+  }
+
+  public async openWithBlob(
+    blob: Blob,
+    fileName: string,
+    attribution?: ImageAttribution
+  ): Promise<void> {
+    this.modal.classList.remove('hidden');
+    this.showStep('source');
+    try {
+      const prepared = await prepareImageForStorage(blob, fileName, this.maxTextureSize, attribution);
+      const stored = await this.repo.saveImage(prepared);
+      await this.openWithStoredImage(stored);
+    } catch (err) {
+      alert('Bild konnte nicht verarbeitet werden: ' + (err as Error).message);
+    }
+  }
+
+  public async openWithStoredImage(stored: StoredImage): Promise<void> {
+    const img = await blobToImage(stored.blob);
+    this.pendingStoredImage = stored;
+    this.pendingImageEl = img;
+
+    const iw = img.naturalWidth || img.width;
+    const ih = img.naturalHeight || img.height;
+    let aspect = iw / (ih || 1);
+    this.pendingWidthGreaterHeight = aspect >= 1;
+    if (!this.pendingWidthGreaterHeight) aspect = 1 / aspect;
+    this.pendingAspect = aspect;
+
+    const s = Settings.instance;
+    const maxByMaxPieces = Math.floor(Math.sqrt(s.maxPieces / aspect));
+    const maxByWidth = iw / s.minimumPieceResolution;
+    const maxByHeight = ih / s.minimumPieceResolution;
+    const max = Math.max(
+      2,
+      this.pendingWidthGreaterHeight
+        ? Math.min(maxByMaxPieces, Math.floor(maxByHeight), Math.floor(maxByWidth / aspect))
+        : Math.min(maxByMaxPieces, Math.floor(maxByWidth), Math.floor(maxByHeight / aspect))
+    );
+
+    const n = Math.floor((this.pendingWidthGreaterHeight ? ih : iw) / s.defaultPieceResolution + 0.5);
+    const initialVal = Math.max(2, Math.min(max, n));
+
+    this.piecesInput.min = '2';
+    this.piecesInput.max = String(max);
+    this.piecesInput.value = String(initialVal);
+
+    this.gridInput.checked = s.moveTilesToGrid;
+    this.rotInput.checked = s.rotateTiles;
+
+    const defaultTitle =
+      stored.attribution?.title || stored.fileName.replace(/\.[^.]+$/, '') || 'Neues Puzzle';
+    this.titleInput.value = defaultTitle;
+
+    this.renderAttribution(stored);
+    this.updateConfigUI();
+    this.showStep('config');
+    this.modal.classList.remove('hidden');
+  }
+
+  public close(): void {
+    this.searchAbort?.abort();
+    this.downloadAbort?.abort();
+    this.revokeObjectUrls();
+    this.modal.classList.add('hidden');
+  }
+
+  private revokeObjectUrls(): void {
+    for (const url of this.activeObjectUrls) URL.revokeObjectURL(url);
+    this.activeObjectUrls = [];
+  }
+
+  private initEvents(): void {
+    for (const btn of this.tabButtons) {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.tab as NewPuzzleStartTab;
+        this.switchTab(tab);
+      });
+    }
+
+    document.getElementById('btn-new-back')!.addEventListener('click', () => {
+      this.showStep('source');
+    });
+
+    // Local file picker & dropzone
+    const fileInput = document.getElementById('file-image') as HTMLInputElement;
+    const dropzone = document.getElementById('new-dropzone')!;
+    const pickFile = () => {
+      fileInput.value = '';
+      fileInput.click();
+    };
+    document.getElementById('btn-pick-local-image')!.addEventListener('click', pickFile);
+    dropzone.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('button')) return;
+      pickFile();
+    });
+    dropzone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropzone.classList.add('dragover');
+    });
+    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+    dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('dragover');
+      const file = e.dataTransfer?.files?.[0];
+      if (file && file.type.startsWith('image/')) {
+        void this.openWithBlob(file, file.name, { provider: 'local', title: file.name.replace(/\.[^.]+$/, '') });
+      }
+    });
+
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      void this.openWithBlob(file, file.name, { provider: 'local', title: file.name.replace(/\.[^.]+$/, '') });
+    });
+
+    document.getElementById('btn-new-load-sample')!.addEventListener('click', () => {
+      void this.loadBuiltInSample();
+    });
+
+    // Stock search triggers
+    document.getElementById('btn-stock-search')!.addEventListener('click', () => {
+      void this.runStockSearch(true);
+    });
+    this.stockQueryInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        void this.runStockSearch(true);
+      }
+    });
+    this.stockMinPiecesSelect.addEventListener('change', () => void this.runStockSearch(true));
+    this.stockOrientationSelect.addEventListener('change', () => void this.runStockSearch(true));
+    this.stockFeaturedCheck.addEventListener('change', () => void this.runStockSearch(true));
+    this.stockMoreBtn.addEventListener('click', () => void this.runStockSearch(false));
+
+    // Config controls
+    this.piecesInput.addEventListener('input', () => this.updateConfigUI());
+
+    this.createBtn.addEventListener('click', async () => {
+      if (!this.pendingStoredImage || !this.pendingImageEl) return;
+      const { nx, ny } = this.getGrid();
+      const moveToGrid = this.gridInput.checked;
+      const rotate = this.rotInput.checked;
+      Settings.instance.moveTilesToGrid = moveToGrid;
+      Settings.instance.rotateTiles = rotate;
+
+      const styleIdx = this.styleSelect.selectedIndex;
+      const style = TilePathMethod.styles[styleIdx];
+      if (style) TilePathMethod.current = style.method;
+
+      const title = this.titleInput.value.trim() || this.pendingStoredImage.fileName.replace(/\.[^.]+$/, '');
+      this.createBtn.disabled = true;
+      try {
+        await this.onCreate({
+          title,
+          storedImage: this.pendingStoredImage,
+          imgElement: this.pendingImageEl,
+          nx,
+          ny,
+          moveToGrid,
+          rotate,
+        });
+        this.close();
+      } finally {
+        this.createBtn.disabled = false;
+      }
+    });
+
+    // Modal close buttons
+    this.modal.querySelectorAll('[data-close="modal-new"]').forEach((el) => {
+      el.addEventListener('click', () => this.close());
+    });
+  }
+
+  public async loadBuiltInSample(): Promise<void> {
+    try {
+      const res = await fetch('./sample.jpg');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      await this.openWithBlob(blob, 'Tuscany.jpg', {
+        provider: 'sample',
+        title: 'Toskana (Beispielbild)',
+        license: 'Mitgeliefertes Beispiel',
+      });
+    } catch (err) {
+      alert('Beispielbild konnte nicht geladen werden: ' + (err as Error).message);
+    }
+  }
+
+  private showStep(step: 'source' | 'config'): void {
+    this.stepSource.classList.toggle('hidden', step !== 'source');
+    this.stepConfig.classList.toggle('hidden', step !== 'config');
+    this.footerConfig.classList.toggle('hidden', step !== 'config');
+  }
+
+  private switchTab(tab: NewPuzzleStartTab): void {
+    for (const btn of this.tabButtons) {
+      btn.classList.toggle('active', btn.dataset.tab === tab);
+    }
+    for (const [key, panel] of Object.entries(this.tabPanels)) {
+      panel.classList.toggle('hidden', key !== tab);
+    }
+
+    if (tab === 'stock' && !this.stockHasLoadedOnce) {
+      void this.runStockSearch(true);
+    } else if (tab === 'saved') {
+      void this.renderSavedImages();
+    }
+  }
+
+  private renderTopicChips(): void {
+    this.stockChipsContainer.innerHTML = '';
+    for (const topic of WIKIMEDIA_PRESET_TOPICS) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'topic-chip';
+      chip.textContent = topic.label;
+      chip.addEventListener('click', () => {
+        this.stockQueryInput.value = topic.query;
+        this.stockFeaturedCheck.checked = topic.featuredOnly;
+        this.stockChipsContainer.querySelectorAll('.topic-chip').forEach((c) => c.classList.remove('active'));
+        chip.classList.add('active');
+        void this.runStockSearch(true);
+      });
+      this.stockChipsContainer.appendChild(chip);
+    }
+  }
+
+  private async runStockSearch(reset: boolean): Promise<void> {
+    if (this.stockLoading && !reset) return;
+    this.searchAbort?.abort();
+    const controller = new AbortController();
+    this.searchAbort = controller;
+    this.stockLoading = true;
+    this.stockHasLoadedOnce = true;
+
+    if (reset) {
+      this.stockOffset = 0;
+      this.stockGrid.innerHTML = '';
+      this.stockMoreBtn.classList.add('hidden');
+    }
+
+    const minPieces = parseInt(this.stockMinPiecesSelect.value, 10) || 0;
+    const orientation = (this.stockOrientationSelect.value as ImageOrientation) || 'any';
+    const featuredOnly = this.stockFeaturedCheck.checked;
+    const query = this.stockQueryInput.value.trim();
+
+    this.stockStatus.textContent = 'Suche hochauflösende, lizenzfreie Bilder auf Wikimedia Commons…';
+    this.stockStatus.classList.remove('error');
+
+    try {
+      const result = await this.wikimedia.search(
+        {
+          query,
+          minPieces,
+          orientation,
+          featuredOnly,
+          offset: this.stockOffset,
+          limit: 30,
+        },
+        controller.signal
+      );
+
+      this.stockOffset = result.nextOffset;
+      this.stockMoreBtn.classList.toggle('hidden', !result.hasMore);
+
+      if (reset && result.items.length === 0) {
+        this.stockStatus.textContent =
+          'Keine passenden Bilder gefunden. Probiere einen englischen Suchbegriff, deaktiviere "Nur Qualitätsbilder" oder senke die Mindest-Teilezahl.';
+        return;
+      }
+
+      for (const item of result.items) {
+        this.stockGrid.appendChild(this.createStockCard(item, minPieces));
+      }
+
+      const shown = this.stockGrid.children.length;
+      this.stockStatus.textContent = `${shown} lizenzfreie Bilder gefunden (Wikimedia Commons · max. GPU-Textur: ${this.maxTextureSize} px). Klicke ein Bild zum Laden.`;
+    } catch (err) {
+      if ((err as DOMException)?.name === 'AbortError') return;
+      this.stockStatus.textContent =
+        'Suche fehlgeschlagen (keine Internetverbindung oder API-Limit): ' + (err as Error).message;
+      this.stockStatus.classList.add('error');
+    } finally {
+      this.stockLoading = false;
+    }
+  }
+
+  private createStockCard(item: RemoteImageCandidate, targetPieces: number): HTMLElement {
+    const suit = evaluateImageSuitability(item.width, item.height, targetPieces);
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'stock-card';
+
+    const thumbWrap = document.createElement('div');
+    thumbWrap.className = 'stock-thumb-wrap';
+    const img = document.createElement('img');
+    img.src = item.thumbUrl;
+    img.alt = item.title;
+    img.loading = 'lazy';
+    img.decoding = 'async';
+
+    const resBadge = document.createElement('span');
+    resBadge.className = `res-badge res-${suit.level}`;
+    resBadge.textContent = suit.label;
+
+    const progressOverlay = document.createElement('div');
+    progressOverlay.className = 'stock-download-overlay hidden';
+    progressOverlay.textContent = 'Lädt…';
+
+    thumbWrap.append(img, resBadge, progressOverlay);
+
+    const body = document.createElement('div');
+    body.className = 'stock-card-body';
+
+    const titleEl = document.createElement('div');
+    titleEl.className = 'stock-card-title';
+    titleEl.textContent = item.title;
+    titleEl.title = item.title;
+
+    const metaEl = document.createElement('div');
+    metaEl.className = 'stock-card-meta';
+    metaEl.textContent = `${item.width} × ${item.height} px · ${item.attribution.license ?? 'Frei'}`;
+
+    const authorEl = document.createElement('div');
+    authorEl.className = 'stock-card-author';
+    authorEl.textContent = item.attribution.author ? `© ${item.attribution.author}` : 'Wikimedia Commons';
+
+    body.append(titleEl, metaEl, authorEl);
+    card.append(thumbWrap, body);
+
+    card.addEventListener('click', () => {
+      void this.downloadAndSelectCandidate(item, card, progressOverlay);
+    });
+
+    return card;
+  }
+
+  private async downloadAndSelectCandidate(
+    candidate: RemoteImageCandidate,
+    card: HTMLButtonElement,
+    overlay: HTMLElement
+  ): Promise<void> {
+    this.downloadAbort?.abort();
+    const controller = new AbortController();
+    this.downloadAbort = controller;
+
+    card.disabled = true;
+    overlay.classList.remove('hidden');
+    overlay.textContent = 'Lade Bild…';
+
+    try {
+      const { blob, fileName, attribution } = await this.wikimedia.download(
+        candidate,
+        this.maxTextureSize,
+        (fraction) => {
+          overlay.textContent =
+            fraction !== null ? `Lädt… ${Math.round(fraction * 100)}%` : 'Lädt…';
+        },
+        controller.signal
+      );
+
+      overlay.textContent = 'Speichere…';
+      const prepared = await prepareImageForStorage(
+        blob,
+        sanitizeFileName(fileName, 'wikimedia.jpg'),
+        this.maxTextureSize,
+        attribution
+      );
+      const stored = await this.repo.saveImage(prepared);
+      await this.openWithStoredImage(stored);
+    } catch (err) {
+      if ((err as DOMException)?.name !== 'AbortError') {
+        alert('Bild konnte nicht heruntergeladen werden: ' + (err as Error).message);
+      }
+    } finally {
+      card.disabled = false;
+      overlay.classList.add('hidden');
+    }
+  }
+
+  private async renderSavedImages(): Promise<void> {
+    this.revokeObjectUrls();
+    this.savedGrid.innerHTML = '';
+
+    // Always offer built-in sample first
+    const sampleCard = document.createElement('button');
+    sampleCard.type = 'button';
+    sampleCard.className = 'stock-card';
+    sampleCard.innerHTML = `
+      <div class="stock-thumb-wrap">
+        <img src="./sample.jpg" alt="Toskana Beispielbild" loading="lazy" />
+        <span class="res-badge res-good">Beispielbild</span>
+      </div>
+      <div class="stock-card-body">
+        <div class="stock-card-title">Toskana (Beispiel)</div>
+        <div class="stock-card-meta">Sofort spielbar · integriert</div>
+      </div>
+    `;
+    sampleCard.addEventListener('click', () => void this.loadBuiltInSample());
+    this.savedGrid.appendChild(sampleCard);
+
+    try {
+      const images = await this.repo.listImages();
+      for (const imgSum of images) {
+        const thumbUrl = URL.createObjectURL(imgSum.thumbnailBlob);
+        this.activeObjectUrls.push(thumbUrl);
+        const goodPieces = estimateRecommendedPieces(imgSum.width, imgSum.height);
+        const suit = evaluateImageSuitability(imgSum.width, imgSum.height);
+
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'stock-card';
+
+        const thumbWrap = document.createElement('div');
+        thumbWrap.className = 'stock-thumb-wrap';
+        const imgEl = document.createElement('img');
+        imgEl.src = thumbUrl;
+        imgEl.alt = imgSum.fileName;
+        const badge = document.createElement('span');
+        badge.className = `res-badge res-${suit.level}`;
+        badge.textContent = goodPieces >= 50 ? `Gut bis ~${goodPieces} T.` : `${imgSum.width}×${imgSum.height}`;
+        thumbWrap.append(imgEl, badge);
+
+        const body = document.createElement('div');
+        body.className = 'stock-card-body';
+        const title = document.createElement('div');
+        title.className = 'stock-card-title';
+        title.textContent = imgSum.attribution?.title || imgSum.fileName.replace(/\.[^.]+$/, '');
+        const meta = document.createElement('div');
+        meta.className = 'stock-card-meta';
+        meta.textContent = `${imgSum.width} × ${imgSum.height} px · ${formatBytes(imgSum.byteSize)}`;
+        body.append(title, meta);
+
+        card.append(thumbWrap, body);
+        card.addEventListener('click', async () => {
+          const full = await this.repo.getImage(imgSum.id);
+          if (full) await this.openWithStoredImage(full);
+        });
+        this.savedGrid.appendChild(card);
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }
+
+  private renderAttribution(stored: StoredImage): void {
+    const attr = stored.attribution;
+    if (!attr || attr.provider === 'local') {
+      this.attributionInfo.classList.add('hidden');
+      this.attributionInfo.innerHTML = '';
+      return;
+    }
+
+    this.attributionInfo.classList.remove('hidden');
+    this.attributionInfo.innerHTML = '';
+    const parts: string[] = [];
+    if (attr.author) parts.push(`Autor: ${attr.author}`);
+    if (attr.license) parts.push(`Lizenz: ${attr.license}`);
+    const text = document.createElement('span');
+    text.textContent = parts.join(' · ') || 'Quelle: ' + attr.provider;
+    this.attributionInfo.appendChild(text);
+
+    if (attr.sourceUrl) {
+      const link = document.createElement('a');
+      link.href = attr.sourceUrl;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'Quelle öffnen ↗';
+      this.attributionInfo.appendChild(link);
+    }
+  }
+
+  private getGrid(): { nx: number; ny: number } {
+    const val = parseInt(this.piecesInput.value, 10) || 2;
+    if (this.pendingWidthGreaterHeight) {
+      return { nx: Math.floor(val * this.pendingAspect + 0.5), ny: val };
+    }
+    return { nx: val, ny: Math.floor(val * this.pendingAspect + 0.5) };
+  }
+
+  private updateConfigUI(): void {
+    if (!this.pendingImageEl) return;
+    const { nx, ny } = this.getGrid();
+    const total = nx * ny;
+    const iw = this.pendingImageEl.naturalWidth || this.pendingImageEl.width;
+    const ih = this.pendingImageEl.naturalHeight || this.pendingImageEl.height;
+    const rx = Math.floor(iw / nx);
+    const ry = Math.floor(ih / ny);
+    const r = Math.min(rx, ry);
+
+    this.countLabel.textContent = `${nx} × ${ny} = ${total}`;
+
+    this.resInfo.classList.remove('res-good', 'res-medium', 'res-low');
+    if (r < Settings.instance.mediumPieceResolution) {
+      this.resInfo.classList.add('res-low');
+      this.resInfo.innerHTML = `<b>${rx} × ${ry} px/Teil</b> (${iw}×${ih} px)<br/>⚠ Bildauflösung für diese Teileanzahl unzureichend`;
+    } else if (r < Settings.instance.goodPieceResolution) {
+      this.resInfo.classList.add('res-medium');
+      this.resInfo.innerHTML = `<b>${rx} × ${ry} px/Teil</b> (${iw}×${ih} px)<br/>Mittlere Auflösung`;
+    } else {
+      this.resInfo.classList.add('res-good');
+      this.resInfo.innerHTML = `<b>${rx} × ${ry} px/Teil</b> (${iw}×${ih} px)<br/>Gute Auflösung`;
+    }
+
+    this.drawPreview(nx, ny);
+  }
+
+  private drawPreview(nx: number, ny: number): void {
+    const canvas = this.previewCanvas;
+    const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!this.pendingImageEl) return;
+
+    const iw = this.pendingImageEl.naturalWidth;
+    const ih = this.pendingImageEl.naturalHeight;
+    const scale = Math.min(canvas.width / iw, canvas.height / ih);
+    const dw = iw * scale;
+    const dh = ih * scale;
+    const ox = (canvas.width - dw) / 2;
+    const oy = (canvas.height - dh) / 2;
+
+    ctx.drawImage(this.pendingImageEl, ox, oy, dw, dh);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = 1;
+    for (let x = 1; x < nx; x++) {
+      const px = ox + (dw * x) / nx;
+      ctx.beginPath();
+      ctx.moveTo(px, oy);
+      ctx.lineTo(px, oy + dh);
+      ctx.stroke();
+    }
+    for (let y = 1; y < ny; y++) {
+      const py = oy + (dh * y) / ny;
+      ctx.beginPath();
+      ctx.moveTo(ox, py);
+      ctx.lineTo(ox + dw, py);
+      ctx.stroke();
+    }
+  }
+}

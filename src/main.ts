@@ -6,9 +6,8 @@ import {
   ensureDirectoryPermission,
   findMatchingImageInDirectory,
   isDirectoryPickerSupported,
-  listJgwPuzzles,
   loadSavedDirectoryHandle,
-  pickPuzzleDirectory,
+  PuzzleFolderEntry,
   writeFileToDirectory,
 } from './core/PuzzleFolder';
 import { Settings } from './core/Settings';
@@ -32,6 +31,18 @@ import {
 } from './core/types';
 import { PrimitiveRenderer } from './gl/PrimitiveRenderer';
 import { RenderContext } from './gl/RenderContext';
+import {
+  blobToImage,
+  calculateProgress,
+  generateId,
+  prepareImageForStorage,
+  sanitizeFileName,
+} from './storage/ImageUtils';
+import { exportPuzzleBundle, importPuzzleBundle } from './storage/PuzzleBundle';
+import { IndexedDbPuzzleRepository } from './storage/PuzzleRepository';
+import { StoredImage, StoredPuzzleMeta, ViewMatrixTuple } from './storage/types';
+import { LibraryModal } from './ui/LibraryModal';
+import { CreatePuzzleRequest, NewPuzzleModal } from './ui/NewPuzzleModal';
 
 class JigsawApp {
   private canvas: HTMLCanvasElement;
@@ -40,6 +51,23 @@ class JigsawApp {
 
   private jigsaw: Jigsaw | null = null;
   private viewMatrix = new Matrix2D();
+
+  // Storage & UI Modals
+  private readonly repo = new IndexedDbPuzzleRepository();
+  private newPuzzleModal!: NewPuzzleModal;
+  private libraryModal!: LibraryModal;
+  private currentPuzzleId: string | null = null;
+  private currentPuzzleMeta: StoredPuzzleMeta | null = null;
+  private currentStoredImage: StoredImage | null = null;
+  private puzzleDirHandle: ExtendedDirectoryHandle | null = null;
+  private recentThumbUrls: string[] = [];
+
+  // Auto-save state
+  private isDirty = false;
+  private isSaving = false;
+  private autoSaveTimer: number | undefined;
+  private saveFeedbackTimer: number | undefined;
+  private dragCounter = 0;
 
   // Interaction state
   private leftDown = false;
@@ -79,13 +107,6 @@ class JigsawApp {
   private perfDrawCalls = 0;
   private perfLastReport = 0;
 
-  // Pending new image
-  private pendingImage: HTMLImageElement | null = null;
-  private pendingImageName = 'sample.jpg';
-  private pendingAspect = 1;
-  private pendingWidthGreaterHeight = true;
-  private puzzleDirHandle: ExtendedDirectoryHandle | null = null;
-
   // Display flags
   private showImage = false;
   private showCutLines = Settings.instance.showCutLines;
@@ -95,6 +116,8 @@ class JigsawApp {
   // UI elements
   private emptyState = document.getElementById('empty-state')!;
   private statusText = document.getElementById('status-text')!;
+  private saveStatusEl = document.getElementById('save-status')!;
+  private dropOverlay = document.getElementById('drop-overlay')!;
   private boxButtonsContainer = document.getElementById('box-buttons')!;
   private lastBoxButtonsKey = '';
 
@@ -119,16 +142,48 @@ class JigsawApp {
     PrimitiveRenderer.ensureInitialized(gl);
     if (new URLSearchParams(window.location.search).has('perf')) this.initPerfOverlay();
 
+    this.newPuzzleModal = new NewPuzzleModal(this.repo, this.maxTextureSize, (req) =>
+      this.createAndStorePuzzle(req)
+    );
+    this.libraryModal = new LibraryModal(this.repo, {
+      onOpenPuzzle: async (id) => {
+        await this.openStoredPuzzle(id);
+      },
+      onNewPuzzleFromImage: (img) => this.newPuzzleModal.openWithStoredImage(img),
+      onExportPuzzleBundle: (id) => this.exportStoredPuzzleBundle(id),
+      onExportPuzzleJgw: (id) => this.exportStoredPuzzleJgw(id),
+      onOpenFolderEntry: (entry, dir) => this.openFolderEntry(entry, dir),
+      onImportFiles: (files) => this.importFiles(files),
+      onOpenNewDialog: () => this.newPuzzleModal.open('local'),
+      onPuzzleChanged: (id) => void this.handleLibraryPuzzleChanged(id),
+      getCurrentPuzzleId: () => this.currentPuzzleId,
+    });
+
     this.initUI();
     this.initEvents();
     this.resizeCanvas();
 
     Sound.preload();
     TilePathMethod.loadBuiltInStyles().then(() => {
-      this.populateStyleSelect();
+      this.newPuzzleModal.populateStyles();
     });
 
+    void this.initStartupState();
     this.draw();
+  }
+
+  private async initStartupState(): Promise<void> {
+    void this.repo.requestPersistentStorage();
+    try {
+      const lastId = await this.repo.getLastOpenedPuzzleId();
+      if (lastId) {
+        const opened = await this.openStoredPuzzle(lastId, false);
+        if (opened) return;
+      }
+    } catch {
+      // Fallback to welcome screen
+    }
+    await this.refreshEmptyRecentList();
   }
 
   private initPerfOverlay(): void {
@@ -183,46 +238,37 @@ class JigsawApp {
     chkBoxBg.addEventListener('change', () => { this.showBoxBackground = chkBoxBg.checked; this.draw(); });
     chkConnections.addEventListener('change', () => { this.showConnections = chkConnections.checked; this.draw(); });
 
-    const fileImage = document.getElementById('file-image') as HTMLInputElement;
-    const fileJgw = document.getElementById('file-jgw') as HTMLInputElement;
     const fileJpt = document.getElementById('file-jpt') as HTMLInputElement;
 
-    const openImagePicker = () => { fileImage.value = ''; fileImage.click(); };
-    document.getElementById('btn-new')!.addEventListener('click', openImagePicker);
-    document.getElementById('btn-empty-new')!.addEventListener('click', openImagePicker);
-
-    const loadSample = () => this.loadImageUrl('./sample.jpg', 'Tuscany.jpg');
-    document.getElementById('btn-sample')!.addEventListener('click', loadSample);
-    document.getElementById('btn-empty-sample')!.addEventListener('click', loadSample);
-
-    fileImage.addEventListener('change', () => {
-      const file = fileImage.files?.[0];
-      if (!file) return;
-      const url = URL.createObjectURL(file);
-      this.loadImageUrl(url, file.name, () => URL.revokeObjectURL(url));
+    document.getElementById('btn-new')!.addEventListener('click', () => this.newPuzzleModal.open('local'));
+    document.getElementById('btn-empty-new')!.addEventListener('click', () => this.newPuzzleModal.open('local'));
+    document.getElementById('btn-empty-stock')!.addEventListener('click', () => this.newPuzzleModal.open('stock'));
+    document.getElementById('btn-empty-sample')!.addEventListener('click', () => {
+      void this.newPuzzleModal.loadBuiltInSample();
     });
 
-    const btnFolder = document.getElementById('btn-folder') as HTMLButtonElement;
-    const btnEmptyFolder = document.getElementById('btn-empty-folder') as HTMLButtonElement;
-    if (isDirectoryPickerSupported()) {
-      const openFolder = () => { void this.openPuzzleFolderModal(false); };
-      btnFolder.addEventListener('click', openFolder);
-      btnEmptyFolder.addEventListener('click', openFolder);
-      document.getElementById('btn-folder-change')!.addEventListener('click', () => {
-        void this.openPuzzleFolderModal(true);
-      });
-    } else {
-      btnFolder.classList.add('hidden');
-      btnEmptyFolder.classList.add('hidden');
-    }
+    const openLibrary = () => {
+      void this.flushAutoSave().then(() => this.libraryModal.open('puzzles'));
+    };
+    document.getElementById('btn-library')!.addEventListener('click', openLibrary);
+    document.getElementById('btn-empty-library')!.addEventListener('click', openLibrary);
 
-    document.getElementById('btn-open')!.addEventListener('click', () => { fileJgw.value = ''; fileJgw.click(); });
-    fileJgw.addEventListener('change', () => {
-      const file = fileJgw.files?.[0];
-      if (file) this.openJgwFile(file);
+    document.getElementById('btn-save')!.addEventListener('click', () => void this.saveCurrentPuzzleManual());
+    document.getElementById('btn-export')!.addEventListener('click', () => this.openExportModal());
+
+    // Export modal actions
+    document.getElementById('btn-export-jgwz')!.addEventListener('click', async () => {
+      document.getElementById('modal-export')!.classList.add('hidden');
+      await this.exportCurrentPuzzleBundle();
     });
-
-    document.getElementById('btn-save')!.addEventListener('click', () => this.saveJgwFile());
+    document.getElementById('btn-export-jgw')!.addEventListener('click', () => {
+      document.getElementById('modal-export')!.classList.add('hidden');
+      this.downloadCurrentJgw();
+    });
+    document.getElementById('btn-export-folder')!.addEventListener('click', async () => {
+      document.getElementById('modal-export')!.classList.add('hidden');
+      await this.writeCurrentToConnectedFolder();
+    });
 
     document.getElementById('btn-view-all')!.addEventListener('click', () => { this.viewAll(); this.draw(); });
     document.getElementById('btn-view-loose')!.addEventListener('click', () => { this.viewTileGroups(); this.draw(); });
@@ -234,45 +280,21 @@ class JigsawApp {
     });
     document.getElementById('btn-edges')!.addEventListener('click', () => {
       this.jigsaw?.moveEdgeTilesToBox(9);
+      this.markDirty();
       this.draw();
     });
     document.getElementById('btn-unrotate')!.addEventListener('click', () => {
       this.jigsaw?.unrotateTiles();
+      this.markDirty();
       this.draw();
     });
 
-    // Modals close buttons
-    document.querySelectorAll('[data-close]').forEach((el) => {
+    // Generic modals close buttons (Path, Colors, Export)
+    document.querySelectorAll('#modal-path [data-close], #modal-colors [data-close], #modal-export [data-close]').forEach((el) => {
       el.addEventListener('click', () => {
         const id = (el as HTMLElement).dataset.close!;
         document.getElementById(id)?.classList.add('hidden');
       });
-    });
-
-    // New puzzle modal controls (single slider keeping ~1:1 piece aspect ratio)
-    const piecesInput = document.getElementById('new-pieces') as HTMLInputElement;
-    const gridInput = document.getElementById('new-grid') as HTMLInputElement;
-    const rotInput = document.getElementById('new-rotate') as HTMLInputElement;
-    gridInput.checked = Settings.instance.moveTilesToGrid;
-    rotInput.checked = Settings.instance.rotateTiles;
-
-    piecesInput.addEventListener('input', () => this.updateNewPuzzleUI());
-
-    document.getElementById('btn-create-puzzle')!.addEventListener('click', () => {
-      if (!this.pendingImage) return;
-      const { nx, ny } = this.getNewPuzzleGrid();
-      const moveToGrid = gridInput.checked;
-      const rotate = rotInput.checked;
-      Settings.instance.moveTilesToGrid = moveToGrid;
-      Settings.instance.rotateTiles = rotate;
-
-      const styleIdx = (document.getElementById('new-style') as HTMLSelectElement).selectedIndex;
-      const style = TilePathMethod.styles[styleIdx];
-      if (style) TilePathMethod.current = style.method;
-
-      const canvasImg = resizeImageIfTooBig(this.pendingImage, this.maxTextureSize);
-      this.setJigsaw(Jigsaw.createNew(this.pendingImageName, canvasImg, nx, ny, moveToGrid, rotate, true));
-      document.getElementById('modal-new')!.classList.add('hidden');
     });
 
     // Path editor
@@ -311,265 +333,374 @@ class JigsawApp {
     document.getElementById('btn-path-export')!.addEventListener('click', () => {
       const xml = TilePathMethod.current.serializeXml();
       const blob = new Blob([xml], { type: 'application/xml' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `${TilePathMethod.current.name}.jpt`;
-      a.click();
-      URL.revokeObjectURL(a.href);
+      this.triggerDownload(blob, `${TilePathMethod.current.name}.jpt`);
     });
 
     // Colors modal
     document.getElementById('btn-colors')!.addEventListener('click', () => this.openColorsModal());
   }
 
-  private populateStyleSelect(): void {
-    const sel = document.getElementById('new-style') as HTMLSelectElement;
-    sel.innerHTML = '';
-    for (const st of TilePathMethod.styles) {
-      const opt = document.createElement('option');
-      opt.textContent = st.name;
-      sel.appendChild(opt);
+  private getViewMatrixTuple(): ViewMatrixTuple {
+    const m = this.viewMatrix;
+    return [m.m11, m.m12, m.m21, m.m22, m.dx, m.dy];
+  }
+
+  private applyViewMatrixTuple(tuple: ViewMatrixTuple): void {
+    this.viewMatrix = new Matrix2D(tuple[0], tuple[1], tuple[2], tuple[3], tuple[4], tuple[5]);
+  }
+
+  private async createAndStorePuzzle(req: CreatePuzzleRequest): Promise<void> {
+    await this.flushAutoSave();
+
+    const canvasImg = resizeImageIfTooBig(req.imgElement, this.maxTextureSize);
+    const jgwName = `${sanitizeFileName(req.title, 'puzzle')}.jgw`;
+    const jigsaw = Jigsaw.createNew(
+      req.storedImage.fileName,
+      canvasImg,
+      req.nx,
+      req.ny,
+      req.moveToGrid,
+      req.rotate,
+      true
+    );
+    jigsaw.filename = jgwName;
+
+    const now = Date.now();
+    const puzzleId = generateId();
+    const totalTiles = jigsaw.nx * jigsaw.ny;
+    const groupsLeft = jigsaw.getTileGroupsLeft();
+    const meta: StoredPuzzleMeta = {
+      id: puzzleId,
+      title: req.title,
+      jgwFileName: jgwName,
+      imageId: req.storedImage.id,
+      nx: jigsaw.nx,
+      ny: jigsaw.ny,
+      totalTiles,
+      groupsLeft,
+      progress: calculateProgress(totalTiles, groupsLeft),
+      createdAt: now,
+      updatedAt: now,
+      folderLinked: false,
+      attribution: req.storedImage.attribution,
+    };
+
+    this.currentPuzzleId = puzzleId;
+    this.currentPuzzleMeta = meta;
+    this.currentStoredImage = req.storedImage;
+    this.setJigsaw(jigsaw);
+
+    const bytes = jigsaw.serialize();
+    const bufferCopy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    await this.repo.savePuzzle(meta, {
+      puzzleId,
+      jgwBytes: bufferCopy,
+      viewMatrix: this.getViewMatrixTuple(),
+    });
+    await this.repo.setLastOpenedPuzzleId(puzzleId);
+    this.isDirty = false;
+    this.setSaveStatus('saved');
+  }
+
+  private async openStoredPuzzle(puzzleId: string, alertOnFail = true): Promise<boolean> {
+    await this.flushAutoSave();
+    const loaded = await this.repo.loadPuzzle(puzzleId);
+    if (!loaded) {
+      if (alertOnFail) alert('Puzzle konnte nicht aus der Bibliothek geladen werden.');
+      return false;
+    }
+
+    try {
+      const img = await blobToImage(loaded.image.blob);
+      const canvasImg = resizeImageIfTooBig(img, this.maxTextureSize);
+      const { jigsaw } = Jigsaw.deserialize(loaded.meta.jgwFileName, loaded.state.jgwBytes, canvasImg);
+
+      this.currentPuzzleId = loaded.meta.id;
+      this.currentPuzzleMeta = loaded.meta;
+      this.currentStoredImage = loaded.image;
+      this.setJigsaw(jigsaw, loaded.state.viewMatrix);
+
+      await this.repo.setLastOpenedPuzzleId(loaded.meta.id);
+      this.isDirty = false;
+      this.setSaveStatus('saved');
+      return true;
+    } catch (err) {
+      if (alertOnFail) alert('Fehler beim Öffnen des Puzzles: ' + (err as Error).message);
+      return false;
     }
   }
 
-  private getNewPuzzleGrid(): { nx: number; ny: number } {
-    const piecesInput = document.getElementById('new-pieces') as HTMLInputElement;
-    const val = parseInt(piecesInput.value, 10) || 2;
-    if (this.pendingWidthGreaterHeight) {
-      return { nx: Math.floor(val * this.pendingAspect + 0.5), ny: val };
-    }
-    return { nx: val, ny: Math.floor(val * this.pendingAspect + 0.5) };
-  }
-
-  private updateNewPuzzleUI(): void {
-    if (!this.pendingImage) return;
-    const { nx, ny } = this.getNewPuzzleGrid();
-    const total = nx * ny;
-    const iw = this.pendingImage.naturalWidth || this.pendingImage.width;
-    const ih = this.pendingImage.naturalHeight || this.pendingImage.height;
-    const rx = Math.floor(iw / nx);
-    const ry = Math.floor(ih / ny);
-    const r = Math.min(rx, ry);
-
-    document.getElementById('new-count-label')!.textContent = `${nx} × ${ny} = ${total}`;
-
-    const infoEl = document.getElementById('new-res-info')!;
-    infoEl.classList.remove('res-good', 'res-medium', 'res-low');
-    if (r < Settings.instance.mediumPieceResolution) {
-      infoEl.classList.add('res-low');
-      infoEl.innerHTML = `<b>${rx} × ${ry} px/Teil</b><br/>⚠ Bildauflösung für diese Teileanzahl unzureichend`;
-    } else if (r < Settings.instance.goodPieceResolution) {
-      infoEl.classList.add('res-medium');
-      infoEl.innerHTML = `<b>${rx} × ${ry} px/Teil</b><br/>Mittlere Auflösung`;
+  private async openFolderEntry(entry: PuzzleFolderEntry, dir: ExtendedDirectoryHandle): Promise<void> {
+    this.puzzleDirHandle = dir;
+    this.libraryModal.setDirectoryHandle(dir);
+    const jgwFile = await entry.jgwHandle.getFile();
+    if (entry.imageHandle) {
+      const imgFile = await entry.imageHandle.getFile();
+      await this.importJgwWithImage(jgwFile, imgFile, true);
     } else {
-      infoEl.classList.add('res-good');
-      infoEl.innerHTML = `<b>${rx} × ${ry} px/Teil</b><br/>Gute Auflösung`;
+      await this.importJgwFile(jgwFile, true);
     }
-
-    this.drawNewPuzzlePreview(nx, ny);
   }
 
-  private loadImageUrl(url: string, name: string, onDone?: () => void): void {
-    const img = new Image();
-    img.onload = () => {
-      this.pendingImage = img;
-      this.pendingImageName = name;
-      onDone?.();
+  private async importFiles(files: FileList | File[]): Promise<void> {
+    const list = Array.from(files);
+    if (list.length === 0) return;
 
-      const iw = img.naturalWidth || img.width;
-      const ih = img.naturalHeight || img.height;
-      let aspect = iw / (ih || 1);
-      this.pendingWidthGreaterHeight = aspect >= 1;
-      if (!this.pendingWidthGreaterHeight) aspect = 1 / aspect;
-      this.pendingAspect = aspect;
+    // Pair .jgw + image if dropped/selected together
+    const jgwFile = list.find((f) => /\.jgw$/i.test(f.name));
+    const jgwzFile = list.find((f) => /\.jgwz$/i.test(f.name));
+    const imageFile = list.find((f) => f.type.startsWith('image/'));
 
-      const s = Settings.instance;
-      const maxByMaxPieces = Math.floor(Math.sqrt(s.maxPieces / aspect));
-      const maxByWidth = iw / s.minimumPieceResolution;
-      const maxByHeight = ih / s.minimumPieceResolution;
-      const max = Math.max(
-        2,
-        this.pendingWidthGreaterHeight
-          ? Math.min(maxByMaxPieces, Math.floor(maxByHeight), Math.floor(maxByWidth / aspect))
-          : Math.min(maxByMaxPieces, Math.floor(maxByWidth), Math.floor(maxByHeight / aspect))
+    if (jgwzFile) {
+      await this.importJgwzFile(jgwzFile);
+      return;
+    }
+    if (jgwFile && imageFile) {
+      await this.importJgwWithImage(jgwFile, imageFile, false);
+      return;
+    }
+    if (jgwFile) {
+      await this.importJgwFile(jgwFile, false);
+      return;
+    }
+    if (imageFile) {
+      await this.newPuzzleModal.openWithBlob(imageFile, imageFile.name, {
+        provider: 'local',
+        title: imageFile.name.replace(/\.[^.]+$/, ''),
+      });
+    }
+  }
+
+  private async importJgwzFile(file: File): Promise<void> {
+    await this.flushAutoSave();
+    try {
+      const buffer = await file.arrayBuffer();
+      const { manifest, jgwBytes, imageBlob } = await importPuzzleBundle(buffer);
+      const prepared = await prepareImageForStorage(
+        imageBlob,
+        manifest.imageFileName || `${sanitizeFileName(manifest.title)}.jpg`,
+        this.maxTextureSize,
+        manifest.attribution
       );
+      const storedImage = await this.repo.saveImage(prepared);
+      const img = await blobToImage(storedImage.blob);
+      const canvasImg = resizeImageIfTooBig(img, this.maxTextureSize);
+      const jgwName = manifest.jgwFileName || `${sanitizeFileName(manifest.title)}.jgw`;
+      const { jigsaw } = Jigsaw.deserialize(jgwName, jgwBytes, canvasImg);
 
-      const n = Math.floor((this.pendingWidthGreaterHeight ? ih : iw) / s.defaultPieceResolution + 0.5);
-      const initialVal = Math.max(2, Math.min(max, n));
+      const now = Date.now();
+      const puzzleId = generateId();
+      const totalTiles = jigsaw.nx * jigsaw.ny;
+      const groupsLeft = jigsaw.getTileGroupsLeft();
+      const meta: StoredPuzzleMeta = {
+        id: puzzleId,
+        title: manifest.title || jgwName.replace(/\.jgw$/i, ''),
+        jgwFileName: jgwName,
+        imageId: storedImage.id,
+        nx: jigsaw.nx,
+        ny: jigsaw.ny,
+        totalTiles,
+        groupsLeft,
+        progress: calculateProgress(totalTiles, groupsLeft),
+        createdAt: manifest.createdAt || now,
+        updatedAt: now,
+        folderLinked: false,
+        attribution: manifest.attribution ?? storedImage.attribution,
+      };
 
-      const piecesInput = document.getElementById('new-pieces') as HTMLInputElement;
-      piecesInput.min = '2';
-      piecesInput.max = String(max);
-      piecesInput.value = String(initialVal);
+      this.currentPuzzleId = puzzleId;
+      this.currentPuzzleMeta = meta;
+      this.currentStoredImage = storedImage;
+      this.setJigsaw(jigsaw, manifest.viewMatrix);
 
-      this.updateNewPuzzleUI();
-      document.getElementById('modal-new')!.classList.remove('hidden');
-    };
-    img.onerror = () => {
-      alert('Bild konnte nicht geladen werden.');
-      onDone?.();
-    };
-    img.src = url;
-  }
-
-  private drawNewPuzzlePreview(nx: number, ny: number): void {
-    const canvas = document.getElementById('new-preview-canvas') as HTMLCanvasElement;
-    const ctx = canvas.getContext('2d')!;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (!this.pendingImage) return;
-
-    const iw = this.pendingImage.naturalWidth;
-    const ih = this.pendingImage.naturalHeight;
-    const scale = Math.min(canvas.width / iw, canvas.height / ih);
-    const dw = iw * scale;
-    const dh = ih * scale;
-    const ox = (canvas.width - dw) / 2;
-    const oy = (canvas.height - dh) / 2;
-
-    ctx.drawImage(this.pendingImage, ox, oy, dw, dh);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-    ctx.lineWidth = 1;
-    for (let x = 1; x < nx; x++) {
-      const px = ox + (dw * x) / nx;
-      ctx.beginPath(); ctx.moveTo(px, oy); ctx.lineTo(px, oy + dh); ctx.stroke();
-    }
-    for (let y = 1; y < ny; y++) {
-      const py = oy + (dh * y) / ny;
-      ctx.beginPath(); ctx.moveTo(ox, py); ctx.lineTo(ox + dw, py); ctx.stroke();
+      await this.repo.savePuzzle(meta, {
+        puzzleId,
+        jgwBytes,
+        viewMatrix: manifest.viewMatrix ?? this.getViewMatrixTuple(),
+      });
+      await this.repo.setLastOpenedPuzzleId(puzzleId);
+      this.isDirty = false;
+      this.setSaveStatus('saved');
+    } catch (err) {
+      alert('Fehler beim Importieren der .jgwz-Datei: ' + (err as Error).message);
     }
   }
 
-  private async openPuzzleFolderModal(forcePick: boolean): Promise<void> {
-    let handle = forcePick ? null : this.puzzleDirHandle;
-    if (!handle && !forcePick) {
-      handle = await loadSavedDirectoryHandle();
-    }
-    if (handle) {
-      const ok = await ensureDirectoryPermission(handle, 'read', true);
-      if (!ok) handle = null;
-    }
-    if (!handle) {
-      handle = await pickPuzzleDirectory();
-      if (!handle) return;
-    }
-
-    this.puzzleDirHandle = handle;
-    const entries = await listJgwPuzzles(handle);
-
-    document.getElementById('folder-name')!.textContent = handle.name;
-    const listEl = document.getElementById('folder-list')!;
-    listEl.innerHTML = '';
-
-    if (entries.length === 0) {
-      const empty = document.createElement('div');
-      empty.className = 'folder-empty';
-      empty.textContent = 'Keine .jgw-Dateien in diesem Ordner gefunden.';
-      listEl.appendChild(empty);
-    } else {
-      for (const entry of entries) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'folder-item';
-
-        const nameSpan = document.createElement('span');
-        nameSpan.className = 'folder-item-name';
-        nameSpan.textContent = entry.baseName;
-
-        const metaSpan = document.createElement('span');
-        metaSpan.className = entry.imageName ? 'folder-item-meta' : 'folder-item-meta missing';
-        metaSpan.textContent = entry.imageName ? `✓ ${entry.imageName.split('.').pop()}` : '⚠ Bild fehlt';
-
-        btn.append(nameSpan, metaSpan);
-        btn.addEventListener('click', async () => {
-          document.getElementById('modal-folder')!.classList.add('hidden');
-          const jgwFile = await entry.jgwHandle.getFile();
-          if (entry.imageHandle) {
-            const imgFile = await entry.imageHandle.getFile();
-            await this.loadJgwWithImage(jgwFile, imgFile);
-          } else {
-            await this.openJgwFile(jgwFile);
-          }
-        });
-        listEl.appendChild(btn);
-      }
-    }
-
-    document.getElementById('modal-folder')!.classList.remove('hidden');
-  }
-
-  private async loadJgwWithImage(jgwFile: File, imgFile: File): Promise<void> {
+  private async importJgwFile(jgwFile: File, folderLinked: boolean): Promise<void> {
     const buffer = await jgwFile.arrayBuffer();
-    const url = URL.createObjectURL(imgFile);
-    const img = new Image();
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      try {
-        const canvasImg = resizeImageIfTooBig(img, this.maxTextureSize);
-        const { jigsaw } = Jigsaw.deserialize(jgwFile.name, buffer, canvasImg);
-        this.setJigsaw(jigsaw);
-      } catch (err) {
-        alert('Fehler beim Laden der .jgw-Datei: ' + (err as Error).message);
-      }
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      alert('Zugehöriges Bild konnte nicht geladen werden.');
-    };
-    img.src = url;
-  }
+    const expectedPicture = Jigsaw.peekPictureName(buffer);
 
-  private async openJgwFile(file: File): Promise<void> {
-    // If a puzzle folder is connected (or saved with permission), try finding the matching image automatically
-    let dir = this.puzzleDirHandle;
+    // 1. Try finding matching image in IndexedDB library
+    const storedByPicture = expectedPicture
+      ? await this.repo.findImageByFileName(expectedPicture)
+      : null;
+    const storedByJgw = storedByPicture ?? (await this.repo.findImageByFileName(jgwFile.name));
+    if (storedByJgw) {
+      await this.importJgwWithStoredImage(jgwFile.name, buffer, storedByJgw, folderLinked);
+      return;
+    }
+
+    // 2. Try finding matching image in connected local puzzle folder
+    let dir = this.puzzleDirHandle ?? this.libraryModal.getDirectoryHandle();
     if (!dir && isDirectoryPickerSupported()) {
       const saved = await loadSavedDirectoryHandle();
       if (saved && (await ensureDirectoryPermission(saved, 'read', false))) {
         dir = saved;
         this.puzzleDirHandle = saved;
+        this.libraryModal.setDirectoryHandle(saved);
       }
     }
     if (dir) {
-      const matchedImg = await findMatchingImageInDirectory(dir, file.name);
+      const matchedImg =
+        (await findMatchingImageInDirectory(dir, jgwFile.name)) ??
+        (expectedPicture ? await findMatchingImageInDirectory(dir, expectedPicture) : null);
       if (matchedImg) {
-        await this.loadJgwWithImage(file, matchedImg);
+        await this.importJgwWithImage(jgwFile, matchedImg, folderLinked);
         return;
       }
     }
 
-    // Fallback: ask user for the corresponding image file
+    // 3. Fallback: ask user for the corresponding image file
     const imgInput = document.createElement('input');
     imgInput.type = 'file';
     imgInput.accept = 'image/*';
     imgInput.onchange = () => {
       const imgFile = imgInput.files?.[0];
       if (!imgFile) return;
-      void this.loadJgwWithImage(file, imgFile);
+      void this.importJgwWithImage(jgwFile, imgFile, folderLinked);
     };
-    alert('Bitte wähle jetzt das zugehörige Puzzle-Bild aus.');
+    const hint = expectedPicture ? ` (${expectedPicture})` : '';
+    alert(`Bitte wähle jetzt das zugehörige Puzzle-Bild${hint} aus. Danach wird es dauerhaft in der Bibliothek gespeichert.`);
     imgInput.click();
   }
 
-  private async saveJgwFile(): Promise<void> {
-    if (!this.jigsaw) return;
-    const bytes = this.jigsaw.serialize();
-    if (this.puzzleDirHandle) {
-      const saved = await writeFileToDirectory(this.puzzleDirHandle, this.jigsaw.filename, bytes);
-      if (saved) {
-        this.updateStatus();
-        this.showSaveFeedback();
-        return;
-      }
+  private async importJgwWithImage(jgwFile: File, imgFile: File, folderLinked: boolean): Promise<void> {
+    try {
+      const buffer = await jgwFile.arrayBuffer();
+      const prepared = await prepareImageForStorage(imgFile, imgFile.name, this.maxTextureSize, {
+        provider: 'local',
+        title: imgFile.name.replace(/\.[^.]+$/, ''),
+      });
+      const storedImage = await this.repo.saveImage(prepared);
+      await this.importJgwWithStoredImage(jgwFile.name, buffer, storedImage, folderLinked);
+    } catch (err) {
+      alert('Fehler beim Importieren der .jgw-Datei: ' + (err as Error).message);
     }
-    const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/octet-stream' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = this.jigsaw.filename;
-    a.click();
-    URL.revokeObjectURL(a.href);
+  }
+
+  private async importJgwWithStoredImage(
+    jgwFileName: string,
+    buffer: ArrayBuffer,
+    storedImage: StoredImage,
+    folderLinked: boolean
+  ): Promise<void> {
+    await this.flushAutoSave();
+    try {
+      const img = await blobToImage(storedImage.blob);
+      const canvasImg = resizeImageIfTooBig(img, this.maxTextureSize);
+      const { jigsaw } = Jigsaw.deserialize(jgwFileName, buffer, canvasImg);
+
+      const now = Date.now();
+      const puzzleId = generateId();
+      const totalTiles = jigsaw.nx * jigsaw.ny;
+      const groupsLeft = jigsaw.getTileGroupsLeft();
+      const meta: StoredPuzzleMeta = {
+        id: puzzleId,
+        title: jgwFileName.replace(/\.jgw$/i, ''),
+        jgwFileName,
+        imageId: storedImage.id,
+        nx: jigsaw.nx,
+        ny: jigsaw.ny,
+        totalTiles,
+        groupsLeft,
+        progress: calculateProgress(totalTiles, groupsLeft),
+        createdAt: now,
+        updatedAt: now,
+        folderLinked,
+        attribution: storedImage.attribution,
+      };
+
+      this.currentPuzzleId = puzzleId;
+      this.currentPuzzleMeta = meta;
+      this.currentStoredImage = storedImage;
+      this.setJigsaw(jigsaw);
+
+      await this.repo.savePuzzle(meta, {
+        puzzleId,
+        jgwBytes: buffer,
+        viewMatrix: this.getViewMatrixTuple(),
+      });
+      await this.repo.setLastOpenedPuzzleId(puzzleId);
+      this.isDirty = false;
+      this.setSaveStatus('saved');
+    } catch (err) {
+      alert('Fehler beim Laden der .jgw-Datei: ' + (err as Error).message);
+    }
+  }
+
+  // --- Auto-Save & Manual Save ---
+  private markDirty(): void {
+    if (!this.jigsaw || !this.currentPuzzleId) return;
+    this.isDirty = true;
+    this.setSaveStatus('saving');
+    window.clearTimeout(this.autoSaveTimer);
+    this.autoSaveTimer = window.setTimeout(() => {
+      void this.flushAutoSave();
+    }, 1500);
+  }
+
+  private async flushAutoSave(): Promise<void> {
+    window.clearTimeout(this.autoSaveTimer);
+    this.autoSaveTimer = undefined;
+    if (!this.isDirty || this.isSaving || !this.jigsaw || !this.currentPuzzleId) return;
+
+    this.isSaving = true;
+    this.isDirty = false;
+    try {
+      const bytes = this.jigsaw.serialize();
+      const bufferCopy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      const updated = await this.repo.updatePuzzleState(
+        this.currentPuzzleId,
+        bufferCopy,
+        this.jigsaw.getTileGroupsLeft(),
+        this.getViewMatrixTuple()
+      );
+      if (updated) this.currentPuzzleMeta = updated;
+      this.setSaveStatus('saved');
+    } catch {
+      this.isDirty = true;
+    } finally {
+      this.isSaving = false;
+    }
+  }
+
+  private async saveCurrentPuzzleManual(): Promise<void> {
+    if (!this.jigsaw) return;
+    this.isDirty = true;
+    await this.flushAutoSave();
+
+    const dir = this.puzzleDirHandle ?? this.libraryModal.getDirectoryHandle();
+    if (this.currentPuzzleMeta?.folderLinked && dir) {
+      const bytes = this.jigsaw.serialize();
+      await writeFileToDirectory(dir, this.jigsaw.filename, bytes);
+    }
     this.showSaveFeedback();
   }
 
-  private saveFeedbackTimer: number | undefined;
+  private setSaveStatus(state: 'hidden' | 'saving' | 'saved'): void {
+    if (state === 'hidden') {
+      this.saveStatusEl.classList.add('hidden');
+      return;
+    }
+    this.saveStatusEl.classList.remove('hidden');
+    if (state === 'saving') {
+      this.saveStatusEl.textContent = 'Speichert…';
+      this.saveStatusEl.classList.add('saving');
+    } else {
+      this.saveStatusEl.textContent = '✓ Gespeichert';
+      this.saveStatusEl.classList.remove('saving');
+    }
+  }
 
   private showSaveFeedback(): void {
     const btn = document.getElementById('btn-save') as HTMLButtonElement;
@@ -582,19 +713,210 @@ class JigsawApp {
     }, 2000);
   }
 
-  private setJigsaw(jigsaw: Jigsaw): void {
+  // --- Export ---
+  private openExportModal(): void {
+    if (!this.jigsaw || !this.currentPuzzleMeta) return;
+    const total = this.jigsaw.nx * this.jigsaw.ny;
+    const pct = Math.round(calculateProgress(total, this.jigsaw.getTileGroupsLeft()) * 100);
+    document.getElementById('export-puzzle-info')!.textContent =
+      `${this.currentPuzzleMeta.title} · ${this.jigsaw.nx}×${this.jigsaw.ny} (${total} Teile) · ${pct}% fertig`;
+
+    const attrEl = document.getElementById('export-attribution-info')!;
+    const attr = this.currentPuzzleMeta.attribution ?? this.currentStoredImage?.attribution;
+    if (attr && attr.provider !== 'local') {
+      attrEl.classList.remove('hidden');
+      attrEl.innerHTML = '';
+      const span = document.createElement('span');
+      span.textContent = [attr.author ? `Autor: ${attr.author}` : '', attr.license ? `Lizenz: ${attr.license}` : '']
+        .filter(Boolean)
+        .join(' · ');
+      attrEl.appendChild(span);
+      if (attr.sourceUrl) {
+        const a = document.createElement('a');
+        a.href = attr.sourceUrl;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = 'Quelle ↗';
+        attrEl.appendChild(a);
+      }
+    } else {
+      attrEl.classList.add('hidden');
+    }
+
+    const dir = this.puzzleDirHandle ?? this.libraryModal.getDirectoryHandle();
+    document.getElementById('btn-export-folder')!.classList.toggle('hidden', !dir);
+    document.getElementById('modal-export')!.classList.remove('hidden');
+  }
+
+  private async exportCurrentPuzzleBundle(): Promise<void> {
+    if (!this.jigsaw || !this.currentPuzzleMeta || !this.currentStoredImage) return;
+    await this.flushAutoSave();
+    const bytes = this.jigsaw.serialize();
+    const { bytes: zipBytes, downloadName } = await exportPuzzleBundle(
+      this.currentPuzzleMeta,
+      bytes,
+      this.currentStoredImage.blob,
+      this.currentStoredImage.fileName,
+      this.getViewMatrixTuple()
+    );
+    this.triggerDownload(new Blob([zipBytes as BufferSource], { type: 'application/zip' }), downloadName);
+  }
+
+  private downloadCurrentJgw(): void {
+    if (!this.jigsaw) return;
+    const bytes = this.jigsaw.serialize();
+    this.triggerDownload(new Blob([bytes as BufferSource], { type: 'application/octet-stream' }), this.jigsaw.filename);
+  }
+
+  private async writeCurrentToConnectedFolder(): Promise<void> {
+    if (!this.jigsaw) return;
+    const dir = this.puzzleDirHandle ?? this.libraryModal.getDirectoryHandle();
+    if (!dir) return;
+    const bytes = this.jigsaw.serialize();
+    const ok = await writeFileToDirectory(dir, this.jigsaw.filename, bytes);
+    if (ok) {
+      this.showSaveFeedback();
+    } else {
+      alert('Schreibzugriff auf den Ordner wurde verweigert.');
+    }
+  }
+
+  private async exportStoredPuzzleBundle(puzzleId: string): Promise<void> {
+    if (puzzleId === this.currentPuzzleId) {
+      await this.exportCurrentPuzzleBundle();
+      return;
+    }
+    const loaded = await this.repo.loadPuzzle(puzzleId);
+    if (!loaded) return;
+    const { bytes: zipBytes, downloadName } = await exportPuzzleBundle(
+      loaded.meta,
+      new Uint8Array(loaded.state.jgwBytes),
+      loaded.image.blob,
+      loaded.image.fileName,
+      loaded.state.viewMatrix
+    );
+    this.triggerDownload(new Blob([zipBytes as BufferSource], { type: 'application/zip' }), downloadName);
+  }
+
+  private async exportStoredPuzzleJgw(puzzleId: string): Promise<void> {
+    if (puzzleId === this.currentPuzzleId) {
+      this.downloadCurrentJgw();
+      return;
+    }
+    const loaded = await this.repo.loadPuzzle(puzzleId);
+    if (!loaded) return;
+    this.triggerDownload(
+      new Blob([loaded.state.jgwBytes], { type: 'application/octet-stream' }),
+      loaded.meta.jgwFileName
+    );
+  }
+
+  private triggerDownload(blob: Blob, fileName: string): void {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = fileName;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  private async handleLibraryPuzzleChanged(puzzleId: string): Promise<void> {
+    if (puzzleId === this.currentPuzzleId) {
+      const stillExists = await this.repo.loadPuzzle(puzzleId);
+      if (!stillExists) {
+        if (this.jigsaw) {
+          this.jigsaw.dispose();
+          this.jigsaw = null;
+        }
+        this.currentPuzzleId = null;
+        this.currentPuzzleMeta = null;
+        this.currentStoredImage = null;
+        this.isDirty = false;
+        this.setSaveStatus('hidden');
+        this.updateToolbarEnabled(false);
+        this.updateStatus();
+        this.emptyState.classList.remove('hidden');
+        this.draw();
+      } else {
+        this.currentPuzzleMeta = stillExists.meta;
+        this.updateStatus();
+      }
+    }
+    if (!this.jigsaw) {
+      await this.refreshEmptyRecentList();
+    }
+  }
+
+  private async refreshEmptyRecentList(): Promise<void> {
+    for (const url of this.recentThumbUrls) URL.revokeObjectURL(url);
+    this.recentThumbUrls = [];
+
+    const wrap = document.getElementById('empty-recent-wrap')!;
+    const listEl = document.getElementById('empty-recent-list')!;
+    listEl.innerHTML = '';
+
+    try {
+      const puzzles = await this.repo.listPuzzles();
+      if (puzzles.length === 0) {
+        wrap.classList.add('hidden');
+        return;
+      }
+
+      wrap.classList.remove('hidden');
+      for (const item of puzzles.slice(0, 3)) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'recent-chip';
+
+        if (item.thumbnailBlob) {
+          const url = URL.createObjectURL(item.thumbnailBlob);
+          this.recentThumbUrls.push(url);
+          const img = document.createElement('img');
+          img.src = url;
+          img.alt = item.title;
+          chip.appendChild(img);
+        }
+
+        const info = document.createElement('div');
+        info.className = 'recent-chip-info';
+        const title = document.createElement('div');
+        title.className = 'recent-chip-title';
+        title.textContent = item.title;
+        const pct = Math.round(item.progress * 100);
+        const meta = document.createElement('div');
+        meta.className = 'recent-chip-meta';
+        meta.textContent = `${item.totalTiles} Teile · ${item.groupsLeft <= 1 ? 'Fertig ✓' : `${pct}%`}`;
+        info.append(title, meta);
+
+        chip.appendChild(info);
+        chip.addEventListener('click', () => void this.openStoredPuzzle(item.id));
+        listEl.appendChild(chip);
+      }
+    } catch {
+      wrap.classList.add('hidden');
+    }
+  }
+
+  private setJigsaw(jigsaw: Jigsaw, savedViewMatrix?: ViewMatrixTuple): void {
     if (this.jigsaw) this.jigsaw.dispose();
     this.jigsaw = jigsaw;
-    this.jigsaw.onTileGroupsLeftChanged = () => this.updateStatus();
+    this.jigsaw.onTileGroupsLeftChanged = () => {
+      this.updateStatus();
+      this.markDirty();
+    };
     this.emptyState.classList.add('hidden');
     this.updateToolbarEnabled(true);
     this.updateStatus();
-    this.viewAll();
+    if (savedViewMatrix) {
+      this.applyViewMatrixTuple(savedViewMatrix);
+    } else {
+      this.viewAll();
+    }
+    this.invalidateSceneCache();
     this.draw();
   }
 
   private updateToolbarEnabled(enabled: boolean): void {
-    for (const id of ['btn-save', 'btn-view-all', 'btn-view-loose', 'btn-view-1to1', 'btn-hint', 'btn-edges', 'btn-unrotate']) {
+    for (const id of ['btn-save', 'btn-export', 'btn-view-all', 'btn-view-loose', 'btn-view-1to1', 'btn-hint', 'btn-edges', 'btn-unrotate']) {
       (document.getElementById(id) as HTMLButtonElement).disabled = !enabled;
     }
   }
@@ -604,7 +926,7 @@ class JigsawApp {
       this.statusText.textContent = 'Kein Puzzle geladen';
       return;
     }
-    const name = this.jigsaw.filename.replace(/\.jgw$/i, '');
+    const name = this.currentPuzzleMeta?.title || this.jigsaw.filename.replace(/\.jgw$/i, '');
     const total = this.jigsaw.nx * this.jigsaw.ny;
     const left = this.jigsaw.getTileGroupsLeft();
     this.statusText.textContent = `${name} • ${this.jigsaw.nx}×${this.jigsaw.ny}=${total} (${left} Gruppen)`;
@@ -668,6 +990,63 @@ class JigsawApp {
     window.addEventListener('mouseup', (e) => this.onMouseUp(e));
     this.canvas.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
     window.addEventListener('keydown', (e) => this.onKeyDown(e));
+
+    // Auto-save flush on tab switch or page close
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        void this.flushAutoSave();
+      }
+    });
+    window.addEventListener('pagehide', () => {
+      void this.flushAutoSave();
+    });
+
+    // Global Drag & Drop for images, .jgwz and .jgw files
+    window.addEventListener('dragenter', (e) => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault();
+      this.dragCounter++;
+      this.dropOverlay.classList.remove('hidden');
+    });
+    window.addEventListener('dragover', (e) => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault();
+    });
+    window.addEventListener('dragleave', () => {
+      this.dragCounter = Math.max(0, this.dragCounter - 1);
+      if (this.dragCounter === 0) this.dropOverlay.classList.add('hidden');
+    });
+    window.addEventListener('drop', (e) => {
+      this.dragCounter = 0;
+      this.dropOverlay.classList.add('hidden');
+      // If dropped directly inside the New Puzzle dropzone, let its own handler take it
+      if ((e.target as HTMLElement | null)?.closest('#new-dropzone')) return;
+      if (!e.dataTransfer?.files || e.dataTransfer.files.length === 0) return;
+      e.preventDefault();
+      void this.importFiles(e.dataTransfer.files);
+    });
+
+    // Clipboard paste (Ctrl+V) for images
+    window.addEventListener('paste', (e) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const blob = item.getAsFile();
+          if (blob) {
+            e.preventDefault();
+            const ext = blob.type.includes('png') ? 'png' : 'jpg';
+            const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+            void this.newPuzzleModal.openWithBlob(blob, `Zwischenablage-${stamp}.${ext}`, {
+              provider: 'local',
+              title: `Zwischenablage ${stamp}`,
+            });
+            return;
+          }
+        }
+      }
+    });
   }
 
   private resizeCanvas(): void {
@@ -818,9 +1197,13 @@ class JigsawApp {
     this.leftDown = false;
     this.middleDown = false;
 
+    const hadActiveEdit = Boolean(this.jigsaw.selected || this.jigsaw.selectedBox);
     if (this.jigsaw.selected) {
       this.jigsaw.checkMatch();
       this.jigsaw.unselectTile();
+    }
+    if (hadActiveEdit) {
+      this.markDirty();
     }
     this.draw();
   }
@@ -856,16 +1239,35 @@ class JigsawApp {
     }
 
     selected.rotate(posWorld.x, posWorld.y, (delta / -120) * (360 / 32));
+    this.markDirty();
     this.draw();
   }
 
   private onKeyDown(e: KeyboardEvent): void {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      if (this.jigsaw) {
+        e.preventDefault();
+        void this.saveCurrentPuzzleManual();
+      }
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      this.newPuzzleModal.close();
+      this.libraryModal.close();
+      document.getElementById('modal-export')?.classList.add('hidden');
+      document.getElementById('modal-path')?.classList.add('hidden');
+      document.getElementById('modal-colors')?.classList.add('hidden');
+      return;
+    }
+
     if (!this.jigsaw) return;
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
     if (e.key >= '0' && e.key <= '9') {
       const box = parseInt(e.key, 10);
       this.jigsaw.moveToBoxAt(this.mousePosWorld, box);
       this.invalidateSceneCache();
+      this.markDirty();
       this.draw();
     }
   }

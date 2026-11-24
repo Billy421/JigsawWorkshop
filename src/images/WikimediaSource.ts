@@ -1,0 +1,278 @@
+import { Settings } from '../core/Settings';
+import { estimateRecommendedPieces, sanitizeFileName } from '../storage/ImageUtils';
+import { ImageAttribution } from '../storage/types';
+import {
+  ImageSearchFilter,
+  ImageSearchResult,
+  ImageSource,
+  matchesOrientation,
+  RemoteImageCandidate,
+} from './ImageSource';
+
+const WIKIMEDIA_API = 'https://commons.wikimedia.org/w/api.php';
+
+const SUPPORTED_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+interface WikiExtMetaEntry {
+  value?: string;
+}
+
+interface WikiImageInfo {
+  width?: number;
+  height?: number;
+  mime?: string;
+  url?: string;
+  thumburl?: string;
+  descriptionurl?: string;
+  extmetadata?: Record<string, WikiExtMetaEntry>;
+}
+
+interface WikiPage {
+  pageid: number;
+  title: string;
+  imageinfo?: WikiImageInfo[];
+}
+
+interface WikiQueryResponse {
+  query?: {
+    pages?: Record<string, WikiPage>;
+  };
+  continue?: {
+    gsroffset?: number;
+  };
+}
+
+export function stripHtmlTags(input: string): string {
+  return input
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function isFreeLicense(licenseShortName: string): boolean {
+  const norm = licenseShortName.trim().toLowerCase();
+  if (!norm) return false;
+  if (norm.includes('non-free') || norm.includes('fair use') || norm.includes('copyrighted')) {
+    return false;
+  }
+  return (
+    norm.includes('cc0') ||
+    norm.includes('cc-zero') ||
+    norm.includes('public domain') ||
+    norm.startsWith('pd') ||
+    norm.includes('cc by') ||
+    norm.includes('cc-by')
+  );
+}
+
+function cleanTitleFromFilePage(pageTitle: string): string {
+  return pageTitle
+    .replace(/^File:/i, '')
+    .replace(/\.[^.]+$/, '')
+    .replace(/_/g, ' ')
+    .trim();
+}
+
+async function fetchBlobWithProgress(
+  url: string,
+  onProgress?: (fraction: number | null) => void,
+  signal?: AbortSignal
+): Promise<Blob> {
+  const res = await fetch(url, { mode: 'cors', signal });
+  if (!res.ok) {
+    throw new Error(`Bild-Download fehlgeschlagen (HTTP ${res.status}).`);
+  }
+
+  const contentLength = Number(res.headers.get('content-length') || '0');
+  const contentType = res.headers.get('content-type') || 'image/jpeg';
+
+  if (!res.body || !onProgress) {
+    return await res.blob();
+  }
+
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      chunks.push(value);
+      received += value.byteLength;
+      onProgress(contentLength > 0 ? Math.min(1, received / contentLength) : null);
+    }
+  }
+
+  return new Blob(chunks as BlobPart[], { type: contentType });
+}
+
+export class WikimediaSource implements ImageSource {
+  public readonly id = 'wikimedia' as const;
+  public readonly name = 'Wikimedia Commons';
+
+  public async search(filter: ImageSearchFilter, signal?: AbortSignal): Promise<ImageSearchResult> {
+    const rawQuery = filter.query.trim();
+    const limit = Math.min(40, Math.max(12, filter.limit ?? 28));
+    const offset = Math.max(0, filter.offset ?? 0);
+
+    const searchParts: string[] = [];
+    if (rawQuery) {
+      searchParts.push(rawQuery);
+    }
+    if (filter.featuredOnly || !rawQuery) {
+      searchParts.push('incategory:"Featured pictures on Wikimedia Commons"');
+    }
+    searchParts.push('filetype:bitmap');
+
+    const params = new URLSearchParams({
+      action: 'query',
+      format: 'json',
+      origin: '*',
+      generator: 'search',
+      gsrnamespace: '6',
+      gsrsearch: searchParts.join(' '),
+      gsrlimit: String(limit),
+      gsroffset: String(offset),
+      prop: 'imageinfo',
+      iiprop: 'url|size|mime|extmetadata',
+      iiurlwidth: '440',
+    });
+
+    const response = await fetch(`${WIKIMEDIA_API}?${params.toString()}`, {
+      mode: 'cors',
+      signal,
+    });
+    if (!response.ok) {
+      throw new Error(`Wikimedia-Suche fehlgeschlagen (HTTP ${response.status}).`);
+    }
+
+    const json = (await response.json()) as WikiQueryResponse;
+    const pages = Object.values(json.query?.pages ?? {});
+    const minPieces = filter.minPieces ?? 0;
+    const orientation = filter.orientation ?? 'any';
+    const targetRes = Settings.instance.mediumPieceResolution;
+
+    const items: RemoteImageCandidate[] = [];
+    for (const page of pages) {
+      const info = page.imageinfo?.[0];
+      if (!info || !info.url || !info.width || !info.height) continue;
+
+      const mime = (info.mime ?? '').toLowerCase();
+      if (!SUPPORTED_MIMES.has(mime) && mime !== 'image/tiff') continue;
+
+      // Minimum sensible puzzle size (avoid tiny icons/diagrams)
+      if (info.width < 800 || info.height < 600) continue;
+      if (!matchesOrientation(info.width, info.height, orientation)) continue;
+
+      if (minPieces > 0) {
+        const supported = estimateRecommendedPieces(info.width, info.height, targetRes);
+        if (supported < minPieces) continue;
+      }
+
+      const ext = info.extmetadata ?? {};
+      const license = stripHtmlTags(ext.LicenseShortName?.value ?? '');
+      if (!isFreeLicense(license)) continue;
+
+      const rawArtist = ext.Artist?.value ?? '';
+      const author = stripHtmlTags(rawArtist) || undefined;
+      const objectName = stripHtmlTags(ext.ObjectName?.value ?? '');
+      const fallbackTitle = cleanTitleFromFilePage(page.title);
+      const title = (objectName && objectName.length <= 90 ? objectName : fallbackTitle) || fallbackTitle;
+      const fileName = sanitizeFileName(page.title.replace(/^File:/i, ''), `${title}.jpg`);
+
+      const attribution: ImageAttribution = {
+        provider: 'wikimedia',
+        title,
+        author,
+        license,
+        sourceUrl: info.descriptionurl,
+      };
+
+      items.push({
+        id: `wiki-${page.pageid}`,
+        provider: 'wikimedia',
+        title,
+        fileName,
+        width: info.width,
+        height: info.height,
+        mimeType: mime,
+        thumbUrl: info.thumburl ?? info.url,
+        fullUrl: info.url,
+        pageTitle: page.title,
+        attribution,
+      });
+    }
+
+    // Prefer higher resolution images first when browsing
+    items.sort((a, b) => b.width * b.height - a.width * a.height);
+
+    const nextOffset = json.continue?.gsroffset ?? offset + limit;
+    const hasMore = typeof json.continue?.gsroffset === 'number';
+    return { items, hasMore, nextOffset };
+  }
+
+  public async download(
+    candidate: RemoteImageCandidate,
+    maxEdge: number,
+    onProgress?: (fraction: number | null) => void,
+    signal?: AbortSignal
+  ): Promise<{ blob: Blob; fileName: string; attribution: ImageAttribution }> {
+    const safeMaxEdge = Math.max(1024, Math.min(maxEdge, 8192));
+    const needsResizeOrTranscode =
+      candidate.width > safeMaxEdge ||
+      candidate.height > safeMaxEdge ||
+      !SUPPORTED_MIMES.has(candidate.mimeType);
+
+    let downloadUrl = candidate.fullUrl;
+
+    if (needsResizeOrTranscode && candidate.pageTitle) {
+      // Ask Wikimedia to provide a clean JPEG/PNG scaled to fit within safeMaxEdge
+      const scale = Math.min(1, safeMaxEdge / Math.max(candidate.width, candidate.height));
+      const targetWidth = Math.max(800, Math.floor(candidate.width * scale));
+      const params = new URLSearchParams({
+        action: 'query',
+        format: 'json',
+        origin: '*',
+        titles: candidate.pageTitle,
+        prop: 'imageinfo',
+        iiprop: 'url',
+        iiurlwidth: String(targetWidth),
+      });
+      const res = await fetch(`${WIKIMEDIA_API}?${params.toString()}`, { mode: 'cors', signal });
+      if (res.ok) {
+        const data = (await res.json()) as WikiQueryResponse;
+        const page = Object.values(data.query?.pages ?? {})[0];
+        const thumbUrl = page?.imageinfo?.[0]?.thumburl;
+        if (thumbUrl) {
+          downloadUrl = thumbUrl;
+        }
+      }
+    }
+
+    const blob = await fetchBlobWithProgress(downloadUrl, onProgress, signal);
+    const fileName = candidate.fileName.replace(/\.tiff?$/i, '.jpg');
+
+    return {
+      blob,
+      fileName,
+      attribution: candidate.attribution,
+    };
+  }
+}
+
+export const WIKIMEDIA_PRESET_TOPICS: Array<{ label: string; query: string; featuredOnly: boolean }> = [
+  { label: 'Highlights', query: '', featuredOnly: true },
+  { label: 'Landschaften', query: 'landscape mountain lake', featuredOnly: true },
+  { label: 'Architektur', query: 'architecture castle cathedral', featuredOnly: true },
+  { label: 'Kunst & Gemälde', query: 'oil painting', featuredOnly: true },
+  { label: 'Tiere', query: 'wildlife bird animal', featuredOnly: true },
+  { label: 'Städte', query: 'cityscape skyline bridge', featuredOnly: true },
+  { label: 'Blumen & Natur', query: 'flowers garden forest', featuredOnly: true },
+];

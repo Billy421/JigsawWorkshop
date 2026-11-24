@@ -9,11 +9,10 @@
     <div id="app">
       <header class="toolbar">
         <div class="toolbar-group">
-          <button id="btn-new" class="btn btn-primary" title="Neues Puzzle aus Bild erstellen">Neu…</button>
-          <button id="btn-sample" class="btn" title="Beispielbild laden">Beispiel</button>
-          <button id="btn-folder" class="btn" title="Puzzle-Ordner öffnen (.jgw + Bild automatisch)">Ordner…</button>
-          <button id="btn-open" class="btn" title="Spielstand (.jgw) öffnen">Öffnen</button>
-          <button id="btn-save" class="btn" title="Spielstand (.jgw) speichern" disabled>Speichern</button>
+          <button id="btn-new" class="btn btn-primary" title="Neues Puzzle erstellen (eigenes oder lizenzfreies Bild)">Neu…</button>
+          <button id="btn-library" class="btn" title="Gespeicherte Puzzles, Bilder & lokalen Ordner verwalten">Bibliothek</button>
+          <button id="btn-save" class="btn" title="Sofort speichern (Strg+S)" disabled>Speichern</button>
+          <button id="btn-export" class="btn" title="Als .jgwz-Paket oder .jgw exportieren" disabled>Export…</button>
         </div>
 
         <div class="toolbar-sep"></div>
@@ -45,18 +44,27 @@
         </div>
 
         <div class="toolbar-spacer"></div>
+        <span id="save-status" class="save-status hidden"></span>
         <div id="status-text" class="status-text">Kein Puzzle geladen</div>
       </header>
 
       <main class="canvas-wrap">
         <canvas id="gl-canvas"></canvas>
+        <div id="drop-overlay" class="drop-overlay hidden">
+          <div class="drop-overlay-box">Bild, <code>.jgwz</code> oder <code>.jgw</code> hier ablegen</div>
+        </div>
         <div id="empty-state" class="empty-state">
           <h1>JigsawWeb</h1>
-          <p>Lade ein eigenes Bild oder starte direkt mit dem Beispielbild.</p>
+          <p>Puzzeln direkt im Browser — alle Bilder & Spielstände bleiben privat auf deinem Gerät.</p>
           <div class="empty-actions">
-            <button id="btn-empty-new" class="btn btn-primary">Bild wählen…</button>
-            <button id="btn-empty-folder" class="btn">Puzzle-Ordner öffnen…</button>
+            <button id="btn-empty-new" class="btn btn-primary">Neues Puzzle…</button>
+            <button id="btn-empty-stock" class="btn">Lizenzfreie Bilder</button>
+            <button id="btn-empty-library" class="btn">Bibliothek öffnen</button>
             <button id="btn-empty-sample" class="btn">Beispielbild starten</button>
+          </div>
+          <div id="empty-recent-wrap" class="empty-recent hidden">
+            <div class="empty-recent-title">Zuletzt gespielt</div>
+            <div id="empty-recent-list" class="empty-recent-list"></div>
           </div>
           <div class="shortcuts">
             <span><b>Linksklick:</b> Teil/Box ziehen</span>
@@ -64,6 +72,7 @@
             <span><b>Rechtsklick:</b> Verschieben</span>
             <span><b>Shift / Mittelklick:</b> Mehrfachauswahl</span>
             <span><b>Tasten 1–9 / 0:</b> In Box / Aus Box</span>
+            <span><b>Strg+V / Drag &amp; Drop:</b> Bild direkt laden</span>
           </div>
         </div>
       </main>
@@ -71,37 +80,192 @@
 
     <!-- Hidden file inputs -->
     <input type="file" id="file-image" accept="image/*" hidden />
-    <input type="file" id="file-jgw" accept=".jgw" hidden />
+    <input type="file" id="file-import-puzzle" accept=".jgwz,.jgw" multiple hidden />
     <input type="file" id="file-jpt" accept=".jpt,.xml" hidden />
 
     <!-- New Puzzle Modal -->
     <div id="modal-new" class="modal hidden">
-      <div class="modal-card modal-wide">
+      <div class="modal-card modal-xl">
         <div class="modal-header">
           <h2>Neues Puzzle</h2>
           <button class="modal-close" data-close="modal-new">×</button>
         </div>
-        <div class="modal-body new-puzzle-grid">
-          <div class="preview-box">
-            <canvas id="new-preview-canvas" width="420" height="300"></canvas>
+        <div class="modal-body">
+          <!-- Step 1: Choose Image Source -->
+          <div id="new-step-source">
+            <div class="tab-bar">
+              <button type="button" class="tab-btn active" data-tab="local">Eigenes Bild</button>
+              <button type="button" class="tab-btn" data-tab="stock">Lizenzfreie Bilder (Wikimedia)</button>
+              <button type="button" class="tab-btn" data-tab="saved">Gespeicherte Bilder &amp; Beispiele</button>
+            </div>
+
+            <!-- Tab: Local Image -->
+            <div id="new-tab-local" class="tab-panel">
+              <div id="new-dropzone" class="dropzone">
+                <div class="dropzone-icon">🖼</div>
+                <div class="dropzone-title">Bild hierher ziehen oder Datei auswählen</div>
+                <div class="dropzone-sub">JPEG, PNG, WebP, AVIF · Bleibt lokal in deinem Browser (kein Server-Upload) · Tipp: Strg+V fügt Bilder aus der Zwischenablage ein</div>
+                <div class="dropzone-actions">
+                  <button type="button" id="btn-pick-local-image" class="btn btn-primary">Bilddatei wählen…</button>
+                  <button type="button" id="btn-new-load-sample" class="btn">Beispielbild (Toskana)</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab: License-free Stock Images -->
+            <div id="new-tab-stock" class="tab-panel hidden">
+              <div class="stock-toolbar">
+                <input type="search" id="stock-query" class="text-input" placeholder="Suchbegriff (z. B. alps, castle, van gogh, forest)…" />
+                <select id="stock-min-pieces" class="select-input" title="Mindestauflösung nach gewünschter Teilezahl">
+                  <option value="0">Alle Auflösungen</option>
+                  <option value="150">Geeignet für ≥ 150 Teile</option>
+                  <option value="300" selected>Geeignet für ≥ 300 Teile</option>
+                  <option value="500">Geeignet für ≥ 500 Teile</option>
+                  <option value="1000">Geeignet für ≥ 1000 Teile</option>
+                </select>
+                <select id="stock-orientation" class="select-input" title="Bildformat">
+                  <option value="any">Alle Formate</option>
+                  <option value="landscape">Querformat</option>
+                  <option value="portrait">Hochformat</option>
+                  <option value="square">Quadratisch</option>
+                </select>
+                <button type="button" id="btn-stock-search" class="btn btn-primary">Suchen</button>
+              </div>
+              <div class="stock-subbar">
+                <div id="stock-chips" class="topic-chips"></div>
+                <label class="check-field compact"><input type="checkbox" id="stock-featured" checked /> Nur Qualitätsbilder</label>
+              </div>
+              <div id="stock-status" class="stock-status"></div>
+              <div id="stock-grid" class="stock-grid"></div>
+              <div class="stock-more-wrap">
+                <button type="button" id="btn-stock-more" class="btn hidden">Mehr Bilder laden</button>
+              </div>
+            </div>
+
+            <!-- Tab: Saved Images -->
+            <div id="new-tab-saved" class="tab-panel hidden">
+              <div id="new-saved-grid" class="stock-grid"></div>
+            </div>
           </div>
-          <div class="form-col">
-            <label class="field">
-              <span>Stil / Form</span>
-              <select id="new-style"></select>
-            </label>
-            <label class="field">
-              <span>Teileanzahl: <b id="new-count-label">10 × 7 = 70</b></span>
-              <input type="range" id="new-pieces" min="2" max="50" value="7" />
-            </label>
-            <div id="new-res-info" class="piece-summary"></div>
-            <label class="check-field"><input type="checkbox" id="new-grid" checked /> Im Raster anordnen</label>
-            <label class="check-field"><input type="checkbox" id="new-rotate" checked /> Teile zufällig drehen</label>
+
+          <!-- Step 2: Configure Puzzle -->
+          <div id="new-step-config" class="hidden">
+            <div class="config-topbar">
+              <button type="button" id="btn-new-back" class="btn">← Anderes Bild wählen</button>
+              <input type="text" id="new-title" class="text-input config-title-input" placeholder="Puzzle-Name" />
+            </div>
+            <div class="new-puzzle-grid">
+              <div class="preview-box">
+                <canvas id="new-preview-canvas" width="480" height="330"></canvas>
+                <div id="new-attribution" class="attribution-bar hidden"></div>
+              </div>
+              <div class="form-col">
+                <label class="field">
+                  <span>Stil / Form</span>
+                  <select id="new-style"></select>
+                </label>
+                <label class="field">
+                  <span>Teileanzahl: <b id="new-count-label">10 × 7 = 70</b></span>
+                  <input type="range" id="new-pieces" min="2" max="50" value="7" />
+                </label>
+                <div id="new-res-info" class="piece-summary"></div>
+                <label class="check-field"><input type="checkbox" id="new-grid" checked /> Im Raster anordnen</label>
+                <label class="check-field"><input type="checkbox" id="new-rotate" checked /> Teile zufällig drehen</label>
+              </div>
+            </div>
           </div>
         </div>
-        <div class="modal-footer">
+        <div id="new-footer-config" class="modal-footer hidden">
           <button class="btn" data-close="modal-new">Abbrechen</button>
           <button id="btn-create-puzzle" class="btn btn-primary">Puzzle erstellen</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Puzzle Library Modal -->
+    <div id="modal-library" class="modal hidden">
+      <div class="modal-card modal-xl">
+        <div class="modal-header">
+          <div class="modal-header-left">
+            <h2>Puzzle-Bibliothek</h2>
+            <span id="library-storage-info" class="storage-pill"></span>
+          </div>
+          <button class="modal-close" data-close="modal-library">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="tab-bar">
+            <button type="button" class="tab-btn active" data-tab="puzzles">Meine Puzzles</button>
+            <button type="button" class="tab-btn" data-tab="images">Meine Bilder</button>
+            <button type="button" class="tab-btn" data-tab="folder">Lokaler Ordner</button>
+          </div>
+
+          <!-- Tab: Puzzles -->
+          <div id="lib-tab-puzzles" class="tab-panel">
+            <div class="lib-toolbar">
+              <input type="search" id="lib-search" class="text-input" placeholder="Puzzles durchsuchen…" />
+              <select id="lib-filter" class="select-input">
+                <option value="all">Alle Status</option>
+                <option value="active">In Arbeit</option>
+                <option value="done">Fertig</option>
+              </select>
+              <select id="lib-sort" class="select-input">
+                <option value="recent">Zuletzt gespielt</option>
+                <option value="name">Name (A–Z)</option>
+                <option value="progress">Fortschritt</option>
+              </select>
+            </div>
+            <div id="lib-puzzles-grid" class="library-grid"></div>
+          </div>
+
+          <!-- Tab: Images -->
+          <div id="lib-tab-images" class="tab-panel hidden">
+            <div id="lib-images-grid" class="library-grid"></div>
+          </div>
+
+          <!-- Tab: Local Folder -->
+          <div id="lib-tab-folder" class="tab-panel hidden">
+            <div class="folder-header-row">
+              <span>Verbundener Ordner: <b id="lib-folder-name">–</b></span>
+              <button type="button" id="btn-lib-folder-pick" class="btn">Ordner wählen / wechseln…</button>
+            </div>
+            <div id="lib-folder-list" class="folder-list"></div>
+          </div>
+        </div>
+        <div class="modal-footer modal-footer-split">
+          <div class="modal-footer-left">
+            <button type="button" id="btn-lib-import" class="btn">Import (.jgwz / .jgw)…</button>
+            <button type="button" id="btn-lib-new" class="btn btn-primary">Neues Puzzle…</button>
+          </div>
+          <button type="button" class="btn" data-close="modal-library">Schließen</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Export Modal -->
+    <div id="modal-export" class="modal hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2>Puzzle exportieren</h2>
+          <button class="modal-close" data-close="modal-export">×</button>
+        </div>
+        <div class="modal-body export-body">
+          <div id="export-puzzle-info" class="export-info"></div>
+          <div id="export-attribution-info" class="attribution-bar hidden"></div>
+          <button type="button" id="btn-export-jgwz" class="export-option">
+            <div class="export-option-title">Portables Paket (<code>.jgwz</code>) <span class="rec-tag">Empfohlen</span></div>
+            <div class="export-option-desc">Enthält Spielstand, Bild und Metadaten in einer einzigen ZIP-Datei — ideal für Backup und Gerätewechsel.</div>
+          </button>
+          <button type="button" id="btn-export-jgw" class="export-option">
+            <div class="export-option-title">Klassischer Spielstand (<code>.jgw</code>)</div>
+            <div class="export-option-desc">Kompatibel zur Desktop-App (speichert nur den Spielstand ohne Bilddatei).</div>
+          </button>
+          <button type="button" id="btn-export-folder" class="export-option hidden">
+            <div class="export-option-title">In verbundenen Puzzle-Ordner schreiben</div>
+            <div class="export-option-desc">Speichert die <code>.jgw</code>-Datei direkt im gewählten lokalen Ordner.</div>
+          </button>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn" data-close="modal-export">Schließen</button>
         </div>
       </div>
     </div>
@@ -145,29 +309,12 @@
     <div id="modal-colors" class="modal hidden">
       <div class="modal-card">
         <div class="modal-header">
-          <h2>Farben & Transparenz</h2>
+          <h2>Farben &amp; Transparenz</h2>
           <button class="modal-close" data-close="modal-colors">×</button>
         </div>
         <div class="modal-body" id="colors-body"></div>
         <div class="modal-footer">
           <button class="btn btn-primary" data-close="modal-colors">Fertig</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Puzzle Folder Modal -->
-    <div id="modal-folder" class="modal hidden">
-      <div class="modal-card modal-wide">
-        <div class="modal-header">
-          <h2>Puzzle-Ordner: <span id="folder-name">–</span></h2>
-          <button class="modal-close" data-close="modal-folder">×</button>
-        </div>
-        <div class="modal-body">
-          <div id="folder-list" class="folder-list"></div>
-        </div>
-        <div class="modal-footer">
-          <button id="btn-folder-change" class="btn">Anderen Ordner wählen…</button>
-          <button class="btn" data-close="modal-folder">Schließen</button>
         </div>
       </div>
     </div>

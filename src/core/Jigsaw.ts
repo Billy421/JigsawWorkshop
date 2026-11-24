@@ -947,6 +947,20 @@ export class Jigsaw {
     return w.toUint8Array();
   }
 
+  public static peekPictureName(buffer: ArrayBuffer): string | null {
+    try {
+      const r = new BinaryReader(buffer);
+      const versionString = r.readString();
+      if (versionString === 'Version') {
+        r.readInt32();
+        return r.readString() || null;
+      }
+      return versionString || null;
+    } catch {
+      return null;
+    }
+  }
+
   public static deserialize(
     filename: string,
     buffer: ArrayBuffer,

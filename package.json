@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "esbuild tests/puzzleManagement.test.ts --bundle --platform=node --format=esm --outfile=dist/puzzleManagement.test.mjs && node --test dist/puzzleManagement.test.mjs"
   },
   "dependencies": {
     "earcut": "^3.0.1"
