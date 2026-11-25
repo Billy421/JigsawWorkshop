@@ -155,9 +155,12 @@ test('Wikimedia license and HTML cleanup helpers', () => {
 
 function makeStubGroup(xMin: number, yMin: number, xMax: number, yMax: number): TileGroup {
   const bounds = new Bounds(xMin, yMin, xMax, yMax);
+  const tile = {
+    calculateGridBounds: () => Bounds.fromBounds(bounds),
+  };
   const group = {
     box: null as Box | null,
-    tiles: [{}],
+    tiles: [tile],
     calculateClipBounds: () => Bounds.fromBounds(bounds),
     calculateBounds: () => Bounds.fromBounds(bounds),
     calculateGridBounds: () => Bounds.fromBounds(bounds),
@@ -214,6 +217,108 @@ test('Box.hit respects rounded corners, floating badge, and move updates', () =>
   box.move(250, -80);
   assert.equal(box.hit({ x: oldBadgeX, y: oldBadgeY }), false);
   assert.equal(box.hit({ x: oldBadgeX + 250, y: oldBadgeY - 80 }), true);
+});
+
+test('Box.addTileGroup preserves position when piece is already completely inside the box', () => {
+  const box = new Box(1, 100);
+  const anchor = makeStubGroup(100, 100, 500, 500);
+  box.addTileGroup(anchor);
+
+  // 1. Completely inside box and overlapping existing piece bounds -> position must NOT change
+  const overlapping = makeStubGroup(200, 200, 300, 300);
+  box.addTileGroup(overlapping);
+  assert.equal(overlapping.box, box);
+  const ovBounds = overlapping.calculateBounds()!;
+  assert.equal(ovBounds.xMin, 200);
+  assert.equal(ovBounds.yMin, 200);
+  assert.equal(ovBounds.xMax, 300);
+  assert.equal(ovBounds.yMax, 300);
+
+  // 2. Box piece moved without calling recalculateBounds() -> fresh bounds must still keep piece in place
+  anchor.move(200, 0); // anchor now at [300..700, 100..500], so box covers [80..720, 80..520]
+  const insideExpanded = makeStubGroup(580, 200, 680, 300);
+  box.addTileGroup(insideExpanded);
+  assert.equal(insideExpanded.box, box);
+  const expBounds = insideExpanded.calculateBounds()!;
+  assert.equal(expBounds.xMin, 580);
+  assert.equal(expBounds.yMin, 200);
+
+  // 3. Partially outside box -> must be repositioned by packer
+  const bBefore = Bounds.fromBounds(box.calculateBounds());
+  const partial = makeStubGroup(bBefore.xMax - 40, bBefore.yMin + 50, bBefore.xMax + 60, bBefore.yMin + 150);
+  const partialStartX = partial.calculateBounds()!.xMin;
+  const partialStartY = partial.calculateBounds()!.yMin;
+  box.addTileGroup(partial);
+  assert.equal(partial.box, box);
+  const partialAfter = partial.calculateBounds()!;
+  assert.ok(
+    Math.abs(partialAfter.xMin - partialStartX) > 1e-3 || Math.abs(partialAfter.yMin - partialStartY) > 1e-3,
+    'partially outside piece should be repositioned into the box'
+  );
+});
+
+test('Jigsaw.moveToBoxAt preserves position for pieces inside target box (including overlapping, dragged, and multi-selected)', () => {
+  TilePathMethod.seedRandom(1234);
+  const fakeImage = { width: 400, height: 400 } as HTMLCanvasElement;
+  const jigsaw = Jigsaw.createNew('test.jpg', fakeImage, 2, 2, true, false, false);
+
+  // Collect all 4 tile groups by moving them to known positions
+  const groups: TileGroup[] = [];
+  const rawJigsaw = jigsaw as unknown as { _tileGroups: TileGroup[] };
+  for (const tg of rawJigsaw._tileGroups) groups.push(tg);
+  assert.equal(groups.length, 4);
+
+  const [g0, g1, g2, g3] = groups;
+
+  // Put g0 into box 1 as anchor
+  jigsaw.moveToBox(g0, 1);
+  assert.equal(g0.box?.index, 1);
+  const box1Bounds = g0.box!.calculateBounds();
+
+  // Place g1 completely inside box 1, overlapping g0, and select it as dragged (_selected)
+  const g1Start = g1.calculateBounds()!;
+  const targetX = box1Bounds.xMin + (box1Bounds.width - g1Start.width) * 0.5;
+  const targetY = box1Bounds.yMin + (box1Bounds.height - g1Start.height) * 0.5;
+  g1.move(targetX - g1Start.xMin, targetY - g1Start.yMin);
+  const g1Before = Bounds.fromBounds(g1.calculateBounds()!);
+  assert.equal(box1Bounds.containsBounds(g1Before), true);
+
+  const centerG1 = {
+    x: (g1Before.xMin + g1Before.xMax) * 0.5,
+    y: (g1Before.yMin + g1Before.yMax) * 0.5,
+  };
+  // Simulate dragging g1 over g0 (which is already in box 1) and pressing '1'
+  (jigsaw as unknown as { _selected: TileGroup | null })._selected = g1;
+  jigsaw.moveToBoxAt(centerG1, 1);
+  (jigsaw as unknown as { _selected: TileGroup | null })._selected = null;
+
+  assert.equal(g1.box?.index, 1);
+  const g1After = g1.calculateBounds()!;
+  assert.ok(Math.abs(g1After.xMin - g1Before.xMin) < 1e-6);
+  assert.ok(Math.abs(g1After.yMin - g1Before.yMin) < 1e-6);
+
+  // Multi-select g2 (completely inside box 1) and g3 (far outside box 1)
+  const g2Start = g2.calculateBounds()!;
+  g2.move(targetX - g2Start.xMin, targetY - g2Start.yMin);
+  const g2Before = Bounds.fromBounds(g2.calculateBounds()!);
+  assert.equal(g0.box!.containsTileGroup(g2), true);
+
+  const g3Start = g3.calculateBounds()!;
+  g3.move(5000 - g3Start.xMin, 5000 - g3Start.yMin);
+  const g3Before = Bounds.fromBounds(g3.calculateBounds()!);
+  assert.equal(g0.box!.containsTileGroup(g3), false);
+
+  g2.toggleSelection();
+  g3.toggleSelection();
+  jigsaw.moveToBox(g2, 1);
+
+  assert.equal(g2.box?.index, 1);
+  assert.equal(g3.box?.index, 1);
+  const g2After = g2.calculateBounds()!;
+  assert.ok(Math.abs(g2After.xMin - g2Before.xMin) < 1e-6, 'selected piece inside box must not move');
+  assert.ok(Math.abs(g2After.yMin - g2Before.yMin) < 1e-6, 'selected piece inside box must not move');
+  const g3After = g3.calculateBounds()!;
+  assert.ok(Math.abs(g3After.xMin - g3Before.xMin) > 100, 'selected piece outside box must move into box');
 });
 
 test('Harmonious box color defaults and contrast helper', () => {

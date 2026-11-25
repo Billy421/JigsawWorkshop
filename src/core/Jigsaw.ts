@@ -742,6 +742,10 @@ export class Jigsaw {
 
   public moveToBoxAt(pos: Point, b: number): void {
     if (this._boxesOrdered.length < b) return;
+    if (this._selected && this._selected.hit(pos)) {
+      this.moveToBox(this._selected, b);
+      return;
+    }
     const tile = this.hit(pos);
     if (!tile) return;
     this.moveToBox(tile.tileGroup, b);
@@ -898,6 +902,17 @@ export class Jigsaw {
     const fx = this.image.width / (bounds.width || 1);
     const fy = this.image.height / (bounds.height || 1);
     const box = this._boxesOrdered[boxIndex - 1];
+
+    if (box.tileGroups.length > 0) {
+      const inside: TileGroup[] = [];
+      const outside: TileGroup[] = [];
+      for (const sg of selected) {
+        if (sg.box === box || box.containsTileGroup(sg)) inside.push(sg);
+        else outside.push(sg);
+      }
+      selected.length = 0;
+      selected.push(...inside, ...outside);
+    }
 
     for (const sg of selected) {
       if (box.tileGroups.length === 0) {

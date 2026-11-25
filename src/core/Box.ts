@@ -32,6 +32,14 @@ export class Box {
     return Settings.instance.getBoxColor(this.index);
   }
 
+  public containsTileGroup(tileGroup: TileGroup): boolean {
+    if (this.tileGroups.length === 0 || tileGroup.tiles.length === 0) return false;
+    const bounds = tileGroup.calculateBounds();
+    if (!bounds) return false;
+    this.recalculateBounds();
+    return this._bounds.containsBounds(bounds);
+  }
+
   public addTileGroup(tileGroup: TileGroup): void {
     if (tileGroup.box === this) return;
     this._positionsForDrawDebug.length = 0;
@@ -51,21 +59,10 @@ export class Box {
       return;
     }
 
-    const bounds = tileGroup.calculateBounds();
-    let collides = false;
-    if (bounds) {
-      for (const other of this.tileGroups) {
-        const ob = other.calculateBounds();
-        if (ob && bounds.intersectsWith(ob)) {
-          collides = true;
-          break;
-        }
-      }
-    }
-
-    if (bounds && this._bounds.containsBounds(bounds) && !collides) {
+    if (this.containsTileGroup(tileGroup)) {
       tileGroup.box = this;
       this.tileGroups.push(tileGroup);
+      this.recalculateBounds();
       return;
     }
 
