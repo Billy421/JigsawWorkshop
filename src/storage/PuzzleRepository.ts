@@ -29,6 +29,12 @@ export interface PuzzleRepository {
   deleteImage(imageId: string, force?: boolean): Promise<{ deleted: boolean; inUseCount: number }>;
 
   savePuzzle(meta: StoredPuzzleMeta, state: StoredPuzzleState): Promise<void>;
+  /**
+   * Synchronously starts an IndexedDB write transaction using the cached open DB handle.
+   * Designed for visibilitychange/pagehide flushes where awaiting microtasks risks abortion.
+   * Returns true if the transaction was started synchronously, false if the DB is not yet open.
+   */
+  savePuzzleSnapshotSync(meta: StoredPuzzleMeta, state: StoredPuzzleState): boolean;
   updatePuzzleState(
     puzzleId: string,
     jgwBytes: ArrayBuffer,
@@ -65,6 +71,7 @@ function stripExtLower(name: string): string {
 
 export class IndexedDbPuzzleRepository implements PuzzleRepository {
   private dbPromise: Promise<IDBDatabase> | null = null;
+  private db: IDBDatabase | null = null;
 
   private openDb(): Promise<IDBDatabase> {
     if (!this.dbPromise) {
@@ -88,8 +95,22 @@ export class IndexedDbPuzzleRepository implements PuzzleRepository {
             db.createObjectStore(STORE_META, { keyPath: 'key' });
           }
         };
-        req.onsuccess = () => resolve(req.result);
+        req.onsuccess = () => {
+          const db = req.result;
+          this.db = db;
+          db.onclose = () => {
+            if (this.db === db) this.db = null;
+            this.dbPromise = null;
+          };
+          db.onversionchange = () => {
+            db.close();
+            if (this.db === db) this.db = null;
+            this.dbPromise = null;
+          };
+          resolve(db);
+        };
         req.onerror = () => {
+          this.db = null;
           this.dbPromise = null;
           reject(req.error);
         };
@@ -246,6 +267,20 @@ export class IndexedDbPuzzleRepository implements PuzzleRepository {
     tx.objectStore(STORE_PUZZLES).put(meta);
     tx.objectStore(STORE_STATES).put(state);
     await txDone(tx);
+  }
+
+  public savePuzzleSnapshotSync(meta: StoredPuzzleMeta, state: StoredPuzzleState): boolean {
+    if (!this.db) return false;
+    try {
+      const tx = this.db.transaction([STORE_PUZZLES, STORE_STATES], 'readwrite');
+      tx.onerror = () => {};
+      tx.onabort = () => {};
+      tx.objectStore(STORE_PUZZLES).put(meta);
+      tx.objectStore(STORE_STATES).put(state);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   public async updatePuzzleState(

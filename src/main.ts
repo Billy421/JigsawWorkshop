@@ -63,9 +63,12 @@ class JigsawApp {
   private recentThumbUrls: string[] = [];
 
   // Auto-save state
+  private static readonly AUTO_SAVE_INTERVAL_MS = 30_000;
   private isDirty = false;
   private isSaving = false;
   private autoSaveTimer: number | undefined;
+  private autoSaveCountdownInterval: number | undefined;
+  private autoSaveDueAt = 0;
   private saveFeedbackTimer: number | undefined;
   private dragCounter = 0;
 
@@ -253,8 +256,14 @@ class JigsawApp {
     document.getElementById('btn-library')!.addEventListener('click', openLibrary);
     document.getElementById('btn-empty-library')!.addEventListener('click', openLibrary);
 
-    document.getElementById('btn-save')!.addEventListener('click', () => void this.saveCurrentPuzzleManual());
     document.getElementById('btn-export')!.addEventListener('click', () => this.openExportModal());
+
+    // Clicking the countdown pill flushes auto-save immediately
+    this.saveStatusEl.addEventListener('click', () => {
+      if (this.isDirty && !this.isSaving) {
+        void this.saveCurrentPuzzleManual();
+      }
+    });
 
     // Export modal actions
     document.getElementById('btn-export-jgwz')!.addEventListener('click', async () => {
@@ -639,39 +648,121 @@ class JigsawApp {
   }
 
   // --- Auto-Save & Manual Save ---
-  private markDirty(): void {
+  private clearAutoSaveTimers(): void {
+    window.clearTimeout(this.autoSaveTimer);
+    this.autoSaveTimer = undefined;
+    window.clearInterval(this.autoSaveCountdownInterval);
+    this.autoSaveCountdownInterval = undefined;
+    this.autoSaveDueAt = 0;
+  }
+
+  private scheduleAutoSave(): void {
+    if (this.autoSaveTimer !== undefined) return;
+    this.autoSaveDueAt = Date.now() + JigsawApp.AUTO_SAVE_INTERVAL_MS;
+    this.autoSaveTimer = window.setTimeout(() => {
+      this.clearAutoSaveTimers();
+      void this.flushAutoSave();
+    }, JigsawApp.AUTO_SAVE_INTERVAL_MS);
+
+    this.updateDirtyCountdown();
+    this.autoSaveCountdownInterval = window.setInterval(() => {
+      this.updateDirtyCountdown();
+    }, 1000);
+  }
+
+  private updateDirtyCountdown(): void {
+    if (!this.isDirty || this.isSaving) return;
+    const remainingSec = Math.max(1, Math.ceil((this.autoSaveDueAt - Date.now()) / 1000));
+    this.setSaveStatus('dirty', `Speichert in ${remainingSec}s`);
+  }
+
+  private markDirty(immediate = false): void {
     if (!this.jigsaw || !this.currentPuzzleId) return;
     this.isDirty = true;
-    this.setSaveStatus('saving');
-    window.clearTimeout(this.autoSaveTimer);
-    this.autoSaveTimer = window.setTimeout(() => {
+
+    if (immediate || this.jigsaw.getTileGroupsLeft() <= 1) {
       void this.flushAutoSave();
-    }, 1500);
+      return;
+    }
+
+    // Throttle-style periodic auto-save: save 30s after the first unsaved change
+    this.scheduleAutoSave();
+  }
+
+  private buildCurrentSnapshot(): { meta: StoredPuzzleMeta; state: { puzzleId: string; jgwBytes: ArrayBuffer; viewMatrix: ViewMatrixTuple } } | null {
+    if (!this.jigsaw || !this.currentPuzzleId || !this.currentPuzzleMeta) return null;
+    const bytes = this.jigsaw.serialize();
+    const bufferCopy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const groupsLeft = this.jigsaw.getTileGroupsLeft();
+    const updatedMeta: StoredPuzzleMeta = {
+      ...this.currentPuzzleMeta,
+      groupsLeft,
+      progress: calculateProgress(this.currentPuzzleMeta.totalTiles, groupsLeft),
+      updatedAt: Date.now(),
+    };
+    return {
+      meta: updatedMeta,
+      state: {
+        puzzleId: this.currentPuzzleId,
+        jgwBytes: bufferCopy,
+        viewMatrix: this.getViewMatrixTuple(),
+      },
+    };
   }
 
   private async flushAutoSave(): Promise<void> {
-    window.clearTimeout(this.autoSaveTimer);
-    this.autoSaveTimer = undefined;
+    this.clearAutoSaveTimers();
     if (!this.isDirty || this.isSaving || !this.jigsaw || !this.currentPuzzleId) return;
 
     this.isSaving = true;
     this.isDirty = false;
+    this.setSaveStatus('saving');
     try {
-      const bytes = this.jigsaw.serialize();
-      const bufferCopy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-      const updated = await this.repo.updatePuzzleState(
-        this.currentPuzzleId,
-        bufferCopy,
-        this.jigsaw.getTileGroupsLeft(),
-        this.getViewMatrixTuple()
-      );
-      if (updated) this.currentPuzzleMeta = updated;
-      this.setSaveStatus('saved');
+      const snap = this.buildCurrentSnapshot();
+      if (snap) {
+        await this.repo.savePuzzle(snap.meta, snap.state);
+        this.currentPuzzleMeta = snap.meta;
+      } else {
+        const bytes = this.jigsaw.serialize();
+        const bufferCopy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+        const updated = await this.repo.updatePuzzleState(
+          this.currentPuzzleId,
+          bufferCopy,
+          this.jigsaw.getTileGroupsLeft(),
+          this.getViewMatrixTuple()
+        );
+        if (updated) this.currentPuzzleMeta = updated;
+      }
+
+      if (this.isDirty) {
+        this.scheduleAutoSave();
+      } else {
+        this.setSaveStatus('saved');
+      }
     } catch {
       this.isDirty = true;
+      this.scheduleAutoSave();
     } finally {
       this.isSaving = false;
     }
+  }
+
+  /**
+   * Synchronously starts the IndexedDB write on tab switch / page close without awaiting microtasks,
+   * maximizing reliability when the browser closes the tab or window.
+   */
+  private flushAutoSaveSync(): void {
+    this.clearAutoSaveTimers();
+    if (!this.isDirty || !this.jigsaw || !this.currentPuzzleId) return;
+
+    const snap = this.buildCurrentSnapshot();
+    if (snap && this.repo.savePuzzleSnapshotSync(snap.meta, snap.state)) {
+      this.currentPuzzleMeta = snap.meta;
+      this.isDirty = false;
+      this.setSaveStatus('saved');
+      return;
+    }
+    void this.flushAutoSave();
   }
 
   private async saveCurrentPuzzleManual(): Promise<void> {
@@ -684,33 +775,35 @@ class JigsawApp {
       const bytes = this.jigsaw.serialize();
       await writeFileToDirectory(dir, this.jigsaw.filename, bytes);
     }
-    this.showSaveFeedback();
   }
 
-  private setSaveStatus(state: 'hidden' | 'saving' | 'saved'): void {
+  private setSaveStatus(state: 'hidden' | 'dirty' | 'saving' | 'saved', customText?: string): void {
+    window.clearTimeout(this.saveFeedbackTimer);
     if (state === 'hidden') {
       this.saveStatusEl.classList.add('hidden');
+      this.saveStatusEl.title = '';
       return;
     }
-    this.saveStatusEl.classList.remove('hidden');
-    if (state === 'saving') {
-      this.saveStatusEl.textContent = 'Speichert…';
+    this.saveStatusEl.classList.remove('hidden', 'dirty', 'saving');
+    if (state === 'dirty') {
+      this.saveStatusEl.textContent = customText ?? 'Speichert bald…';
+      this.saveStatusEl.title = 'Wird automatisch gespeichert – klicken zum sofortigen Speichern (Strg+S)';
+      this.saveStatusEl.classList.add('dirty');
+    } else if (state === 'saving') {
+      this.saveStatusEl.textContent = customText ?? 'Speichert…';
+      this.saveStatusEl.title = '';
       this.saveStatusEl.classList.add('saving');
     } else {
-      this.saveStatusEl.textContent = '✓ Gespeichert';
-      this.saveStatusEl.classList.remove('saving');
+      this.saveStatusEl.textContent = customText ?? '✓ Gespeichert';
+      this.saveStatusEl.title = 'Spielstand ist lokal im Browser gespeichert';
+      if (customText) {
+        this.saveFeedbackTimer = window.setTimeout(() => {
+          if (!this.isDirty && this.jigsaw) {
+            this.saveStatusEl.textContent = '✓ Gespeichert';
+          }
+        }, 2000);
+      }
     }
-  }
-
-  private showSaveFeedback(): void {
-    const btn = document.getElementById('btn-save') as HTMLButtonElement;
-    btn.textContent = 'Gespeichert ✓';
-    btn.classList.add('btn-success');
-    window.clearTimeout(this.saveFeedbackTimer);
-    this.saveFeedbackTimer = window.setTimeout(() => {
-      btn.textContent = 'Speichern';
-      btn.classList.remove('btn-success');
-    }, 2000);
   }
 
   // --- Export ---
@@ -775,7 +868,7 @@ class JigsawApp {
     const bytes = this.jigsaw.serialize();
     const ok = await writeFileToDirectory(dir, this.jigsaw.filename, bytes);
     if (ok) {
-      this.showSaveFeedback();
+      this.setSaveStatus('saved', '✓ In Ordner gespeichert');
     } else {
       alert('Schreibzugriff auf den Ordner wurde verweigert.');
     }
@@ -830,6 +923,7 @@ class JigsawApp {
         this.currentPuzzleId = null;
         this.currentPuzzleMeta = null;
         this.currentStoredImage = null;
+        this.clearAutoSaveTimers();
         this.isDirty = false;
         this.setSaveStatus('hidden');
         this.updateToolbarEnabled(false);
@@ -916,7 +1010,7 @@ class JigsawApp {
   }
 
   private updateToolbarEnabled(enabled: boolean): void {
-    for (const id of ['btn-save', 'btn-export', 'btn-view-all', 'btn-view-loose', 'btn-view-1to1', 'btn-hint', 'btn-edges', 'btn-unrotate']) {
+    for (const id of ['btn-export', 'btn-view-all', 'btn-view-loose', 'btn-view-1to1', 'btn-hint', 'btn-edges', 'btn-unrotate']) {
       (document.getElementById(id) as HTMLButtonElement).disabled = !enabled;
     }
   }
@@ -991,14 +1085,14 @@ class JigsawApp {
     this.canvas.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
     window.addEventListener('keydown', (e) => this.onKeyDown(e));
 
-    // Auto-save flush on tab switch or page close
+    // Auto-save flush synchronously started on tab switch or page close
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
-        void this.flushAutoSave();
+        this.flushAutoSaveSync();
       }
     });
     window.addEventListener('pagehide', () => {
-      void this.flushAutoSave();
+      this.flushAutoSaveSync();
     });
 
     // Global Drag & Drop for images, .jgwz and .jgw files

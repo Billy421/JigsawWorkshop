@@ -85,12 +85,6 @@ html, body, #app {
   transform: translateY(1px) scale(0.97);
 }
 
-.btn.btn-success {
-  background: #2e7d4f;
-  border-color: #3fa066;
-  color: #fff;
-}
-
 .btn.btn-danger {
   background: #3a2327;
   border-color: #6b3238;
@@ -159,12 +153,25 @@ html, body, #app {
 
 .save-status {
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
   color: #8fd6a8;
   background: rgba(63, 160, 102, 0.14);
   border: 1px solid rgba(63, 160, 102, 0.35);
   border-radius: 999px;
   padding: 2px 8px;
   white-space: nowrap;
+}
+
+.save-status.dirty {
+  color: var(--muted);
+  background: rgba(154, 163, 178, 0.12);
+  border-color: rgba(154, 163, 178, 0.28);
+  cursor: pointer;
+}
+
+.save-status.dirty:hover {
+  color: var(--text);
+  border-color: rgba(154, 163, 178, 0.55);
 }
 
 .save-status.saving {
