@@ -38,6 +38,14 @@ export function hexToColor(hex: string, a = 255): Color {
   return { r, g, b, a };
 }
 
+export function colorLuminance(c: Color): number {
+  return (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) / 255;
+}
+
+export function isLightColor(c: Color): boolean {
+  return colorLuminance(c) > 0.62;
+}
+
 export interface Circle {
   m: Point;
   r: number;

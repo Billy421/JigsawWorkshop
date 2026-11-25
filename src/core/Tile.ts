@@ -338,6 +338,24 @@ void main(void) {
     this.drawShadowBatched(context);
   }
 
+  /** Draws the solid shadow silhouette at the given world offset (used for soft-blur shadow pass). */
+  public drawShadowMaskBatched(context: RenderContext, offsetX: number, offsetY: number): void {
+    const gl = context.gl;
+    if (!this._triangles) this.triangulate();
+    if (this._glPrepared !== gl) this.prepare(gl);
+    const vertexCount = this._triangles!.length * 3;
+    PrimitiveRenderer.drawVaoTrianglesBatched(
+      gl,
+      context.computeOffsetTileMvp(this.matrix, offsetX, offsetY),
+      0,
+      0,
+      0,
+      1,
+      this._trianglesVAO!,
+      vertexCount
+    );
+  }
+
   /** Draws the shadow assuming PrimitiveRenderer.beginColorBatch was called. */
   public drawShadowBatched(context: RenderContext): void {
     const gl = context.gl;

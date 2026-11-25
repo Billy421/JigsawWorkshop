@@ -120,22 +120,35 @@ html, body, #app {
 
 .box-buttons {
   display: flex;
-  gap: 3px;
+  align-items: center;
+  gap: 5px;
   margin-left: 4px;
 }
 
 .box-btn {
   width: 24px;
   height: 24px;
-  border-radius: 4px;
-  border: 2px solid #888;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
   font-weight: 700;
-  font-size: 12px;
+  font-size: 11px;
+  line-height: 1;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: #d8dce3;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.32);
+  transition: transform 0.12s, box-shadow 0.12s, filter 0.12s;
+}
+
+.box-btn:hover {
+  transform: translateY(-1px) scale(1.06);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.42);
+  filter: brightness(1.06);
+}
+
+.box-btn:active {
+  transform: translateY(0) scale(0.96);
 }
 
 .toggles {

@@ -2,6 +2,44 @@ import { Color, rgba } from './types';
 
 const STORAGE_KEY = 'JigsawWeb.Settings.v1';
 
+const LEGACY_DEFAULT_BOX_COLORS: readonly Color[] = [
+  rgba(0, 0, 127, 31),
+  rgba(134, 0, 0, 31),
+  rgba(0, 100, 0, 31),
+  rgba(235, 235, 0, 31),
+  rgba(127, 7, 127, 31),
+  rgba(199, 89, 0, 31),
+  rgba(8, 139, 134, 31),
+  rgba(0, 0, 0, 31),
+  rgba(232, 232, 232, 31),
+];
+
+export const DEFAULT_BOX_COLORS: readonly Color[] = [
+  rgba(59, 130, 246, 36),  // 1: Cobalt Blue
+  rgba(225, 82, 92, 36),   // 2: Coral Red
+  rgba(46, 160, 105, 36),  // 3: Emerald Green
+  rgba(234, 179, 8, 36),   // 4: Amber Gold
+  rgba(155, 107, 230, 36), // 5: Amethyst Violet
+  rgba(240, 132, 52, 36),  // 6: Tangerine Orange
+  rgba(24, 174, 178, 36),  // 7: Teal
+  rgba(71, 85, 105, 36),   // 8: Slate Charcoal
+  rgba(226, 232, 240, 36), // 9: Pearl Gray
+];
+
+function cloneDefaultBoxColors(): Color[] {
+  return DEFAULT_BOX_COLORS.map((c) => ({ ...c }));
+}
+
+function matchesPalette(colors: Color[], palette: readonly Color[]): boolean {
+  if (colors.length !== palette.length) return false;
+  for (let i = 0; i < colors.length; i++) {
+    const a = colors[i];
+    const b = palette[i];
+    if (!a || a.r !== b.r || a.g !== b.g || a.b !== b.b || a.a !== b.a) return false;
+  }
+  return true;
+}
+
 interface PersistedSettings {
   backColor: Color;
   showCutLines: boolean;
@@ -20,17 +58,7 @@ export class Settings {
 
   private _backColor: Color = rgba(164, 164, 169, 100);
   private _showCutLines = true;
-  private _boxColors: Color[] = [
-    rgba(0, 0, 127, 31),
-    rgba(134, 0, 0, 31),
-    rgba(0, 100, 0, 31),
-    rgba(235, 235, 0, 31),
-    rgba(127, 7, 127, 31),
-    rgba(199, 89, 0, 31),
-    rgba(8, 139, 134, 31),
-    rgba(0, 0, 0, 31),
-    rgba(232, 232, 232, 31),
-  ];
+  private _boxColors: Color[] = cloneDefaultBoxColors();
   private _moveTilesToGrid = true;
   private _rotateTiles = true;
   private _drawBoundings = false;
@@ -54,7 +82,9 @@ export class Settings {
       if (data.backColor) this._backColor = data.backColor;
       if (typeof data.showCutLines === 'boolean') this._showCutLines = data.showCutLines;
       if (Array.isArray(data.boxColors) && data.boxColors.length === 9) {
-        this._boxColors = data.boxColors;
+        this._boxColors = matchesPalette(data.boxColors, LEGACY_DEFAULT_BOX_COLORS)
+          ? cloneDefaultBoxColors()
+          : data.boxColors;
       }
       if (typeof data.moveTilesToGrid === 'boolean') this._moveTilesToGrid = data.moveTilesToGrid;
       if (typeof data.rotateTiles === 'boolean') this._rotateTiles = data.rotateTiles;
@@ -97,6 +127,11 @@ export class Settings {
       this._boxColors[boxIndex - 1] = color;
       this.save();
     }
+  }
+
+  public resetBoxColors(): void {
+    this._boxColors = cloneDefaultBoxColors();
+    this.save();
   }
 
   public get moveTilesToGrid(): boolean { return this._moveTilesToGrid; }

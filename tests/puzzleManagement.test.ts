@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BinaryWriter } from '../src/core/BinaryIO';
+import { Bounds } from '../src/core/Bounds';
+import { Box } from '../src/core/Box';
 import { Jigsaw } from '../src/core/Jigsaw';
+import { DEFAULT_BOX_COLORS } from '../src/core/Settings';
+import type { TileGroup } from '../src/core/TileGroup';
+import { isLightColor } from '../src/core/types';
 import { createZip, crc32, parseZip } from '../src/storage/SimpleZip';
 import { exportPuzzleBundle, importPuzzleBundle } from '../src/storage/PuzzleBundle';
 import {
@@ -132,4 +137,74 @@ test('Wikimedia license and HTML cleanup helpers', () => {
     stripHtmlTags('<a href="https://example.org">Max &amp; Moritz</a> &nbsp; <b>Foto</b>'),
     'Max & Moritz Foto'
   );
+});
+
+function makeStubGroup(xMin: number, yMin: number, xMax: number, yMax: number): TileGroup {
+  const bounds = new Bounds(xMin, yMin, xMax, yMax);
+  const group = {
+    box: null as Box | null,
+    tiles: [{}],
+    calculateClipBounds: () => Bounds.fromBounds(bounds),
+    calculateBounds: () => Bounds.fromBounds(bounds),
+    calculateGridBounds: () => Bounds.fromBounds(bounds),
+    move: (dx: number, dy: number) => {
+      bounds.move(dx, dy);
+    },
+  };
+  return group as unknown as TileGroup;
+}
+
+test('Box.hit respects rounded corners, floating badge, and move updates', () => {
+  const d = 150;
+  const box = new Box(1, d);
+  // Empty box never hits
+  assert.equal(box.hit({ x: 0, y: 0 }), false);
+  assert.equal(box.getBadgeGeometry(), null);
+
+  const tg = makeStubGroup(100, 200, 400, 500);
+  box.addTileGroup(tg);
+
+  const b = box.calculateBounds();
+  const r = box.getCornerRadius();
+  assert.ok(r > 0);
+
+  // Center and straight edges hit
+  assert.equal(box.hit({ x: (b.xMin + b.xMax) / 2, y: (b.yMin + b.yMax) / 2 }), true);
+  assert.equal(box.hit({ x: b.xMin + 1, y: (b.yMin + b.yMax) / 2 }), true);
+  assert.equal(box.hit({ x: b.xMax - 1, y: (b.yMin + b.yMax) / 2 }), true);
+
+  // Outer sharp corners outside the rounded corner arc must NOT hit
+  assert.equal(box.hit({ x: b.xMin + 1, y: b.yMin + 1 }), false);
+  assert.equal(box.hit({ x: b.xMax - 1, y: b.yMin + 1 }), false);
+  assert.equal(box.hit({ x: b.xMin + 1, y: b.yMax - 1 }), false);
+  assert.equal(box.hit({ x: b.xMax - 1, y: b.yMax - 1 }), false);
+
+  // Points just inside the rounded corner arc MUST hit
+  const inset = r * (1 - Math.SQRT1_2) + 2;
+  assert.equal(box.hit({ x: b.xMin + inset, y: b.yMin + inset }), true);
+  assert.equal(box.hit({ x: b.xMax - inset, y: b.yMax - inset }), true);
+
+  // Protruding top half of the floating circular badge MUST hit
+  const badge = box.getBadgeGeometry()!;
+  assert.ok(badge !== null);
+  assert.equal(box.hit({ x: badge.cx, y: badge.cy - badge.radius * 0.75 }), true);
+  assert.equal(box.hit({ x: badge.cx, y: badge.cy - badge.radius - 2 }), false);
+
+  // Visual bounds include the protruding badge overhang at the top
+  const vis = box.calculateVisualBounds();
+  assert.ok(Math.abs(vis.yMin - (badge.cy - badge.radius)) < 1e-6);
+
+  // Moving the box updates hit geometry immediately
+  const oldBadgeX = badge.cx;
+  const oldBadgeY = badge.cy - badge.radius * 0.75;
+  box.move(250, -80);
+  assert.equal(box.hit({ x: oldBadgeX, y: oldBadgeY }), false);
+  assert.equal(box.hit({ x: oldBadgeX + 250, y: oldBadgeY - 80 }), true);
+});
+
+test('Harmonious box color defaults and contrast helper', () => {
+  assert.equal(DEFAULT_BOX_COLORS.length, 9);
+  assert.equal(isLightColor(DEFAULT_BOX_COLORS[0]), false); // Cobalt blue -> white text
+  assert.equal(isLightColor(DEFAULT_BOX_COLORS[3]), true);  // Amber gold -> dark text
+  assert.equal(isLightColor(DEFAULT_BOX_COLORS[8]), true);  // Pearl gray -> dark text
 });

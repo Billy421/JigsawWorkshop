@@ -39,6 +39,24 @@ export function createShaderProgram(
   return program;
 }
 
+export interface RoundedBoxOptions {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  radius: number;
+  fillColor?: Color;
+  sheenStrength?: number;
+  borderColor?: Color;
+  borderWidth?: number;
+  innerRimColor?: Color;
+  innerRimWidth?: number;
+  shadowColor?: Color;
+  shadowOffsetX?: number;
+  shadowOffsetY?: number;
+  shadowBlur?: number;
+}
+
 export class PrimitiveRenderer {
   private static _gl: WebGL2RenderingContext | null = null;
 
@@ -68,14 +86,55 @@ export class PrimitiveRenderer {
   private static _dcVao: WebGLVertexArrayObject = null!;
   private static _dcVbo: WebGLBuffer = null!;
 
+  private static _rbProgram: WebGLProgram = null!;
+  private static _rbMvpLoc: WebGLUniformLocation | null = null;
+  private static _rbCenterLoc: WebGLUniformLocation | null = null;
+  private static _rbHalfSizeLoc: WebGLUniformLocation | null = null;
+  private static _rbRadiusLoc: WebGLUniformLocation | null = null;
+  private static _rbFillColorLoc: WebGLUniformLocation | null = null;
+  private static _rbSheenLoc: WebGLUniformLocation | null = null;
+  private static _rbBorderColorLoc: WebGLUniformLocation | null = null;
+  private static _rbBorderWidthLoc: WebGLUniformLocation | null = null;
+  private static _rbInnerRimColorLoc: WebGLUniformLocation | null = null;
+  private static _rbInnerRimWidthLoc: WebGLUniformLocation | null = null;
+  private static _rbShadowColorLoc: WebGLUniformLocation | null = null;
+  private static _rbShadowOffsetLoc: WebGLUniformLocation | null = null;
+  private static _rbShadowBlurLoc: WebGLUniformLocation | null = null;
+  private static _rbVao: WebGLVertexArrayObject = null!;
+  private static _rbVbo: WebGLBuffer = null!;
+  private static readonly _rbQuadData = new Float32Array(12);
+
+  private static _blurProgram: WebGLProgram = null!;
+  private static _blurTexLoc: WebGLUniformLocation | null = null;
+  private static _blurDirLoc: WebGLUniformLocation | null = null;
+  private static _blurTexelLoc: WebGLUniformLocation | null = null;
+  private static _blurRadiusLoc: WebGLUniformLocation | null = null;
+  private static _blurColorLoc: WebGLUniformLocation | null = null;
+  private static _blurQuadVao: WebGLVertexArrayObject = null!;
+  private static _blurQuadVbo: WebGLBuffer = null!;
+  private static _shadowFboA: WebGLFramebuffer | null = null;
+  private static _shadowTexA: WebGLTexture | null = null;
+  private static _shadowFboB: WebGLFramebuffer | null = null;
+  private static _shadowTexB: WebGLTexture | null = null;
+  private static _shadowW = 0;
+  private static _shadowH = 0;
+
   public static ensureInitialized(gl: WebGL2RenderingContext): void {
     if (this._gl === gl) return;
     this._gl = gl;
+    this._shadowFboA = null;
+    this._shadowTexA = null;
+    this._shadowFboB = null;
+    this._shadowTexB = null;
+    this._shadowW = 0;
+    this._shadowH = 0;
 
     this.initColorPipeline(gl);
     this.initTexturePipeline(gl);
     this.initVertexColorPipeline(gl);
     this.initDieCutPipeline(gl);
+    this.initRoundedBoxPipeline(gl);
+    this.initShadowBlurPipeline(gl);
   }
 
   private static initColorPipeline(gl: WebGL2RenderingContext): void {
@@ -253,6 +312,394 @@ void main() {
     gl.enableVertexAttribArray(3);
     gl.vertexAttribPointer(3, 1, gl.FLOAT, false, stride, 5 * 4);
     gl.bindVertexArray(null);
+  }
+
+  private static initRoundedBoxPipeline(gl: WebGL2RenderingContext): void {
+    const vs = `#version 300 es
+layout(location = 0) in vec2 aPosition;
+uniform mat4 uMVP;
+uniform vec2 uCenter;
+out vec2 vLocalPos;
+void main() {
+  gl_Position = uMVP * vec4(aPosition, 0.0, 1.0);
+  vLocalPos = aPosition - uCenter;
+}`;
+    const fs = `#version 300 es
+precision highp float;
+in vec2 vLocalPos;
+out vec4 FragColor;
+
+uniform vec2 uHalfSize;
+uniform float uRadius;
+uniform vec4 uFillColor;
+uniform float uSheenStrength;
+uniform vec4 uBorderColor;
+uniform float uBorderWidth;
+uniform vec4 uInnerRimColor;
+uniform float uInnerRimWidth;
+uniform vec4 uShadowColor;
+uniform vec2 uShadowOffset;
+uniform float uShadowBlur;
+
+float sdRoundedBox(vec2 p, vec2 b, float r) {
+  vec2 q = abs(p) - b + vec2(r);
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+vec4 overPm(vec4 top, vec4 bot) {
+  return top + bot * (1.0 - top.a);
+}
+
+void main() {
+  float r = clamp(uRadius, 0.0, min(uHalfSize.x, uHalfSize.y));
+  float d = sdRoundedBox(vLocalPos, uHalfSize, r);
+  float px = max(length(vec2(dFdx(vLocalPos.x), dFdy(vLocalPos.x))), 1e-4);
+  float fillMask = 1.0 - smoothstep(-0.5 * px, 0.5 * px, d);
+
+  vec4 col = vec4(0.0);
+
+  if (uShadowColor.a > 0.0 && uShadowBlur > 0.0) {
+    float ds = sdRoundedBox(vLocalPos - uShadowOffset, uHalfSize, r);
+    float u = clamp((ds + uShadowBlur * 0.25) / (uShadowBlur * 1.25), 0.0, 1.0);
+    float falloff = (1.0 - u) * (1.0 - u) * (1.0 - u);
+    float sAlpha = uShadowColor.a * falloff * (1.0 - fillMask);
+    col = vec4(uShadowColor.rgb * sAlpha, sAlpha);
+  }
+
+  if (uFillColor.a > 0.0) {
+    float fa = uFillColor.a * fillMask;
+    vec4 fillPm = vec4(uFillColor.rgb * fa, fa);
+    if (uSheenStrength > 0.0) {
+      float ty = clamp((vLocalPos.y + uHalfSize.y) / max(2.0 * uHalfSize.y, 1e-4), 0.0, 1.0);
+      float topA = (1.0 - ty) * 0.11 * uSheenStrength * fillMask;
+      float botA = ty * 0.07 * uSheenStrength * fillMask;
+      fillPm = overPm(vec4(vec3(1.0) * topA, topA), fillPm);
+      fillPm = overPm(vec4(vec3(0.0), botA), fillPm);
+    }
+    col = overPm(fillPm, col);
+  }
+
+  if (uInnerRimColor.a > 0.0 && uInnerRimWidth > 0.0) {
+    float outerEdge = -uBorderWidth;
+    float innerEdge = -(uBorderWidth + uInnerRimWidth);
+    float rimMask = smoothstep(innerEdge - 0.5 * px, innerEdge + 0.5 * px, d)
+                  * (1.0 - smoothstep(outerEdge - 0.5 * px, outerEdge + 0.5 * px, d));
+    float ra = uInnerRimColor.a * rimMask;
+    col = overPm(vec4(uInnerRimColor.rgb * ra, ra), col);
+  }
+
+  if (uBorderColor.a > 0.0 && uBorderWidth > 0.0) {
+    float bMask = smoothstep(-uBorderWidth - 0.5 * px, -uBorderWidth + 0.5 * px, d)
+                * (1.0 - smoothstep(-0.5 * px, 0.5 * px, d));
+    float ba = uBorderColor.a * bMask;
+    col = overPm(vec4(uBorderColor.rgb * ba, ba), col);
+  }
+
+  if (col.a <= 0.001) discard;
+  FragColor = vec4(col.rgb / col.a, col.a);
+}`;
+    this._rbProgram = createShaderProgram(gl, vs, fs);
+    this._rbMvpLoc = gl.getUniformLocation(this._rbProgram, 'uMVP');
+    this._rbCenterLoc = gl.getUniformLocation(this._rbProgram, 'uCenter');
+    this._rbHalfSizeLoc = gl.getUniformLocation(this._rbProgram, 'uHalfSize');
+    this._rbRadiusLoc = gl.getUniformLocation(this._rbProgram, 'uRadius');
+    this._rbFillColorLoc = gl.getUniformLocation(this._rbProgram, 'uFillColor');
+    this._rbSheenLoc = gl.getUniformLocation(this._rbProgram, 'uSheenStrength');
+    this._rbBorderColorLoc = gl.getUniformLocation(this._rbProgram, 'uBorderColor');
+    this._rbBorderWidthLoc = gl.getUniformLocation(this._rbProgram, 'uBorderWidth');
+    this._rbInnerRimColorLoc = gl.getUniformLocation(this._rbProgram, 'uInnerRimColor');
+    this._rbInnerRimWidthLoc = gl.getUniformLocation(this._rbProgram, 'uInnerRimWidth');
+    this._rbShadowColorLoc = gl.getUniformLocation(this._rbProgram, 'uShadowColor');
+    this._rbShadowOffsetLoc = gl.getUniformLocation(this._rbProgram, 'uShadowOffset');
+    this._rbShadowBlurLoc = gl.getUniformLocation(this._rbProgram, 'uShadowBlur');
+
+    this._rbVao = gl.createVertexArray()!;
+    this._rbVbo = gl.createBuffer()!;
+    gl.bindVertexArray(this._rbVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this._rbVbo);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 2 * 4, 0);
+    gl.bindVertexArray(null);
+  }
+
+  public static drawRoundedBox(
+    gl: WebGL2RenderingContext,
+    mvp: Float32Array,
+    opts: RoundedBoxOptions
+  ): void {
+    if (opts.width <= 0 || opts.height <= 0) return;
+    this.ensureInitialized(gl);
+
+    const halfW = opts.width * 0.5;
+    const halfH = opts.height * 0.5;
+    const cx = opts.x + halfW;
+    const cy = opts.y + halfH;
+    const radius = Math.max(0, Math.min(opts.radius, halfW, halfH));
+    const shadowOffsetX = opts.shadowOffsetX ?? 0;
+    const shadowOffsetY = opts.shadowOffsetY ?? 0;
+    const shadowBlur = opts.shadowColor && opts.shadowColor.a > 0 ? Math.max(0, opts.shadowBlur ?? 0) : 0;
+    const padExtra = Math.max(2, opts.borderWidth ?? 0);
+
+    const x1 = opts.x - Math.max(0, shadowBlur - shadowOffsetX) - padExtra;
+    const y1 = opts.y - Math.max(0, shadowBlur - shadowOffsetY) - padExtra;
+    const x2 = opts.x + opts.width + Math.max(0, shadowBlur + shadowOffsetX) + padExtra;
+    const y2 = opts.y + opts.height + Math.max(0, shadowBlur + shadowOffsetY) + padExtra;
+
+    const q = this._rbQuadData;
+    q[0] = x1; q[1] = y1;
+    q[2] = x2; q[3] = y1;
+    q[4] = x1; q[5] = y2;
+    q[6] = x2; q[7] = y1;
+    q[8] = x2; q[9] = y2;
+    q[10] = x1; q[11] = y2;
+
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(this._rbProgram);
+    gl.uniformMatrix4fv(this._rbMvpLoc, false, mvp);
+    gl.uniform2f(this._rbCenterLoc, cx, cy);
+    gl.uniform2f(this._rbHalfSizeLoc, halfW, halfH);
+    gl.uniform1f(this._rbRadiusLoc, radius);
+
+    const fc = opts.fillColor;
+    gl.uniform4f(this._rbFillColorLoc, fc ? fc.r / 255 : 0, fc ? fc.g / 255 : 0, fc ? fc.b / 255 : 0, fc ? fc.a / 255 : 0);
+    gl.uniform1f(this._rbSheenLoc, opts.sheenStrength ?? 0);
+
+    const bc = opts.borderColor;
+    gl.uniform4f(this._rbBorderColorLoc, bc ? bc.r / 255 : 0, bc ? bc.g / 255 : 0, bc ? bc.b / 255 : 0, bc ? bc.a / 255 : 0);
+    gl.uniform1f(this._rbBorderWidthLoc, opts.borderWidth ?? 0);
+
+    const ic = opts.innerRimColor;
+    gl.uniform4f(this._rbInnerRimColorLoc, ic ? ic.r / 255 : 0, ic ? ic.g / 255 : 0, ic ? ic.b / 255 : 0, ic ? ic.a / 255 : 0);
+    gl.uniform1f(this._rbInnerRimWidthLoc, opts.innerRimWidth ?? 0);
+
+    const sc = opts.shadowColor;
+    gl.uniform4f(this._rbShadowColorLoc, sc ? sc.r / 255 : 0, sc ? sc.g / 255 : 0, sc ? sc.b / 255 : 0, sc ? sc.a / 255 : 0);
+    gl.uniform2f(this._rbShadowOffsetLoc, shadowOffsetX, shadowOffsetY);
+    gl.uniform1f(this._rbShadowBlurLoc, shadowBlur);
+
+    gl.bindVertexArray(this._rbVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this._rbVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, q, gl.DYNAMIC_DRAW);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.bindVertexArray(null);
+    gl.useProgram(null);
+  }
+
+  private static initShadowBlurPipeline(gl: WebGL2RenderingContext): void {
+    const vs = `#version 300 es
+layout(location = 0) in vec2 aPosition;
+layout(location = 1) in vec2 aTexCoord;
+out vec2 vTexCoord;
+void main() {
+  gl_Position = vec4(aPosition, 0.0, 1.0);
+  vTexCoord = aTexCoord;
+}`;
+    const fs = `#version 300 es
+precision highp float;
+in vec2 vTexCoord;
+out vec4 FragColor;
+
+uniform sampler2D uTexture;
+uniform vec2 uDirection;
+uniform vec2 uTexelSize;
+uniform float uBlurTexels;
+uniform vec4 uColor;
+
+float sampleAlpha(vec2 uv) {
+  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 0.0;
+  return texture(uTexture, uv).a;
+}
+
+void main() {
+  float sigma = max(uBlurTexels / 2.2, 0.75);
+  float invTwoSigma2 = 1.0 / (2.0 * sigma * sigma);
+  float stepSize = max(uBlurTexels / 7.0, 0.75);
+
+  float acc = sampleAlpha(vTexCoord);
+  float wSum = 1.0;
+
+  for (int i = 1; i <= 10; i++) {
+    float dist = float(i) * stepSize;
+    float w = exp(-dist * dist * invTwoSigma2);
+    vec2 off = uDirection * (dist * uTexelSize);
+    acc += (sampleAlpha(vTexCoord + off) + sampleAlpha(vTexCoord - off)) * w;
+    wSum += 2.0 * w;
+  }
+
+  float a = (acc / wSum) * uColor.a;
+  if (a <= 0.001) discard;
+  FragColor = vec4(uColor.rgb, a);
+}`;
+    this._blurProgram = createShaderProgram(gl, vs, fs);
+    this._blurTexLoc = gl.getUniformLocation(this._blurProgram, 'uTexture');
+    this._blurDirLoc = gl.getUniformLocation(this._blurProgram, 'uDirection');
+    this._blurTexelLoc = gl.getUniformLocation(this._blurProgram, 'uTexelSize');
+    this._blurRadiusLoc = gl.getUniformLocation(this._blurProgram, 'uBlurTexels');
+    this._blurColorLoc = gl.getUniformLocation(this._blurProgram, 'uColor');
+
+    const quad = new Float32Array([
+      -1, -1, 0, 0,
+       1, -1, 1, 0,
+      -1,  1, 0, 1,
+       1, -1, 1, 0,
+       1,  1, 1, 1,
+      -1,  1, 0, 1,
+    ]);
+    this._blurQuadVao = gl.createVertexArray()!;
+    this._blurQuadVbo = gl.createBuffer()!;
+    gl.bindVertexArray(this._blurQuadVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this._blurQuadVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 4 * 4, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 4 * 4, 2 * 4);
+    gl.bindVertexArray(null);
+  }
+
+  private static createShadowTarget(
+    gl: WebGL2RenderingContext,
+    width: number,
+    height: number
+  ): { fbo: WebGLFramebuffer; tex: WebGLTexture } | null {
+    const tex = gl.createTexture();
+    const fbo = gl.createFramebuffer();
+    if (!tex || !fbo) {
+      if (tex) gl.deleteTexture(tex);
+      if (fbo) gl.deleteFramebuffer(fbo);
+      return null;
+    }
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+    if (!complete) {
+      gl.deleteFramebuffer(fbo);
+      gl.deleteTexture(tex);
+      return null;
+    }
+    return { fbo, tex };
+  }
+
+  private static ensureShadowFbos(gl: WebGL2RenderingContext, width: number, height: number): boolean {
+    if (this._shadowFboA && this._shadowFboB && this._shadowW === width && this._shadowH === height) {
+      return true;
+    }
+    if (this._shadowFboA) gl.deleteFramebuffer(this._shadowFboA);
+    if (this._shadowTexA) gl.deleteTexture(this._shadowTexA);
+    if (this._shadowFboB) gl.deleteFramebuffer(this._shadowFboB);
+    if (this._shadowTexB) gl.deleteTexture(this._shadowTexB);
+    this._shadowFboA = null;
+    this._shadowTexA = null;
+    this._shadowFboB = null;
+    this._shadowTexB = null;
+    this._shadowW = 0;
+    this._shadowH = 0;
+
+    const a = this.createShadowTarget(gl, width, height);
+    const b = a ? this.createShadowTarget(gl, width, height) : null;
+    if (!a || !b) {
+      if (a) {
+        gl.deleteFramebuffer(a.fbo);
+        gl.deleteTexture(a.tex);
+      }
+      return false;
+    }
+    this._shadowFboA = a.fbo;
+    this._shadowTexA = a.tex;
+    this._shadowFboB = b.fbo;
+    this._shadowTexB = b.tex;
+    this._shadowW = width;
+    this._shadowH = height;
+    return true;
+  }
+
+  /**
+   * Begins offscreen silhouette capture for a soft Gaussian drop shadow.
+   * Draw lifted silhouettes with `drawVaoTrianglesBatched`, then call `endSoftShadowPass`.
+   */
+  public static beginSoftShadowPass(
+    gl: WebGL2RenderingContext,
+    cssWidth: number,
+    cssHeight: number
+  ): boolean {
+    this.ensureInitialized(gl);
+    const sw = Math.max(1, Math.ceil(cssWidth * 0.5));
+    const sh = Math.max(1, Math.ceil(cssHeight * 0.5));
+    if (!this.ensureShadowFbos(gl, sw, sh)) return false;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this._shadowFboA);
+    gl.viewport(0, 0, sw, sh);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(this._colorProgram);
+    return true;
+  }
+
+  /**
+   * Applies a 2-pass separable Gaussian blur to the captured shadow silhouette
+   * and composites the resulting soft shadow onto the default framebuffer.
+   */
+  public static endSoftShadowPass(
+    gl: WebGL2RenderingContext,
+    fbWidth: number,
+    fbHeight: number,
+    blurCssPx: number,
+    shadowColor: Color
+  ): void {
+    const sw = this._shadowW;
+    const sh = this._shadowH;
+    const blurTexels = Math.max(1.0, blurCssPx * 0.5);
+
+    gl.useProgram(this._blurProgram);
+    gl.bindVertexArray(this._blurQuadVao);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(this._blurTexLoc, 0);
+    gl.uniform2f(this._blurTexelLoc, 1 / sw, 1 / sh);
+    gl.uniform1f(this._blurRadiusLoc, blurTexels);
+
+    // Pass 1: Horizontal Gaussian blur (_shadowTexA -> _shadowFboB)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this._shadowFboB);
+    gl.viewport(0, 0, sw, sh);
+    gl.disable(gl.BLEND);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.bindTexture(gl.TEXTURE_2D, this._shadowTexA);
+    gl.uniform2f(this._blurDirLoc, 1, 0);
+    gl.uniform4f(this._blurColorLoc, 1, 1, 1, 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    // Pass 2: Vertical Gaussian blur + composite (_shadowTexB -> default framebuffer)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, fbWidth, fbHeight);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.bindTexture(gl.TEXTURE_2D, this._shadowTexB);
+    gl.uniform2f(this._blurDirLoc, 0, 1);
+    gl.uniform4f(
+      this._blurColorLoc,
+      shadowColor.r / 255,
+      shadowColor.g / 255,
+      shadowColor.b / 255,
+      shadowColor.a / 255
+    );
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    gl.bindVertexArray(null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.useProgram(null);
   }
 
   public static drawVertexColorTriangles(

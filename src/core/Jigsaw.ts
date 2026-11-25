@@ -6,7 +6,7 @@ import { Settings } from './Settings';
 import { Tile } from './Tile';
 import { TileGroup } from './TileGroup';
 import { TilePathMethod } from './TilePathMethod';
-import { Color, Matrix2D, Point, Rect } from './types';
+import { Color, Matrix2D, Point, Rect, rgba } from './types';
 import { PrimitiveRenderer } from '../gl/PrimitiveRenderer';
 import { RenderContext } from '../gl/RenderContext';
 import { Texture } from '../gl/Texture';
@@ -427,7 +427,7 @@ export class Jigsaw {
     // Boxes holding a lifted group are drawn in drawDynamicOverlay, because their frame follows the dragged piece.
     for (const box of this._boxes) {
       if (Jigsaw.boxHasLifted(box, liftedGroups)) continue;
-      box.drawBorder(context);
+      box.drawBorder(context, box === this._selectedBox);
       if (box.tileGroups.length > 0) {
         this.drawGroupsDepthBatched(context, box.tileGroups, liftedGroups, texture, drawCutLines, false);
       }
@@ -440,6 +440,35 @@ export class Jigsaw {
       if (liftedGroups.has(tg)) return true;
     }
     return false;
+  }
+
+  private drawLiftedShadows(context: RenderContext, liftedGroups: ReadonlySet<TileGroup>): void {
+    const gl = context.gl;
+    const tileSize = (this.width + this.height) * 0.5;
+    const viewScale = Math.max(Math.hypot(context.view[0], context.view[1]), 1e-4);
+    const offsetX = Math.min(Math.max(tileSize * 0.045, 4 / viewScale), 12 / viewScale);
+    const offsetY = Math.min(Math.max(tileSize * 0.065, 6 / viewScale), 16 / viewScale);
+    const blurCssPx = Math.min(Math.max(tileSize * 0.075 * viewScale, 5), 16);
+
+    if (PrimitiveRenderer.beginSoftShadowPass(gl, context.viewportWidth, context.viewportHeight)) {
+      for (const g of liftedGroups) {
+        for (const t of g.tiles) {
+          if (context.isVisible(t.calculateBounds())) {
+            t.drawShadowMaskBatched(context, offsetX, offsetY);
+          }
+        }
+      }
+      PrimitiveRenderer.endSoftShadowPass(
+        gl,
+        gl.drawingBufferWidth,
+        gl.drawingBufferHeight,
+        blurCssPx,
+        rgba(0, 0, 0, 96)
+      );
+      return;
+    }
+
+    for (const g of liftedGroups) g.drawShadow(context);
   }
 
   public drawDynamicOverlay(
@@ -457,14 +486,14 @@ export class Jigsaw {
       for (const box of this._boxes) {
         if (!Jigsaw.boxHasLifted(box, liftedGroups)) continue;
         box.drawBackground(context, showBoxBackground);
-        box.drawBorder(context);
+        box.drawBorder(context, box === this._selectedBox);
         this.drawGroupsDepthBatched(context, box.tileGroups, liftedGroups, texture, drawCutLines, false);
       }
     }
 
     // 3. Lifted groups on top
     if (liftedGroups.size > 0) {
-      for (const g of liftedGroups) g.drawShadow(context);
+      this.drawLiftedShadows(context, liftedGroups);
       if (liftedGroups.size === 1) {
         Tile.beginTextureBatch(gl, texture);
         for (const g of liftedGroups) {
@@ -602,7 +631,7 @@ export class Jigsaw {
     }
     for (const box of this._boxesOrdered) {
       box.recalculateBounds();
-      const bb = box.calculateBounds();
+      const bb = box.calculateVisualBounds();
       if (Math.abs(bb.width) < 0.1 || Math.abs(bb.height) < 0.1) continue;
       if (!bounds) bounds = Bounds.fromBounds(bb);
       else bounds.combineBounds(bb);
@@ -625,7 +654,7 @@ export class Jigsaw {
     const box = this._boxesOrdered[boxId - 1];
     if (!box || box.tileGroups.length === 0) return new Bounds(0, 0);
     box.recalculateBounds();
-    return box.calculateBounds();
+    return box.calculateVisualBounds();
   }
 
   public getBoxColor(boxId: number): Color {

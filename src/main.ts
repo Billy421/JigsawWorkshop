@@ -15,6 +15,7 @@ import {
   Point,
   colorToHex,
   hexToColor,
+  isLightColor,
   mat4Multiply,
   mat4OrthoOffCenter,
   mat4Translation,
@@ -1022,13 +1023,14 @@ class JigsawApp {
       if (counts[i] <= 0) continue;
       const boxId = i + 1;
       const c = this.jigsaw.getBoxColor(boxId);
+      const light = isLightColor(c);
       const btn = document.createElement('button');
       btn.className = 'box-btn';
       btn.textContent = String(boxId);
       btn.title = `Box ${boxId} (${counts[i]} Gruppen)`;
-      btn.style.borderColor = `rgb(${c.r}, ${c.g}, ${c.b})`;
-      btn.style.color = `rgb(${c.r}, ${c.g}, ${c.b})`;
-      btn.style.background = `rgba(${c.r}, ${c.g}, ${c.b}, 0.2)`;
+      btn.style.background = `rgb(${c.r}, ${c.g}, ${c.b})`;
+      btn.style.color = light ? '#181c24' : '#ffffff';
+      btn.style.borderColor = light ? 'rgba(24, 28, 36, 0.28)' : 'rgba(255, 255, 255, 0.4)';
       btn.addEventListener('click', () => {
         this.viewBox(boxId);
         this.draw();
@@ -1268,6 +1270,9 @@ class JigsawApp {
     if (this.jigsaw.selected) {
       this.jigsaw.checkMatch();
       this.jigsaw.unselectTile();
+    }
+    if (this.jigsaw.selectedBox) {
+      this.jigsaw.unselectBox();
     }
     if (hadActiveEdit) {
       this.markDirty();
@@ -1790,6 +1795,15 @@ class JigsawApp {
     for (let i = 1; i <= 9; i++) {
       const idx = i;
       addColorRow(`Box ${idx}`, () => Settings.instance.getBoxColor(idx), (c) => Settings.instance.setBoxColor(idx, c));
+    }
+
+    const resetBtn = document.getElementById('btn-colors-reset');
+    if (resetBtn) {
+      resetBtn.onclick = () => {
+        Settings.instance.resetBoxColors();
+        this.openColorsModal();
+        this.draw();
+      };
     }
 
     document.getElementById('modal-colors')!.classList.remove('hidden');

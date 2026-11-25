@@ -1,11 +1,17 @@
 import { Bounds } from './Bounds';
 import { MaxRectsPacker } from './MaxRectsPacker';
 import { Settings } from './Settings';
-import { Color, Point, rgba } from './types';
+import { Color, Point, isLightColor, rgba } from './types';
 import { PrimitiveRenderer } from '../gl/PrimitiveRenderer';
 import { RenderContext } from '../gl/RenderContext';
 import type { Jigsaw } from './Jigsaw';
 import type { TileGroup } from './TileGroup';
+
+export interface BoxBadgeGeometry {
+  cx: number;
+  cy: number;
+  radius: number;
+}
 
 export class Box {
   public readonly tileGroups: TileGroup[] = [];
@@ -116,7 +122,7 @@ export class Box {
     const ctx = canvas.getContext('2d')!;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 84px sans-serif';
+    ctx.font = '700 96px "Segoe UI", system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (let i = 0; i < count; i++) {
@@ -126,7 +132,8 @@ export class Box {
     const tex = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -136,20 +143,55 @@ export class Box {
     return tex;
   }
 
+  public getCornerRadius(): number {
+    const w = this._bounds.width;
+    const h = this._bounds.height;
+    if (w <= 0 || h <= 0) return 0;
+    return Math.min(this._d * 0.16, w * 0.5, h * 0.5);
+  }
+
+  public getBadgeGeometry(): BoxBadgeGeometry | null {
+    if (this.tileGroups.length === 0 || this.index < 1 || this.index > 9) return null;
+    const w = this._bounds.width;
+    const h = this._bounds.height;
+    if (w <= 0 || h <= 0) return null;
+
+    const radius = Math.min(this._d * 0.195, w * 0.4);
+    const cornerRadius = this.getCornerRadius();
+    const preferredX = this._bounds.xMin + cornerRadius + radius * 0.9;
+    const minX = this._bounds.xMin + radius;
+    const maxX = this._bounds.xMax - radius;
+    const cx =
+      minX <= maxX
+        ? Math.min(Math.max(preferredX, minX), maxX)
+        : (this._bounds.xMin + this._bounds.xMax) * 0.5;
+    const cy = this._bounds.yMin;
+    return { cx, cy, radius };
+  }
+
   public drawBackground(context: RenderContext, showBoxBackground: boolean): void {
     if (this.tileGroups.length === 0) return;
     this.recalculateBounds();
 
     if (showBoxBackground) {
-      PrimitiveRenderer.fillRectangle(
-        context.gl,
-        context.viewProjection,
-        this.color,
-        this._bounds.xMin,
-        this._bounds.yMin,
-        this._bounds.width,
-        this._bounds.height
-      );
+      const viewScale = Math.max(Math.hypot(context.view[0], context.view[1]), 1e-4);
+      const radius = this.getCornerRadius();
+      const shadowBlur = Math.min(Math.max(radius * 1.15, 10 / viewScale), 26 / viewScale);
+      const shadowOffsetY = Math.min(Math.max(radius * 0.35, 3 / viewScale), 9 / viewScale);
+
+      PrimitiveRenderer.drawRoundedBox(context.gl, context.viewProjection, {
+        x: this._bounds.xMin,
+        y: this._bounds.yMin,
+        width: this._bounds.width,
+        height: this._bounds.height,
+        radius,
+        fillColor: this.color,
+        sheenStrength: 1.0,
+        shadowColor: rgba(0, 0, 0, 72),
+        shadowOffsetX: 0,
+        shadowOffsetY,
+        shadowBlur,
+      });
     }
 
     if (Settings.instance.drawBoundings) {
@@ -167,63 +209,126 @@ export class Box {
     }
   }
 
-  public drawBorder(context: RenderContext): void {
+  public drawBorder(context: RenderContext, isSelected = false): void {
     if (this.tileGroups.length === 0) return;
 
-    const size = this._d / 75;
-    const borderThickness = Math.max(5.0, size * 3.0);
-    const borderColor = rgba(this.color.r, this.color.g, this.color.b, 255);
+    const viewScale = Math.max(Math.hypot(context.view[0], context.view[1]), 1e-4);
+    const radius = this.getCornerRadius();
+    const c = this.color;
+    const light = isLightColor(c);
 
-    PrimitiveRenderer.drawThickRectangle(
-      context.gl,
-      context.viewProjection,
+    const borderWidth = Math.min(Math.max(this._d * 0.02, 1.75 / viewScale), 3.0 / viewScale);
+    const innerRimWidth = 1.0 / viewScale;
+    const borderColor = rgba(c.r, c.g, c.b, isSelected ? 255 : 220);
+    const innerRimColor = light ? rgba(24, 28, 36, 42) : rgba(255, 255, 255, 52);
+
+    PrimitiveRenderer.drawRoundedBox(context.gl, context.viewProjection, {
+      x: this._bounds.xMin,
+      y: this._bounds.yMin,
+      width: this._bounds.width,
+      height: this._bounds.height,
+      radius,
       borderColor,
-      this._bounds.xMin,
-      this._bounds.yMin,
-      this._bounds.width,
-      this._bounds.height,
-      borderThickness
-    );
+      borderWidth,
+      innerRimColor,
+      innerRimWidth,
+      shadowColor: isSelected ? rgba(c.r, c.g, c.b, 110) : undefined,
+      shadowOffsetX: 0,
+      shadowOffsetY: 0,
+      shadowBlur: isSelected ? 10 / viewScale : 0,
+    });
 
-    if (this.index >= 1 && this.index <= 9) {
+    const badge = this.getBadgeGeometry();
+    if (badge) {
+      const badgeRing = Math.min(Math.max(badge.radius * 0.11, 1.1 / viewScale), 1.8 / viewScale);
+      const badgeShadowBlur = Math.min(Math.max(badge.radius * 0.45, 4 / viewScale), 10 / viewScale);
+      const badgeShadowY = Math.min(Math.max(badge.radius * 0.14, 1.2 / viewScale), 3 / viewScale);
+      const badgeFill = rgba(c.r, c.g, c.b, 255);
+      const badgeBorder = light ? rgba(24, 28, 36, 72) : rgba(255, 255, 255, 120);
+
+      PrimitiveRenderer.drawRoundedBox(context.gl, context.viewProjection, {
+        x: badge.cx - badge.radius,
+        y: badge.cy - badge.radius,
+        width: badge.radius * 2,
+        height: badge.radius * 2,
+        radius: badge.radius,
+        fillColor: badgeFill,
+        borderColor: badgeBorder,
+        borderWidth: badgeRing,
+        shadowColor: rgba(0, 0, 0, 82),
+        shadowOffsetX: 0,
+        shadowOffsetY: badgeShadowY,
+        shadowBlur: badgeShadowBlur,
+      });
+
       const tex = Box.ensureNumbersTexture(context.gl);
-      const numX = this._bounds.xMin + size * 4;
-      const numY = this._bounds.yMin + size * 4;
-      const numSize = size * 23;
+      const digitSize = badge.radius * 1.487;
       const uMin = (this.index - 1) / 9;
       const uMax = this.index / 9;
+      const textColor = light ? rgba(24, 28, 36, 255) : rgba(255, 255, 255, 255);
 
       PrimitiveRenderer.drawTexture(
         context.gl,
         context.viewProjection,
         tex,
-        numX,
-        numY,
-        numSize,
-        numSize,
+        badge.cx - digitSize * 0.5,
+        badge.cy - digitSize * 0.5,
+        digitSize,
+        digitSize,
         uMin,
         uMax,
         0,
         1,
-        borderColor
+        textColor
       );
     }
   }
 
   public hit(pos: Point): boolean {
-    return this.tileGroups.length > 0 && this._bounds.containsPoint(pos);
+    if (this.tileGroups.length === 0) return false;
+
+    const badge = this.getBadgeGeometry();
+    if (badge) {
+      const dx = pos.x - badge.cx;
+      const dy = pos.y - badge.cy;
+      if (dx * dx + dy * dy <= badge.radius * badge.radius) return true;
+    }
+
+    if (!this._bounds.containsPoint(pos)) return false;
+    const r = this.getCornerRadius();
+    if (r <= 0) return true;
+
+    const halfW = this._bounds.width * 0.5;
+    const halfH = this._bounds.height * 0.5;
+    const cx = this._bounds.xMin + halfW;
+    const cy = this._bounds.yMin + halfH;
+    const qx = Math.abs(pos.x - cx) - (halfW - r);
+    const qy = Math.abs(pos.y - cy) - (halfH - r);
+    if (qx <= 0 || qy <= 0) return true;
+    return qx * qx + qy * qy <= r * r;
   }
 
   public move(dx: number, dy: number): void {
     if (this.tileGroups.length > 0) {
       for (const tg of this.tileGroups) tg.move(dx, dy);
-    } else {
-      this._bounds.move(dx, dy);
     }
+    this._bounds.move(dx, dy);
   }
 
   public calculateBounds(): Bounds {
     return this._bounds;
+  }
+
+  public calculateVisualBounds(): Bounds {
+    if (this.tileGroups.length === 0) return new Bounds(0, 0);
+    const badge = this.getBadgeGeometry();
+    if (!badge) return Bounds.fromBounds(this._bounds);
+    return new Bounds(
+      this._bounds.xMin,
+      Math.min(this._bounds.yMin, badge.cy - badge.radius),
+      this._bounds.xMax,
+      this._bounds.yMax
+    );
   }
 
   public recalculateBounds(): void {
