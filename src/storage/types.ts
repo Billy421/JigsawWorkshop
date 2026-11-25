@@ -57,7 +57,6 @@ export interface StoredPuzzleMeta {
   progress: number;
   createdAt: number;
   updatedAt: number;
-  folderLinked?: boolean;
   attribution?: ImageAttribution;
 }
 

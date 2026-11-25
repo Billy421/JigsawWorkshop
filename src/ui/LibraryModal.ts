@@ -1,27 +1,16 @@
-import {
-  ExtendedDirectoryHandle,
-  ensureDirectoryPermission,
-  isDirectoryPickerSupported,
-  listJgwPuzzles,
-  loadSavedDirectoryHandle,
-  pickPuzzleDirectory,
-  PuzzleFolderEntry,
-} from '../core/PuzzleFolder';
 import { evaluateImageSuitability } from '../images/ImageSource';
 import { formatBytes, formatRelativeTime } from '../storage/ImageUtils';
 import { PuzzleRepository } from '../storage/PuzzleRepository';
 import { StoredImage, StoredImageSummary, StoredPuzzleListItem } from '../storage/types';
 
-export type LibraryTab = 'puzzles' | 'images' | 'folder';
+export type LibraryTab = 'puzzles' | 'images';
 type PuzzleFilter = 'all' | 'active' | 'done';
 type PuzzleSort = 'recent' | 'name' | 'progress';
 
 export interface LibraryModalCallbacks {
   onOpenPuzzle: (puzzleId: string) => Promise<void>;
   onNewPuzzleFromImage: (image: StoredImage) => Promise<void>;
-  onExportPuzzleBundle: (puzzleId: string) => Promise<void>;
-  onExportPuzzleJgw: (puzzleId: string) => Promise<void>;
-  onOpenFolderEntry: (entry: PuzzleFolderEntry, dirHandle: ExtendedDirectoryHandle) => Promise<void>;
+  onExportPuzzle: (puzzleId: string) => Promise<void>;
   onImportFiles: (files: FileList) => Promise<void>;
   onOpenNewDialog: () => void;
   onPuzzleChanged: (deletedOrRenamedId: string) => void;
@@ -37,7 +26,6 @@ export class LibraryModal {
   private readonly tabPanels: Record<LibraryTab, HTMLElement> = {
     puzzles: document.getElementById('lib-tab-puzzles')!,
     images: document.getElementById('lib-tab-images')!,
-    folder: document.getElementById('lib-tab-folder')!,
   };
 
   private readonly filterSelect = document.getElementById('lib-filter') as HTMLSelectElement;
@@ -45,28 +33,16 @@ export class LibraryModal {
   private readonly searchInput = document.getElementById('lib-search') as HTMLInputElement;
   private readonly puzzlesGrid = document.getElementById('lib-puzzles-grid')!;
   private readonly imagesGrid = document.getElementById('lib-images-grid')!;
-  private readonly folderNameEl = document.getElementById('lib-folder-name')!;
-  private readonly folderListEl = document.getElementById('lib-folder-list')!;
   private readonly importInput = document.getElementById('file-import-puzzle') as HTMLInputElement;
 
-  private activeTab: LibraryTab = 'puzzles';
   private allPuzzles: StoredPuzzleListItem[] = [];
   private activeObjectUrls: string[] = [];
-  private dirHandle: ExtendedDirectoryHandle | null = null;
 
   constructor(
     private readonly repo: PuzzleRepository,
     private readonly callbacks: LibraryModalCallbacks
   ) {
     this.initEvents();
-  }
-
-  public getDirectoryHandle(): ExtendedDirectoryHandle | null {
-    return this.dirHandle;
-  }
-
-  public setDirectoryHandle(handle: ExtendedDirectoryHandle | null): void {
-    this.dirHandle = handle;
   }
 
   public async open(tab: LibraryTab = 'puzzles'): Promise<void> {
@@ -86,11 +62,6 @@ export class LibraryModal {
   }
 
   private initEvents(): void {
-    if (!isDirectoryPickerSupported()) {
-      const folderTabBtn = this.tabButtons.find((b) => b.dataset.tab === 'folder');
-      folderTabBtn?.classList.add('hidden');
-    }
-
     for (const btn of this.tabButtons) {
       btn.addEventListener('click', () => {
         this.switchTab(btn.dataset.tab as LibraryTab);
@@ -117,17 +88,12 @@ export class LibraryModal {
       this.callbacks.onOpenNewDialog();
     });
 
-    document.getElementById('btn-lib-folder-pick')!.addEventListener('click', () => {
-      void this.loadFolderEntries(true);
-    });
-
     this.modal.querySelectorAll('[data-close="modal-library"]').forEach((el) => {
       el.addEventListener('click', () => this.close());
     });
   }
 
   private switchTab(tab: LibraryTab): void {
-    this.activeTab = tab;
     for (const btn of this.tabButtons) {
       btn.classList.toggle('active', btn.dataset.tab === tab);
     }
@@ -139,8 +105,6 @@ export class LibraryModal {
       void this.loadPuzzles();
     } else if (tab === 'images') {
       void this.loadImages();
-    } else if (tab === 'folder') {
-      void this.loadFolderEntries(false);
     }
   }
 
@@ -293,13 +257,9 @@ export class LibraryModal {
       btnExport.type = 'button';
       btnExport.className = 'btn btn-xs';
       btnExport.textContent = '↓';
-      btnExport.title = 'Als portables .jgwz-Paket exportieren (Shift+Klick für klassisches .jgw)';
-      btnExport.addEventListener('click', async (e) => {
-        if (e.shiftKey) {
-          await this.callbacks.onExportPuzzleJgw(item.id);
-        } else {
-          await this.callbacks.onExportPuzzleBundle(item.id);
-        }
+      btnExport.title = 'Als portables .jgwz-Paket exportieren';
+      btnExport.addEventListener('click', () => {
+        void this.callbacks.onExportPuzzle(item.id);
       });
 
       const btnDelete = document.createElement('button');
@@ -415,87 +375,5 @@ export class LibraryModal {
 
     card.append(thumbWrap, info);
     return card;
-  }
-
-  private async loadFolderEntries(forcePick: boolean): Promise<void> {
-    if (!isDirectoryPickerSupported()) return;
-
-    let handle = forcePick ? null : this.dirHandle;
-    if (!handle && !forcePick) {
-      handle = await loadSavedDirectoryHandle();
-    }
-    if (handle) {
-      const ok = await ensureDirectoryPermission(handle, 'read', forcePick);
-      if (!ok) {
-        if (!forcePick) {
-          this.folderNameEl.textContent = `${handle.name} (Zugriff bestätigen)`;
-          this.folderListEl.innerHTML = '';
-          const promptBtn = document.createElement('button');
-          promptBtn.type = 'button';
-          promptBtn.className = 'btn btn-primary';
-          promptBtn.textContent = `Zugriff auf „${handle.name}“ freigeben`;
-          promptBtn.addEventListener('click', async () => {
-            const granted = await ensureDirectoryPermission(handle!, 'read', true);
-            if (granted) {
-              this.dirHandle = handle;
-              await this.renderFolderList(handle!);
-            }
-          });
-          const wrap = document.createElement('div');
-          wrap.className = 'library-empty';
-          wrap.appendChild(promptBtn);
-          this.folderListEl.appendChild(wrap);
-          return;
-        }
-        handle = null;
-      }
-    }
-
-    if (!handle && forcePick) {
-      handle = await pickPuzzleDirectory();
-    }
-
-    if (!handle) {
-      this.folderNameEl.textContent = 'Kein Ordner verbunden';
-      this.folderListEl.innerHTML =
-        '<div class="library-empty">Verbinde optional einen lokalen Ordner (Desktop-Kompatibilität für .jgw + Bilddateien).</div>';
-      return;
-    }
-
-    this.dirHandle = handle;
-    await this.renderFolderList(handle);
-  }
-
-  private async renderFolderList(handle: ExtendedDirectoryHandle): Promise<void> {
-    this.folderNameEl.textContent = handle.name;
-    const entries = await listJgwPuzzles(handle);
-    this.folderListEl.innerHTML = '';
-
-    if (entries.length === 0) {
-      this.folderListEl.innerHTML =
-        '<div class="folder-empty">Keine .jgw-Dateien in diesem Ordner gefunden.</div>';
-      return;
-    }
-
-    for (const entry of entries) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'folder-item';
-
-      const nameSpan = document.createElement('span');
-      nameSpan.className = 'folder-item-name';
-      nameSpan.textContent = entry.baseName;
-
-      const metaSpan = document.createElement('span');
-      metaSpan.className = entry.imageName ? 'folder-item-meta' : 'folder-item-meta missing';
-      metaSpan.textContent = entry.imageName ? `✓ ${entry.imageName.split('.').pop()}` : '⚠ Bild fehlt';
-
-      btn.append(nameSpan, metaSpan);
-      btn.addEventListener('click', async () => {
-        this.close();
-        await this.callbacks.onOpenFolderEntry(entry, handle);
-      });
-      this.folderListEl.appendChild(btn);
-    }
   }
 }

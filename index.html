@@ -10,8 +10,7 @@
       <header class="toolbar">
         <div class="toolbar-group">
           <button id="btn-new" class="btn btn-primary" title="Neues Puzzle erstellen (eigenes oder lizenzfreies Bild)">Neu…</button>
-          <button id="btn-library" class="btn" title="Gespeicherte Puzzles, Bilder & lokalen Ordner verwalten">Bibliothek</button>
-          <button id="btn-export" class="btn" title="Als .jgwz-Paket oder .jgw exportieren" disabled>Export…</button>
+          <button id="btn-library" class="btn" title="Gespeicherte Puzzles &amp; Bilder verwalten">Bibliothek</button>
         </div>
 
         <div class="toolbar-sep"></div>
@@ -79,7 +78,8 @@
 
     <!-- Hidden file inputs -->
     <input type="file" id="file-image" accept="image/*" hidden />
-    <input type="file" id="file-import-puzzle" accept=".jgwz,.jgw" multiple hidden />
+    <input type="file" id="file-import-puzzle" accept=".jgwz,.jgw,image/*" multiple hidden />
+    <input type="file" id="file-jgw-image" accept="image/*" hidden />
     <input type="file" id="file-jpt" accept=".jpt,.xml" hidden />
 
     <!-- New Puzzle Modal -->
@@ -195,7 +195,6 @@
           <div class="tab-bar">
             <button type="button" class="tab-btn active" data-tab="puzzles">Meine Puzzles</button>
             <button type="button" class="tab-btn" data-tab="images">Meine Bilder</button>
-            <button type="button" class="tab-btn" data-tab="folder">Lokaler Ordner</button>
           </div>
 
           <!-- Tab: Puzzles -->
@@ -220,15 +219,6 @@
           <div id="lib-tab-images" class="tab-panel hidden">
             <div id="lib-images-grid" class="library-grid"></div>
           </div>
-
-          <!-- Tab: Local Folder -->
-          <div id="lib-tab-folder" class="tab-panel hidden">
-            <div class="folder-header-row">
-              <span>Verbundener Ordner: <b id="lib-folder-name">–</b></span>
-              <button type="button" id="btn-lib-folder-pick" class="btn">Ordner wählen / wechseln…</button>
-            </div>
-            <div id="lib-folder-list" class="folder-list"></div>
-          </div>
         </div>
         <div class="modal-footer modal-footer-split">
           <div class="modal-footer-left">
@@ -240,31 +230,32 @@
       </div>
     </div>
 
-    <!-- Export Modal -->
-    <div id="modal-export" class="modal hidden">
-      <div class="modal-card">
+    <!-- JGW Missing Image Modal -->
+    <div id="modal-jgw-image" class="modal hidden">
+      <div class="modal-card modal-wide">
         <div class="modal-header">
-          <h2>Puzzle exportieren</h2>
-          <button class="modal-close" data-close="modal-export">×</button>
+          <h2>Zugehöriges Bild für .jgw wählen</h2>
+          <button class="modal-close" data-close="modal-jgw-image">×</button>
         </div>
-        <div class="modal-body export-body">
-          <div id="export-puzzle-info" class="export-info"></div>
-          <div id="export-attribution-info" class="attribution-bar hidden"></div>
-          <button type="button" id="btn-export-jgwz" class="export-option">
-            <div class="export-option-title">Portables Paket (<code>.jgwz</code>) <span class="rec-tag">Empfohlen</span></div>
-            <div class="export-option-desc">Enthält Spielstand, Bild und Metadaten in einer einzigen ZIP-Datei — ideal für Backup und Gerätewechsel.</div>
-          </button>
-          <button type="button" id="btn-export-jgw" class="export-option">
-            <div class="export-option-title">Klassischer Spielstand (<code>.jgw</code>)</div>
-            <div class="export-option-desc">Kompatibel zur Desktop-App (speichert nur den Spielstand ohne Bilddatei).</div>
-          </button>
-          <button type="button" id="btn-export-folder" class="export-option hidden">
-            <div class="export-option-title">In verbundenen Puzzle-Ordner schreiben</div>
-            <div class="export-option-desc">Speichert die <code>.jgw</code>-Datei direkt im gewählten lokalen Ordner.</div>
-          </button>
+        <div class="modal-body jgw-image-body">
+          <div id="jgw-image-hint" class="jgw-image-hint"></div>
+          <div id="jgw-image-dropzone" class="dropzone dropzone-compact">
+            <div class="dropzone-title">Bilddatei hierher ziehen oder auswählen</div>
+            <div class="dropzone-sub">
+              Aus Sicherheitsgründen dürfen Browser Nachbardateien nicht automatisch von der Festplatte lesen.
+              Tipp: Du kannst <code>.jgw</code> und Bild beim Import auch direkt zusammen auswählen oder ins Fenster ziehen.
+            </div>
+            <div class="dropzone-actions">
+              <button type="button" id="btn-jgw-pick-image" class="btn btn-primary">Bilddatei wählen…</button>
+            </div>
+          </div>
+          <div id="jgw-saved-wrap" class="jgw-saved-wrap hidden">
+            <div class="jgw-saved-title">Oder aus gespeicherten Bildern wählen:</div>
+            <div id="jgw-saved-grid" class="jgw-saved-grid"></div>
+          </div>
         </div>
         <div class="modal-footer">
-          <button type="button" class="btn" data-close="modal-export">Schließen</button>
+          <button type="button" class="btn" data-close="modal-jgw-image">Abbrechen</button>
         </div>
       </div>
     </div>

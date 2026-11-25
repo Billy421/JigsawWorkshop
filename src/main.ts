@@ -1,15 +1,6 @@
 import './style.css';
 import { Bounds } from './core/Bounds';
 import { Jigsaw, resizeImageIfTooBig } from './core/Jigsaw';
-import {
-  ExtendedDirectoryHandle,
-  ensureDirectoryPermission,
-  findMatchingImageInDirectory,
-  isDirectoryPickerSupported,
-  loadSavedDirectoryHandle,
-  PuzzleFolderEntry,
-  writeFileToDirectory,
-} from './core/PuzzleFolder';
 import { Settings } from './core/Settings';
 import { Sound } from './core/Sound';
 import {
@@ -59,7 +50,8 @@ class JigsawApp {
   private currentPuzzleId: string | null = null;
   private currentPuzzleMeta: StoredPuzzleMeta | null = null;
   private currentStoredImage: StoredImage | null = null;
-  private puzzleDirHandle: ExtendedDirectoryHandle | null = null;
+  private pendingJgwImport: { fileName: string; buffer: ArrayBuffer } | null = null;
+  private jgwModalThumbUrls: string[] = [];
   private recentThumbUrls: string[] = [];
 
   // Auto-save state
@@ -153,9 +145,7 @@ class JigsawApp {
         await this.openStoredPuzzle(id);
       },
       onNewPuzzleFromImage: (img) => this.newPuzzleModal.openWithStoredImage(img),
-      onExportPuzzleBundle: (id) => this.exportStoredPuzzleBundle(id),
-      onExportPuzzleJgw: (id) => this.exportStoredPuzzleJgw(id),
-      onOpenFolderEntry: (entry, dir) => this.openFolderEntry(entry, dir),
+      onExportPuzzle: (id) => this.exportStoredPuzzleBundle(id),
       onImportFiles: (files) => this.importFiles(files),
       onOpenNewDialog: () => this.newPuzzleModal.open('local'),
       onPuzzleChanged: (id) => void this.handleLibraryPuzzleChanged(id),
@@ -256,27 +246,11 @@ class JigsawApp {
     document.getElementById('btn-library')!.addEventListener('click', openLibrary);
     document.getElementById('btn-empty-library')!.addEventListener('click', openLibrary);
 
-    document.getElementById('btn-export')!.addEventListener('click', () => this.openExportModal());
-
     // Clicking the countdown pill flushes auto-save immediately
     this.saveStatusEl.addEventListener('click', () => {
       if (this.isDirty && !this.isSaving) {
         void this.saveCurrentPuzzleManual();
       }
-    });
-
-    // Export modal actions
-    document.getElementById('btn-export-jgwz')!.addEventListener('click', async () => {
-      document.getElementById('modal-export')!.classList.add('hidden');
-      await this.exportCurrentPuzzleBundle();
-    });
-    document.getElementById('btn-export-jgw')!.addEventListener('click', () => {
-      document.getElementById('modal-export')!.classList.add('hidden');
-      this.downloadCurrentJgw();
-    });
-    document.getElementById('btn-export-folder')!.addEventListener('click', async () => {
-      document.getElementById('modal-export')!.classList.add('hidden');
-      await this.writeCurrentToConnectedFolder();
     });
 
     document.getElementById('btn-view-all')!.addEventListener('click', () => { this.viewAll(); this.draw(); });
@@ -298,12 +272,50 @@ class JigsawApp {
       this.draw();
     });
 
-    // Generic modals close buttons (Path, Colors, Export)
-    document.querySelectorAll('#modal-path [data-close], #modal-colors [data-close], #modal-export [data-close]').forEach((el) => {
+    // Generic modals close buttons (Path, Colors)
+    document.querySelectorAll('#modal-path [data-close], #modal-colors [data-close]').forEach((el) => {
       el.addEventListener('click', () => {
         const id = (el as HTMLElement).dataset.close!;
         document.getElementById(id)?.classList.add('hidden');
       });
+    });
+
+    // JGW Missing Image Modal
+    const fileJgwImg = document.getElementById('file-jgw-image') as HTMLInputElement;
+    const jgwDropzone = document.getElementById('jgw-image-dropzone')!;
+    const pickJgwImage = () => {
+      fileJgwImg.value = '';
+      fileJgwImg.click();
+    };
+    document.getElementById('btn-jgw-pick-image')!.addEventListener('click', pickJgwImage);
+    jgwDropzone.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('button')) return;
+      pickJgwImage();
+    });
+    jgwDropzone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      jgwDropzone.classList.add('dragover');
+    });
+    jgwDropzone.addEventListener('dragleave', () => jgwDropzone.classList.remove('dragover'));
+    jgwDropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      jgwDropzone.classList.remove('dragover');
+      const file = e.dataTransfer?.files?.[0];
+      if (file && file.type.startsWith('image/') && this.pendingJgwImport) {
+        const pending = this.pendingJgwImport;
+        this.closeJgwImageModal();
+        void this.importJgwBufferWithImageFile(pending.fileName, pending.buffer, file);
+      }
+    });
+    fileJgwImg.addEventListener('change', () => {
+      const file = fileJgwImg.files?.[0];
+      if (!file || !this.pendingJgwImport) return;
+      const pending = this.pendingJgwImport;
+      this.closeJgwImageModal();
+      void this.importJgwBufferWithImageFile(pending.fileName, pending.buffer, file);
+    });
+    document.querySelectorAll('#modal-jgw-image [data-close]').forEach((el) => {
+      el.addEventListener('click', () => this.closeJgwImageModal());
     });
 
     // Path editor
@@ -390,7 +402,6 @@ class JigsawApp {
       progress: calculateProgress(totalTiles, groupsLeft),
       createdAt: now,
       updatedAt: now,
-      folderLinked: false,
       attribution: req.storedImage.attribution,
     };
 
@@ -439,18 +450,6 @@ class JigsawApp {
     }
   }
 
-  private async openFolderEntry(entry: PuzzleFolderEntry, dir: ExtendedDirectoryHandle): Promise<void> {
-    this.puzzleDirHandle = dir;
-    this.libraryModal.setDirectoryHandle(dir);
-    const jgwFile = await entry.jgwHandle.getFile();
-    if (entry.imageHandle) {
-      const imgFile = await entry.imageHandle.getFile();
-      await this.importJgwWithImage(jgwFile, imgFile, true);
-    } else {
-      await this.importJgwFile(jgwFile, true);
-    }
-  }
-
   private async importFiles(files: FileList | File[]): Promise<void> {
     const list = Array.from(files);
     if (list.length === 0) return;
@@ -465,14 +464,20 @@ class JigsawApp {
       return;
     }
     if (jgwFile && imageFile) {
-      await this.importJgwWithImage(jgwFile, imageFile, false);
+      await this.importJgwWithImage(jgwFile, imageFile);
       return;
     }
     if (jgwFile) {
-      await this.importJgwFile(jgwFile, false);
+      await this.importJgwFile(jgwFile);
       return;
     }
     if (imageFile) {
+      if (this.pendingJgwImport) {
+        const pending = this.pendingJgwImport;
+        this.closeJgwImageModal();
+        await this.importJgwBufferWithImageFile(pending.fileName, pending.buffer, imageFile);
+        return;
+      }
       await this.newPuzzleModal.openWithBlob(imageFile, imageFile.name, {
         provider: 'local',
         title: imageFile.name.replace(/\.[^.]+$/, ''),
@@ -513,7 +518,6 @@ class JigsawApp {
         progress: calculateProgress(totalTiles, groupsLeft),
         createdAt: manifest.createdAt || now,
         updatedAt: now,
-        folderLinked: false,
         attribution: manifest.attribution ?? storedImage.attribution,
       };
 
@@ -535,63 +539,111 @@ class JigsawApp {
     }
   }
 
-  private async importJgwFile(jgwFile: File, folderLinked: boolean): Promise<void> {
+  private async importJgwFile(jgwFile: File): Promise<void> {
     const buffer = await jgwFile.arrayBuffer();
     const expectedPicture = Jigsaw.peekPictureName(buffer);
 
-    // 1. Try finding matching image in IndexedDB library
+    // 1. Try finding matching image in IndexedDB library (by embedded pictureName or .jgw basename)
     const storedByPicture = expectedPicture
       ? await this.repo.findImageByFileName(expectedPicture)
       : null;
     const storedByJgw = storedByPicture ?? (await this.repo.findImageByFileName(jgwFile.name));
     if (storedByJgw) {
-      await this.importJgwWithStoredImage(jgwFile.name, buffer, storedByJgw, folderLinked);
+      await this.importJgwWithStoredImage(jgwFile.name, buffer, storedByJgw);
       return;
     }
 
-    // 2. Try finding matching image in connected local puzzle folder
-    let dir = this.puzzleDirHandle ?? this.libraryModal.getDirectoryHandle();
-    if (!dir && isDirectoryPickerSupported()) {
-      const saved = await loadSavedDirectoryHandle();
-      if (saved && (await ensureDirectoryPermission(saved, 'read', false))) {
-        dir = saved;
-        this.puzzleDirHandle = saved;
-        this.libraryModal.setDirectoryHandle(saved);
-      }
-    }
-    if (dir) {
-      const matchedImg =
-        (await findMatchingImageInDirectory(dir, jgwFile.name)) ??
-        (expectedPicture ? await findMatchingImageInDirectory(dir, expectedPicture) : null);
-      if (matchedImg) {
-        await this.importJgwWithImage(jgwFile, matchedImg, folderLinked);
-        return;
-      }
-    }
-
-    // 3. Fallback: ask user for the corresponding image file
-    const imgInput = document.createElement('input');
-    imgInput.type = 'file';
-    imgInput.accept = 'image/*';
-    imgInput.onchange = () => {
-      const imgFile = imgInput.files?.[0];
-      if (!imgFile) return;
-      void this.importJgwWithImage(jgwFile, imgFile, folderLinked);
-    };
-    const hint = expectedPicture ? ` (${expectedPicture})` : '';
-    alert(`Bitte wähle jetzt das zugehörige Puzzle-Bild${hint} aus. Danach wird es dauerhaft in der Bibliothek gespeichert.`);
-    imgInput.click();
+    // 2. Open dedicated modal so user click triggers the file picker with valid user activation
+    await this.openJgwImageModal(jgwFile.name, buffer, expectedPicture);
   }
 
-  private async importJgwWithImage(jgwFile: File, imgFile: File, folderLinked: boolean): Promise<void> {
+  private async openJgwImageModal(
+    jgwFileName: string,
+    buffer: ArrayBuffer,
+    expectedPicture: string | null
+  ): Promise<void> {
+    this.closeJgwImageModal();
+    this.pendingJgwImport = { fileName: jgwFileName, buffer };
+
+    const hintEl = document.getElementById('jgw-image-hint')!;
+    hintEl.innerHTML = '';
+    const line1 = document.createElement('div');
+    line1.textContent = `Spielstand: ${jgwFileName}`;
+    hintEl.appendChild(line1);
+    if (expectedPicture) {
+      const line2 = document.createElement('div');
+      line2.className = 'jgw-expected-name';
+      line2.textContent = `Erwartetes Bild: ${expectedPicture}`;
+      hintEl.appendChild(line2);
+    }
+
+    const savedWrap = document.getElementById('jgw-saved-wrap')!;
+    const savedGrid = document.getElementById('jgw-saved-grid')!;
+    savedGrid.innerHTML = '';
+
     try {
-      const buffer = await jgwFile.arrayBuffer();
+      const images = await this.repo.listImages();
+      if (images.length > 0) {
+        savedWrap.classList.remove('hidden');
+        for (const imgSum of images) {
+          const url = URL.createObjectURL(imgSum.thumbnailBlob);
+          this.jgwModalThumbUrls.push(url);
+
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'jgw-saved-item';
+          const img = document.createElement('img');
+          img.src = url;
+          img.alt = imgSum.fileName;
+          const label = document.createElement('span');
+          label.textContent = imgSum.fileName;
+          label.title = imgSum.fileName;
+          btn.append(img, label);
+          btn.addEventListener('click', async () => {
+            const pending = this.pendingJgwImport;
+            this.closeJgwImageModal();
+            if (!pending) return;
+            const full = await this.repo.getImage(imgSum.id);
+            if (full) {
+              await this.importJgwWithStoredImage(pending.fileName, pending.buffer, full);
+            }
+          });
+          savedGrid.appendChild(btn);
+        }
+      } else {
+        savedWrap.classList.add('hidden');
+      }
+    } catch {
+      savedWrap.classList.add('hidden');
+    }
+
+    document.getElementById('modal-jgw-image')!.classList.remove('hidden');
+  }
+
+  private closeJgwImageModal(): void {
+    this.pendingJgwImport = null;
+    for (const url of this.jgwModalThumbUrls) URL.revokeObjectURL(url);
+    this.jgwModalThumbUrls = [];
+    document.getElementById('modal-jgw-image')?.classList.add('hidden');
+  }
+
+  private async importJgwWithImage(jgwFile: File, imgFile: File): Promise<void> {
+    const buffer = await jgwFile.arrayBuffer();
+    await this.importJgwBufferWithImageFile(jgwFile.name, buffer, imgFile);
+  }
+
+  private async importJgwBufferWithImageFile(
+    jgwFileName: string,
+    buffer: ArrayBuffer,
+    imgFile: File
+  ): Promise<void> {
+    try {
       const prepared = await prepareImageForStorage(imgFile, imgFile.name, this.maxTextureSize, {
         provider: 'local',
         title: imgFile.name.replace(/\.[^.]+$/, ''),
       });
       const storedImage = await this.repo.saveImage(prepared);
-      await this.importJgwWithStoredImage(jgwFile.name, buffer, storedImage, folderLinked);
+      await this.importJgwWithStoredImage(jgwFileName, buffer, storedImage);
     } catch (err) {
       alert('Fehler beim Importieren der .jgw-Datei: ' + (err as Error).message);
     }
@@ -600,8 +652,7 @@ class JigsawApp {
   private async importJgwWithStoredImage(
     jgwFileName: string,
     buffer: ArrayBuffer,
-    storedImage: StoredImage,
-    folderLinked: boolean
+    storedImage: StoredImage
   ): Promise<void> {
     await this.flushAutoSave();
     try {
@@ -625,7 +676,6 @@ class JigsawApp {
         progress: calculateProgress(totalTiles, groupsLeft),
         createdAt: now,
         updatedAt: now,
-        folderLinked,
         attribution: storedImage.attribution,
       };
 
@@ -769,12 +819,6 @@ class JigsawApp {
     if (!this.jigsaw) return;
     this.isDirty = true;
     await this.flushAutoSave();
-
-    const dir = this.puzzleDirHandle ?? this.libraryModal.getDirectoryHandle();
-    if (this.currentPuzzleMeta?.folderLinked && dir) {
-      const bytes = this.jigsaw.serialize();
-      await writeFileToDirectory(dir, this.jigsaw.filename, bytes);
-    }
   }
 
   private setSaveStatus(state: 'hidden' | 'dirty' | 'saving' | 'saved', customText?: string): void {
@@ -806,77 +850,19 @@ class JigsawApp {
     }
   }
 
-  // --- Export ---
-  private openExportModal(): void {
-    if (!this.jigsaw || !this.currentPuzzleMeta) return;
-    const total = this.jigsaw.nx * this.jigsaw.ny;
-    const pct = Math.round(calculateProgress(total, this.jigsaw.getTileGroupsLeft()) * 100);
-    document.getElementById('export-puzzle-info')!.textContent =
-      `${this.currentPuzzleMeta.title} · ${this.jigsaw.nx}×${this.jigsaw.ny} (${total} Teile) · ${pct}% fertig`;
-
-    const attrEl = document.getElementById('export-attribution-info')!;
-    const attr = this.currentPuzzleMeta.attribution ?? this.currentStoredImage?.attribution;
-    if (attr && attr.provider !== 'local') {
-      attrEl.classList.remove('hidden');
-      attrEl.innerHTML = '';
-      const span = document.createElement('span');
-      span.textContent = [attr.author ? `Autor: ${attr.author}` : '', attr.license ? `Lizenz: ${attr.license}` : '']
-        .filter(Boolean)
-        .join(' · ');
-      attrEl.appendChild(span);
-      if (attr.sourceUrl) {
-        const a = document.createElement('a');
-        a.href = attr.sourceUrl;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        a.textContent = 'Quelle ↗';
-        attrEl.appendChild(a);
-      }
-    } else {
-      attrEl.classList.add('hidden');
-    }
-
-    const dir = this.puzzleDirHandle ?? this.libraryModal.getDirectoryHandle();
-    document.getElementById('btn-export-folder')!.classList.toggle('hidden', !dir);
-    document.getElementById('modal-export')!.classList.remove('hidden');
-  }
-
-  private async exportCurrentPuzzleBundle(): Promise<void> {
-    if (!this.jigsaw || !this.currentPuzzleMeta || !this.currentStoredImage) return;
-    await this.flushAutoSave();
-    const bytes = this.jigsaw.serialize();
-    const { bytes: zipBytes, downloadName } = await exportPuzzleBundle(
-      this.currentPuzzleMeta,
-      bytes,
-      this.currentStoredImage.blob,
-      this.currentStoredImage.fileName,
-      this.getViewMatrixTuple()
-    );
-    this.triggerDownload(new Blob([zipBytes as BufferSource], { type: 'application/zip' }), downloadName);
-  }
-
-  private downloadCurrentJgw(): void {
-    if (!this.jigsaw) return;
-    const bytes = this.jigsaw.serialize();
-    this.triggerDownload(new Blob([bytes as BufferSource], { type: 'application/octet-stream' }), this.jigsaw.filename);
-  }
-
-  private async writeCurrentToConnectedFolder(): Promise<void> {
-    if (!this.jigsaw) return;
-    const dir = this.puzzleDirHandle ?? this.libraryModal.getDirectoryHandle();
-    if (!dir) return;
-    const bytes = this.jigsaw.serialize();
-    const ok = await writeFileToDirectory(dir, this.jigsaw.filename, bytes);
-    if (ok) {
-      this.setSaveStatus('saved', '✓ In Ordner gespeichert');
-    } else {
-      alert('Schreibzugriff auf den Ordner wurde verweigert.');
-    }
-  }
-
+  // --- Export (.jgwz) ---
   private async exportStoredPuzzleBundle(puzzleId: string): Promise<void> {
-    if (puzzleId === this.currentPuzzleId) {
-      await this.exportCurrentPuzzleBundle();
+    if (puzzleId === this.currentPuzzleId && this.jigsaw && this.currentPuzzleMeta && this.currentStoredImage) {
+      await this.flushAutoSave();
+      const bytes = this.jigsaw.serialize();
+      const { bytes: zipBytes, downloadName } = await exportPuzzleBundle(
+        this.currentPuzzleMeta,
+        bytes,
+        this.currentStoredImage.blob,
+        this.currentStoredImage.fileName,
+        this.getViewMatrixTuple()
+      );
+      this.triggerDownload(new Blob([zipBytes as BufferSource], { type: 'application/zip' }), downloadName);
       return;
     }
     const loaded = await this.repo.loadPuzzle(puzzleId);
@@ -889,19 +875,6 @@ class JigsawApp {
       loaded.state.viewMatrix
     );
     this.triggerDownload(new Blob([zipBytes as BufferSource], { type: 'application/zip' }), downloadName);
-  }
-
-  private async exportStoredPuzzleJgw(puzzleId: string): Promise<void> {
-    if (puzzleId === this.currentPuzzleId) {
-      this.downloadCurrentJgw();
-      return;
-    }
-    const loaded = await this.repo.loadPuzzle(puzzleId);
-    if (!loaded) return;
-    this.triggerDownload(
-      new Blob([loaded.state.jgwBytes], { type: 'application/octet-stream' }),
-      loaded.meta.jgwFileName
-    );
   }
 
   private triggerDownload(blob: Blob, fileName: string): void {
@@ -1010,7 +983,7 @@ class JigsawApp {
   }
 
   private updateToolbarEnabled(enabled: boolean): void {
-    for (const id of ['btn-export', 'btn-view-all', 'btn-view-loose', 'btn-view-1to1', 'btn-hint', 'btn-edges', 'btn-unrotate']) {
+    for (const id of ['btn-view-all', 'btn-view-loose', 'btn-view-1to1', 'btn-hint', 'btn-edges', 'btn-unrotate']) {
       (document.getElementById(id) as HTMLButtonElement).disabled = !enabled;
     }
   }
@@ -1113,8 +1086,8 @@ class JigsawApp {
     window.addEventListener('drop', (e) => {
       this.dragCounter = 0;
       this.dropOverlay.classList.add('hidden');
-      // If dropped directly inside the New Puzzle dropzone, let its own handler take it
-      if ((e.target as HTMLElement | null)?.closest('#new-dropzone')) return;
+      // If dropped directly inside a modal dropzone, let its own handler take it
+      if ((e.target as HTMLElement | null)?.closest('#new-dropzone, #jgw-image-dropzone')) return;
       if (!e.dataTransfer?.files || e.dataTransfer.files.length === 0) return;
       e.preventDefault();
       void this.importFiles(e.dataTransfer.files);
@@ -1349,7 +1322,7 @@ class JigsawApp {
     if (e.key === 'Escape') {
       this.newPuzzleModal.close();
       this.libraryModal.close();
-      document.getElementById('modal-export')?.classList.add('hidden');
+      this.closeJgwImageModal();
       document.getElementById('modal-path')?.classList.add('hidden');
       document.getElementById('modal-colors')?.classList.add('hidden');
       return;
