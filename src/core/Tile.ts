@@ -1,6 +1,7 @@
 import { BinaryReader, BinaryWriter } from './BinaryIO';
 import { BoundingCircle } from './BoundingCircle';
 import { Bounds } from './Bounds';
+import { buildDieCutBevelMesh } from './DieCutBevel';
 import { Settings } from './Settings';
 import { triangulatePolygon } from './Triangulate';
 import { Circle, Matrix2D, Point, Rect, Triangle, rgba } from './types';
@@ -130,52 +131,9 @@ void main(void) {
     }
 
     const bevelW = Math.max(1.0, this.tileSize * 0.035);
-    const highlightScale = 0.55;
-    const shadowScale = 0.60;
-    const vertCount = (n + 1) * 2;
-    const verts = new Float32Array(vertCount * 6);
-    let vi = 0;
-
-    for (let loop = 0; loop <= n; loop++) {
-      const i = loop % n;
-      const ip = (i - 1 + n) % n;
-      const in_ = (i + 1) % n;
-
-      let txRaw = this._polygon[in_].x - this._polygon[ip].x;
-      let tyRaw = this._polygon[in_].y - this._polygon[ip].y;
-      const tlen = Math.sqrt(txRaw * txRaw + tyRaw * tyRaw);
-      if (tlen < 0.0001) {
-        txRaw = 1;
-        tyRaw = 0;
-      } else {
-        txRaw /= tlen;
-        tyRaw /= tlen;
-      }
-
-      const nOutX = tyRaw;
-      const nOutY = -txRaw;
-      const nInX = -nOutX;
-      const nInY = -nOutY;
-
-      const refDot = nOutX * -0.7071 + nOutY * -0.7071;
-      const alphaScale = refDot >= 0 ? highlightScale : shadowScale;
-
-      const ox = this._polygon[i].x;
-      const oy = this._polygon[i].y;
-      const ix2 = ox + bevelW * nInX;
-      const iy2 = oy + bevelW * nInY;
-
-      verts[vi++] = ox; verts[vi++] = oy;
-      verts[vi++] = nOutX; verts[vi++] = nOutY;
-      verts[vi++] = alphaScale; verts[vi++] = 0.0;
-
-      verts[vi++] = ix2; verts[vi++] = iy2;
-      verts[vi++] = nOutX; verts[vi++] = nOutY;
-      verts[vi++] = alphaScale; verts[vi++] = 1.0;
-    }
-
-    this._dieCutVertices = verts;
-    this._dieCutVertexCount = vertCount;
+    const mesh = buildDieCutBevelMesh(this._polygon, bevelW);
+    this._dieCutVertices = mesh.vertices;
+    this._dieCutVertexCount = mesh.vertexCount;
   }
 
   private prepare(gl: WebGL2RenderingContext): void {

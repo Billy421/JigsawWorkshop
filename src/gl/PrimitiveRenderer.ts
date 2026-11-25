@@ -247,10 +247,14 @@ out float vAlphaScale;
 
 void main() {
   gl_Position = vec4((uMVP * vec4(aPosition, 0.0, 1.0)).xy, uDepth, 1.0);
-  vWorldNormal = normalize(vec2(
+  vec2 wn = vec2(
     uModelRot.x * aNormal.x + uModelRot.z * aNormal.y,
     uModelRot.y * aNormal.x + uModelRot.w * aNormal.y
-  ));
+  );
+  // Preserve the length of aNormal (in [0, 1]) so tight convex ridges fade smoothly
+  // instead of jumping discontinuously across zero when rotated into world space.
+  float rotScale = length(uModelRot.xy);
+  vWorldNormal = rotScale > 1e-5 ? wn / rotScale : aNormal;
   vIsInner = aIsInner;
   vAlphaScale = aAlphaScale;
 }`;
@@ -265,24 +269,18 @@ out vec4 FragColor;
 
 void main() {
   float u = clamp(vIsInner, 0.0, 1.0);
-  float d = dot(normalize(vWorldNormal), uLightDir);
+  float d = clamp(dot(vWorldNormal, uLightDir), -1.0, 1.0);
 
   float seamFactor = clamp(1.0 - u / 0.28, 0.0, 1.0);
   float seamAlpha = 0.35 * seamFactor * seamFactor;
 
   float innerFade = 1.0 - u;
-  float ambientAlpha = 0.18 * (1.0 - abs(d)) * innerFade;
+  float ambientAlpha = 0.18 * (1.0 - d * d) * innerFade;
 
-  float shadowAlpha = 0.0;
-  if (d < 0.0) {
-    shadowAlpha = 0.55 * (-d) * innerFade;
-  }
+  float shadowAlpha = 0.55 * max(-d, 0.0) * innerFade;
 
-  float highlightAlpha = 0.0;
-  if (d > 0.0) {
-    float highlightShape = smoothstep(0.0, 0.25, u) * innerFade;
-    highlightAlpha = 0.60 * d * highlightShape;
-  }
+  float highlightShape = smoothstep(0.0, 0.25, u) * innerFade;
+  float highlightAlpha = 0.60 * max(d, 0.0) * highlightShape;
 
   float darkAlpha = clamp(seamAlpha + shadowAlpha + ambientAlpha, 0.0, 0.75);
   float net = highlightAlpha - darkAlpha;
@@ -733,7 +731,7 @@ void main() {
     lightDirX: number,
     lightDirY: number
   ): void {
-    if (vertexCount < 2) return;
+    if (vertexCount < 3) return;
     this.ensureInitialized(gl);
 
     gl.enable(gl.BLEND);
@@ -747,7 +745,7 @@ void main() {
     gl.bindVertexArray(this._dcVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this._dcVbo);
     gl.bufferData(gl.ARRAY_BUFFER, vertexData, gl.DYNAMIC_DRAW);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, vertexCount);
+    gl.drawArrays(gl.TRIANGLES, 0, vertexCount);
     gl.bindVertexArray(null);
     gl.useProgram(null);
   }
@@ -770,12 +768,12 @@ void main() {
     vertexCount: number,
     depth = 0
   ): void {
-    if (vertexCount < 2) return;
+    if (vertexCount < 3) return;
     gl.uniformMatrix4fv(this._dcMvpLoc, false, mvp);
     gl.uniform1f(this._dcDepthLoc, depth);
     gl.uniform4f(this._dcModelLoc, modelMatrix[0], modelMatrix[1], modelMatrix[4], modelMatrix[5]);
     gl.bindVertexArray(vao);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, vertexCount);
+    gl.drawArrays(gl.TRIANGLES, 0, vertexCount);
   }
 
   public static drawDieCutBevelVao(
