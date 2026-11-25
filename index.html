@@ -159,17 +159,29 @@
                 <div id="new-attribution" class="attribution-bar hidden"></div>
               </div>
               <div class="form-col">
-                <label class="field">
+                <div class="field">
                   <span>Stil / Form</span>
-                  <select id="new-style"></select>
-                </label>
+                  <div class="style-row">
+                    <select id="new-style"></select>
+                    <button type="button" id="btn-new-style-edit" class="btn" title="Stanzform im Editor anpassen">Form…</button>
+                  </div>
+                </div>
+                <div class="pieces-preview-wrap">
+                  <div class="pieces-preview-header">
+                    <span>Teile-Vorschau</span>
+                    <button type="button" id="btn-new-reroll" class="btn btn-xs" title="Neue Beispielformen würfeln">↻ Neu</button>
+                  </div>
+                  <canvas id="new-pieces-preview-canvas" class="pieces-preview-canvas" width="360" height="192"></canvas>
+                </div>
+                <div class="config-checks">
+                  <label class="check-field"><input type="checkbox" id="new-grid" checked /> Im Raster anordnen</label>
+                  <label class="check-field"><input type="checkbox" id="new-rotate" checked /> Teile zufällig drehen</label>
+                </div>
                 <label class="field">
                   <span>Teileanzahl: <b id="new-count-label">10 × 7 = 70</b></span>
                   <input type="range" id="new-pieces" min="2" max="50" value="7" />
                 </label>
                 <div id="new-res-info" class="piece-summary"></div>
-                <label class="check-field"><input type="checkbox" id="new-grid" checked /> Im Raster anordnen</label>
-                <label class="check-field"><input type="checkbox" id="new-rotate" checked /> Teile zufällig drehen</label>
               </div>
             </div>
           </div>

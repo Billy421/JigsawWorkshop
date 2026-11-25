@@ -15,6 +15,12 @@ import {
 } from '../storage/ImageUtils';
 import { PuzzleRepository } from '../storage/PuzzleRepository';
 import { ImageAttribution, StoredImage } from '../storage/types';
+import {
+  PREVIEW_PIECE_COUNT,
+  PreviewPieceShape,
+  generatePreviewShapes,
+  renderPiecesPreview,
+} from './PiecesPreview';
 
 export interface CreatePuzzleRequest {
   title: string;
@@ -59,6 +65,9 @@ export class NewPuzzleModal {
   // Config controls
   private readonly titleInput = document.getElementById('new-title') as HTMLInputElement;
   private readonly styleSelect = document.getElementById('new-style') as HTMLSelectElement;
+  private readonly styleEditBtn = document.getElementById('btn-new-style-edit') as HTMLButtonElement;
+  private readonly rerollBtn = document.getElementById('btn-new-reroll') as HTMLButtonElement;
+  private readonly piecesPreviewCanvas = document.getElementById('new-pieces-preview-canvas') as HTMLCanvasElement;
   private readonly piecesInput = document.getElementById('new-pieces') as HTMLInputElement;
   private readonly countLabel = document.getElementById('new-count-label')!;
   private readonly resInfo = document.getElementById('new-res-info')!;
@@ -81,11 +90,14 @@ export class NewPuzzleModal {
   private pendingImageEl: HTMLImageElement | null = null;
   private pendingAspect = 1;
   private pendingWidthGreaterHeight = true;
+  private previewShapes: PreviewPieceShape[] = [];
+  private previewShapeSeed = 12345;
 
   constructor(
     private readonly repo: PuzzleRepository,
     private readonly maxTextureSize: number,
-    private readonly onCreate: (req: CreatePuzzleRequest) => Promise<void>
+    private readonly onCreate: (req: CreatePuzzleRequest) => Promise<void>,
+    private readonly onOpenPathEditor?: () => void
   ) {
     this.initEvents();
     this.renderTopicChips();
@@ -93,10 +105,39 @@ export class NewPuzzleModal {
 
   public populateStyles(): void {
     this.styleSelect.innerHTML = '';
-    for (const st of TilePathMethod.styles) {
+    TilePathMethod.styles.forEach((st, idx) => {
       const opt = document.createElement('option');
+      opt.value = String(idx);
       opt.textContent = st.name;
       this.styleSelect.appendChild(opt);
+    });
+    this.syncStyleSelection();
+    if (!this.modal.classList.contains('hidden') && !this.stepConfig.classList.contains('hidden')) {
+      this.regeneratePreviewShapes();
+      this.drawPiecesPreview();
+    }
+  }
+
+  public refreshPiecesPreview(): void {
+    this.syncStyleSelection();
+    this.regeneratePreviewShapes();
+    if (!this.modal.classList.contains('hidden') && !this.stepConfig.classList.contains('hidden')) {
+      this.drawPiecesPreview();
+    }
+  }
+
+  private syncStyleSelection(): void {
+    const existingCustom = this.styleSelect.querySelector<HTMLOptionElement>('option[value="__custom__"]');
+    const matchIdx = TilePathMethod.styles.findIndex((s) => s.method === TilePathMethod.current);
+    if (matchIdx >= 0) {
+      existingCustom?.remove();
+      this.styleSelect.value = String(matchIdx);
+    } else {
+      const opt = existingCustom ?? document.createElement('option');
+      opt.value = '__custom__';
+      opt.textContent = `Benutzerdefiniert (${TilePathMethod.current.name})`;
+      if (!existingCustom) this.styleSelect.appendChild(opt);
+      this.styleSelect.value = '__custom__';
     }
   }
 
@@ -160,9 +201,10 @@ export class NewPuzzleModal {
     this.titleInput.value = defaultTitle;
 
     this.renderAttribution(stored);
-    this.updateConfigUI();
     this.showStep('config');
     this.modal.classList.remove('hidden');
+    this.updateConfigUI();
+    this.refreshPiecesPreview();
   }
 
   public close(): void {
@@ -242,6 +284,77 @@ export class NewPuzzleModal {
 
     // Config controls
     this.piecesInput.addEventListener('input', () => this.updateConfigUI());
+    const piecesField = this.piecesInput.closest('.field') ?? this.piecesInput;
+    piecesField.addEventListener(
+      'wheel',
+      (e) => {
+        const we = e as WheelEvent;
+        if (we.deltaY === 0) return;
+        we.preventDefault();
+        const min = parseInt(this.piecesInput.min, 10) || 2;
+        const max = parseInt(this.piecesInput.max, 10) || 50;
+        const current = parseInt(this.piecesInput.value, 10) || min;
+        const step = we.deltaY < 0 ? 1 : -1;
+        const next = Math.max(min, Math.min(max, current + step));
+        if (next !== current) {
+          this.piecesInput.value = String(next);
+          this.updateConfigUI();
+        }
+      },
+      { passive: false }
+    );
+
+    const applySelectedStyle = () => {
+      if (this.styleSelect.value === '__custom__') return;
+      const styleIdx = parseInt(this.styleSelect.value, 10);
+      const style = Number.isFinite(styleIdx) ? TilePathMethod.styles[styleIdx] : undefined;
+      if (style) {
+        TilePathMethod.current = style.method;
+        this.styleSelect.querySelector('option[value="__custom__"]')?.remove();
+        this.regeneratePreviewShapes();
+        this.drawPiecesPreview();
+      }
+    };
+
+    this.styleSelect.addEventListener('change', applySelectedStyle);
+    this.styleSelect.addEventListener(
+      'wheel',
+      (e) => {
+        if (e.deltaY === 0 || this.styleSelect.options.length === 0) return;
+        e.preventDefault();
+        const dir = e.deltaY > 0 ? 1 : -1;
+        const nextIdx = Math.max(
+          0,
+          Math.min(this.styleSelect.options.length - 1, this.styleSelect.selectedIndex + dir)
+        );
+        if (nextIdx !== this.styleSelect.selectedIndex) {
+          this.styleSelect.selectedIndex = nextIdx;
+          applySelectedStyle();
+        }
+      },
+      { passive: false }
+    );
+    this.gridInput.addEventListener('change', () => {
+      Settings.instance.moveTilesToGrid = this.gridInput.checked;
+      this.drawPiecesPreview();
+    });
+    this.rotInput.addEventListener('change', () => {
+      Settings.instance.rotateTiles = this.rotInput.checked;
+      this.drawPiecesPreview();
+    });
+    this.rerollBtn.addEventListener('click', () => {
+      this.previewShapeSeed = Math.floor(Math.random() * 0x7fffffff);
+      this.regeneratePreviewShapes();
+      this.drawPiecesPreview();
+    });
+    this.styleEditBtn.addEventListener('click', () => {
+      this.onOpenPathEditor?.();
+    });
+    window.addEventListener('resize', () => {
+      if (!this.modal.classList.contains('hidden') && !this.stepConfig.classList.contains('hidden')) {
+        this.drawPiecesPreview();
+      }
+    });
 
     this.createBtn.addEventListener('click', async () => {
       if (!this.pendingStoredImage || !this.pendingImageEl) return;
@@ -251,9 +364,11 @@ export class NewPuzzleModal {
       Settings.instance.moveTilesToGrid = moveToGrid;
       Settings.instance.rotateTiles = rotate;
 
-      const styleIdx = this.styleSelect.selectedIndex;
-      const style = TilePathMethod.styles[styleIdx];
-      if (style) TilePathMethod.current = style.method;
+      if (this.styleSelect.value !== '__custom__') {
+        const styleIdx = parseInt(this.styleSelect.value, 10);
+        const style = Number.isFinite(styleIdx) ? TilePathMethod.styles[styleIdx] : undefined;
+        if (style) TilePathMethod.current = style.method;
+      }
 
       const title = this.titleInput.value.trim() || this.pendingStoredImage.fileName.replace(/\.[^.]+$/, '');
       this.createBtn.disabled = true;
@@ -611,6 +726,26 @@ export class NewPuzzleModal {
     }
 
     this.drawPreview(nx, ny);
+  }
+
+  private regeneratePreviewShapes(): void {
+    this.previewShapes = generatePreviewShapes(
+      TilePathMethod.current,
+      PREVIEW_PIECE_COUNT,
+      this.previewShapeSeed
+    );
+  }
+
+  private drawPiecesPreview(): void {
+    if (this.previewShapes.length === 0) {
+      this.regeneratePreviewShapes();
+    }
+    renderPiecesPreview(
+      this.piecesPreviewCanvas,
+      this.previewShapes,
+      this.gridInput.checked,
+      this.rotInput.checked
+    );
   }
 
   private drawPreview(nx: number, ny: number): void {

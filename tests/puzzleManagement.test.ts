@@ -24,6 +24,13 @@ import {
 } from '../src/storage/ImageUtils';
 import { evaluateImageSuitability, matchesOrientation } from '../src/images/ImageSource';
 import { isFreeLicense, stripHtmlTags } from '../src/images/WikimediaSource';
+import {
+  PREVIEW_COLS,
+  PREVIEW_PIECE_COUNT,
+  PREVIEW_ROWS,
+  computePreviewPlacements,
+  generatePreviewShapes,
+} from '../src/ui/PiecesPreview';
 
 test('SimpleZip round-trips UTF-8 filenames and binary payloads with CRC-32 verification', async () => {
   const textPayload = new TextEncoder().encode('Hallo Welt mit Umlauten: äöüß €');
@@ -406,4 +413,74 @@ test('DieCutBevel handles tight convex curves, narrow necks, and sharp corners w
       assertValidNonOverlappingBevel(poly, 6.3, `${method.name}-sample-${sample}`);
     }
   }
+});
+
+test('PiecesPreview generates valid shapes, preserves global PRNG, and lays out grid vs. scattered & rotation', () => {
+  const methods = [
+    TilePathMethodClassic.instance(),
+    TilePathMethodOnePoint.instance(),
+    TilePathMethodExperimental.instance(),
+  ];
+
+  // Global PRNG state must remain untouched by generatePreviewShapes
+  TilePathMethod.seedRandom(98765);
+  const expectedNext = TilePathMethod.r(0, 1);
+  TilePathMethod.seedRandom(98765);
+  const shapes = generatePreviewShapes(TilePathMethodClassic.instance(), PREVIEW_PIECE_COUNT, 12345);
+  const actualNext = TilePathMethod.r(0, 1);
+  assert.equal(actualNext, expectedNext);
+  assert.equal(shapes.length, PREVIEW_PIECE_COUNT);
+
+  for (const method of methods) {
+    const methodShapes = generatePreviewShapes(method, PREVIEW_PIECE_COUNT, 54321);
+    assert.equal(methodShapes.length, PREVIEW_PIECE_COUNT);
+    for (const s of methodShapes) {
+      assert.ok(s.polygon.length >= 4, `${method.name} should produce a closed polygon`);
+      assert.ok(s.boundingCircle.r > 0, `${method.name} bounding circle radius must be positive`);
+    }
+  }
+
+  const width = 360;
+  const height = 192;
+
+  const gridUpright = computePreviewPlacements(shapes, { width, height, moveToGrid: true, rotate: false });
+  const gridRotated = computePreviewPlacements(shapes, { width, height, moveToGrid: true, rotate: true });
+  const pileUpright = computePreviewPlacements(shapes, { width, height, moveToGrid: false, rotate: false });
+  const pileRotated = computePreviewPlacements(shapes, { width, height, moveToGrid: false, rotate: true });
+
+  // Grid mode: pieces are arranged in exact PREVIEW_ROWS x PREVIEW_COLS rows/columns and stay inside bounds
+  const rowYs = new Set(gridUpright.map((p) => p.cy.toFixed(3)));
+  const colXs = new Set(gridUpright.map((p) => p.cx.toFixed(3)));
+  assert.equal(rowYs.size, PREVIEW_ROWS);
+  assert.equal(colXs.size, PREVIEW_COLS);
+
+  for (let i = 0; i < shapes.length; i++) {
+    // Toggling rotation must NOT move piece positions in either grid or scattered mode
+    assert.equal(gridUpright[i].cx, gridRotated[i].cx);
+    assert.equal(gridUpright[i].cy, gridRotated[i].cy);
+    assert.equal(pileUpright[i].cx, pileRotated[i].cx);
+    assert.equal(pileUpright[i].cy, pileRotated[i].cy);
+
+    // Upright mode forces angle 0
+    assert.equal(gridUpright[i].angleDeg, 0);
+    assert.equal(pileUpright[i].angleDeg, 0);
+
+    // Rotation angles are identical whether in grid or pile mode
+    assert.equal(gridRotated[i].angleDeg, pileRotated[i].angleDeg);
+
+    // Every scaled piece fits fully within the canvas
+    for (const p of [gridUpright[i], pileUpright[i]]) {
+      const scaledR = p.shape.boundingCircle.r * p.scale;
+      assert.ok(p.cx - scaledR >= 0 && p.cx + scaledR <= width, 'piece exceeds horizontal canvas bounds');
+      assert.ok(p.cy - scaledR >= 0 && p.cy + scaledR <= height, 'piece exceeds vertical canvas bounds');
+    }
+  }
+
+  // Rotated mode must actually rotate pieces (non-zero angles present)
+  assert.ok(gridRotated.some((p) => p.angleDeg !== 0));
+
+  // Scattered mode clusters pieces tighter toward the center than the full grid
+  const gridSpanX = Math.max(...gridUpright.map((p) => p.cx)) - Math.min(...gridUpright.map((p) => p.cx));
+  const pileSpanX = Math.max(...pileUpright.map((p) => p.cx)) - Math.min(...pileUpright.map((p) => p.cx));
+  assert.ok(pileSpanX < gridSpanX * 0.75, `expected scattered pile (${pileSpanX}) to cluster tighter than grid (${gridSpanX})`);
 });

@@ -61,6 +61,20 @@ export abstract class TilePathMethod {
     TilePathMethod._rand = mulberry32(TilePathMethod._seed);
   }
 
+  /** Runs a callback with a temporary deterministic PRNG seed without disturbing global random state. */
+  public static withSeed<T>(seed: number, fn: () => T): T {
+    const prevSeed = TilePathMethod._seed;
+    const prevRand = TilePathMethod._rand;
+    TilePathMethod._seed = seed;
+    TilePathMethod._rand = mulberry32(seed);
+    try {
+      return fn();
+    } finally {
+      TilePathMethod._seed = prevSeed;
+      TilePathMethod._rand = prevRand;
+    }
+  }
+
   public static get current(): TilePathMethod {
     if (!TilePathMethod._current) {
       TilePathMethod.initDefaults();

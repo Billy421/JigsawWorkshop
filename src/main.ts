@@ -138,8 +138,11 @@ class JigsawApp {
     PrimitiveRenderer.ensureInitialized(gl);
     if (new URLSearchParams(window.location.search).has('perf')) this.initPerfOverlay();
 
-    this.newPuzzleModal = new NewPuzzleModal(this.repo, this.maxTextureSize, (req) =>
-      this.createAndStorePuzzle(req)
+    this.newPuzzleModal = new NewPuzzleModal(
+      this.repo,
+      this.maxTextureSize,
+      (req) => this.createAndStorePuzzle(req),
+      () => this.openPathEditor()
     );
     this.libraryModal = new LibraryModal(this.repo, {
       onOpenPuzzle: async (id) => {
@@ -278,6 +281,9 @@ class JigsawApp {
       el.addEventListener('click', () => {
         const id = (el as HTMLElement).dataset.close!;
         document.getElementById(id)?.classList.add('hidden');
+        if (id === 'modal-path') {
+          this.newPuzzleModal.refreshPiecesPreview();
+        }
       });
     });
 
@@ -376,6 +382,7 @@ class JigsawApp {
 
     const canvasImg = resizeImageIfTooBig(req.imgElement, this.maxTextureSize);
     const jgwName = `${sanitizeFileName(req.title, 'puzzle')}.jgw`;
+    TilePathMethod.newRandom();
     const jigsaw = Jigsaw.createNew(
       req.storedImage.fileName,
       canvasImg,
@@ -1325,10 +1332,15 @@ class JigsawApp {
     }
 
     if (e.key === 'Escape') {
+      const pathModal = document.getElementById('modal-path');
+      if (pathModal && !pathModal.classList.contains('hidden')) {
+        pathModal.classList.add('hidden');
+        this.newPuzzleModal.refreshPiecesPreview();
+        return;
+      }
       this.newPuzzleModal.close();
       this.libraryModal.close();
       this.closeJgwImageModal();
-      document.getElementById('modal-path')?.classList.add('hidden');
       document.getElementById('modal-colors')?.classList.add('hidden');
       return;
     }
