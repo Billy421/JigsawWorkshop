@@ -91,8 +91,8 @@ class JigsawApp {
   private cacheWidth = 0;
   private cacheHeight = 0;
   private cacheValid = false;
-  private readonly cacheKey = new Float64Array(13);
-  private readonly cacheKeyCurrent = new Float64Array(13);
+  private readonly cacheKey = new Float64Array(11);
+  private readonly cacheKeyCurrent = new Float64Array(11);
 
   // Frame scheduling (coalesces multiple input events into one draw per display frame)
   private drawRafId: number | null = null;
@@ -134,7 +134,7 @@ class JigsawApp {
     this.maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 2048;
 
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.disable(gl.DEPTH_TEST);
     PrimitiveRenderer.ensureInitialized(gl);
     if (hasUrlOption('perf')) this.initPerfOverlay();
@@ -1641,17 +1641,15 @@ class JigsawApp {
         const vm = this.viewMatrix;
         k[0] = this.canvas.width; k[1] = this.canvas.height;
         k[2] = vm.m11; k[3] = vm.m12; k[4] = vm.m21; k[5] = vm.m22; k[6] = vm.dx; k[7] = vm.dy;
-        k[8] = this.showImage ? 1 : 0;
-        k[9] = this.showCutLines ? 1 : 0;
-        k[10] = this.showBoxBackground ? 1 : 0;
-        k[11] = Settings.instance.drawBoundings ? 1 : 0;
-        k[12] = liftedGroups.size;
+        k[8] = this.showCutLines ? 1 : 0;
+        k[9] = Settings.instance.drawBoundings ? 1 : 0;
+        k[10] = liftedGroups.size;
         let keyMatches = this.cacheValid;
         for (let i = 0; keyMatches && i < k.length; i++) keyMatches = k[i] === this.cacheKey[i];
         if (!keyMatches) {
           gl.bindFramebuffer(gl.FRAMEBUFFER, this.cacheMsaaFbo ?? this.cacheResolveFbo);
           gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-          this.jigsaw.drawStaticScene(context, this.showImage, this.showCutLines, this.showBoxBackground, liftedGroups);
+          this.jigsaw.drawStaticForeground(context, this.showCutLines, liftedGroups, true);
           if (this.cacheMsaaFbo) {
             gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.cacheMsaaFbo);
             gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.cacheResolveFbo);
@@ -1667,12 +1665,14 @@ class JigsawApp {
 
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-        PrimitiveRenderer.drawFullscreenTexture(gl, this.cacheResolveColorTex!);
-        this.jigsaw.drawDynamicOverlay(context, this.showCutLines, this.showConnections, this.showBoxBackground, liftedGroups);
+        this.jigsaw.drawBackgroundLayer(context, this.showImage, this.showBoxBackground);
+        PrimitiveRenderer.drawFullscreenTexture(gl, this.cacheResolveColorTex!, true);
+        this.jigsaw.drawDynamicOverlay(context, this.showCutLines, this.showConnections, liftedGroups);
       } else {
         this.cacheValid = false;
-        this.jigsaw.drawStaticScene(context, this.showImage, this.showCutLines, this.showBoxBackground, liftedGroups);
-        this.jigsaw.drawDynamicOverlay(context, this.showCutLines, this.showConnections, this.showBoxBackground, liftedGroups);
+        this.jigsaw.drawBackgroundLayer(context, this.showImage, this.showBoxBackground);
+        this.jigsaw.drawStaticForeground(context, this.showCutLines, liftedGroups, false);
+        this.jigsaw.drawDynamicOverlay(context, this.showCutLines, this.showConnections, liftedGroups);
       }
     } else {
       const bc = Settings.instance.backColor;

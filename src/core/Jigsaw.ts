@@ -394,39 +394,55 @@ export class Jigsaw {
     }
   }
 
-  public drawStaticScene(
+  public drawBackgroundLayer(
     context: RenderContext,
     showImage: boolean,
-    drawCutLines: boolean,
-    showBoxBackground: boolean,
-    liftedGroups: Set<TileGroup>
+    showBoxBackground: boolean
   ): void {
     const gl = context.gl;
     const backColor = Settings.instance.backColor;
     gl.clearColor(backColor.r / 255, backColor.g / 255, backColor.b / 255, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
 
-    const texture = this.getImageTexture(gl);
-
     if (showImage) {
+      const texture = this.getImageTexture(gl);
       const w = this.nx * this.width;
       const h = this.ny * this.height;
       const alpha = backColor.a / 255;
       texture.draw(context, 0, 0, w, h, 0, w / this.image.width, 0, h / this.image.height, alpha);
     }
 
+    // All box backgrounds (including boxes containing a lifted group) are drawn behind all tiles
     for (const box of this._boxes) {
-      if (Jigsaw.boxHasLifted(box, liftedGroups)) continue;
       box.drawBackground(context, showBoxBackground);
     }
+  }
+
+  public drawStaticForeground(
+    context: RenderContext,
+    drawCutLines: boolean,
+    liftedGroups: Set<TileGroup>,
+    clearTransparent = false
+  ): void {
+    const gl = context.gl;
+    if (clearTransparent) {
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+    const texture = this.getImageTexture(gl);
 
     // 1. Resting tile groups on table (2-pass depth-batched)
     this.drawGroupsDepthBatched(context, this._tileGroups, liftedGroups, texture, drawCutLines, true);
 
-    // 2. Boxes and their resting tiles (2-pass depth-batched per box)
-    // Boxes holding a lifted group are drawn in drawDynamicOverlay, because their frame follows the dragged piece.
+    // 2. Non-lifted boxes' borders and resting tiles (2-pass depth-batched per box)
+    // Boxes holding a lifted group have their border & resting tiles drawn in drawDynamicOverlay,
+    // because their frame follows the dragged piece.
     for (const box of this._boxes) {
       if (Jigsaw.boxHasLifted(box, liftedGroups)) continue;
+      box.recalculateBounds();
       box.drawBorder(context, box === this._selectedBox);
       if (box.tileGroups.length > 0) {
         this.drawGroupsDepthBatched(context, box.tileGroups, liftedGroups, texture, drawCutLines, false);
@@ -475,17 +491,15 @@ export class Jigsaw {
     context: RenderContext,
     drawCutLines: boolean,
     drawConnections: boolean,
-    showBoxBackground: boolean,
     liftedGroups: Set<TileGroup>
   ): void {
     const gl = context.gl;
     const texture = this.getImageTexture(gl);
 
-    // Boxes containing a lifted group: frame and background are recomputed from the current piece position
+    // Boxes containing a lifted group: border and resting tiles (their background was already drawn in drawBackgroundLayer)
     if (liftedGroups.size > 0) {
       for (const box of this._boxes) {
         if (!Jigsaw.boxHasLifted(box, liftedGroups)) continue;
-        box.drawBackground(context, showBoxBackground);
         box.drawBorder(context, box === this._selectedBox);
         this.drawGroupsDepthBatched(context, box.tileGroups, liftedGroups, texture, drawCutLines, false);
       }
@@ -545,8 +559,9 @@ export class Jigsaw {
     drawConnections: boolean
   ): void {
     const liftedGroups = this.getLiftedGroups();
-    this.drawStaticScene(context, showImage, drawCutLines, showBoxBackground, liftedGroups);
-    this.drawDynamicOverlay(context, drawCutLines, drawConnections, showBoxBackground, liftedGroups);
+    this.drawBackgroundLayer(context, showImage, showBoxBackground);
+    this.drawStaticForeground(context, drawCutLines, liftedGroups, false);
+    this.drawDynamicOverlay(context, drawCutLines, drawConnections, liftedGroups);
   }
 
   public get selected(): TileGroup | null { return this._selected; }

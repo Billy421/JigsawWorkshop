@@ -452,7 +452,7 @@ void main() {
     q[10] = x1; q[11] = y2;
 
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this._rbProgram);
     gl.uniformMatrix4fv(this._rbMvpLoc, false, mvp);
     gl.uniform2f(this._rbCenterLoc, cx, cy);
@@ -683,7 +683,7 @@ void main() {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, fbWidth, fbHeight);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.bindTexture(gl.TEXTURE_2D, this._shadowTexB);
     gl.uniform2f(this._blurDirLoc, 0, 1);
     gl.uniform4f(
@@ -710,7 +710,7 @@ void main() {
     this.ensureInitialized(gl);
 
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this._vcProgram);
     gl.uniformMatrix4fv(this._vcMvpLoc, false, mvp);
 
@@ -735,7 +735,7 @@ void main() {
     this.ensureInitialized(gl);
 
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this._dcProgram);
     gl.uniformMatrix4fv(this._dcMvpLoc, false, mvp);
     gl.uniform1f(this._dcDepthLoc, 0);
@@ -801,7 +801,7 @@ void main() {
     this.ensureInitialized(gl);
 
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this._colorProgram);
     gl.uniformMatrix4fv(this._colorMvpLoc, false, mvp);
     gl.uniform4f(this._colorColorLoc, color.r / 255, color.g / 255, color.b / 255, color.a / 255);
@@ -815,7 +815,7 @@ void main() {
   public static beginColorBatch(gl: WebGL2RenderingContext): void {
     this.ensureInitialized(gl);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this._colorProgram);
   }
 
@@ -839,7 +839,7 @@ void main() {
   public static beginVertexColorBatch(gl: WebGL2RenderingContext): void {
     this.ensureInitialized(gl);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this._vcProgram);
   }
 
@@ -881,7 +881,7 @@ void main() {
     this.ensureInitialized(gl);
 
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this._colorProgram);
     gl.uniformMatrix4fv(this._colorMvpLoc, false, mvp);
     gl.uniform4f(this._colorColorLoc, color.r / 255, color.g / 255, color.b / 255, color.a / 255);
@@ -1009,7 +1009,7 @@ void main() {
   ): void {
     this.ensureInitialized(gl);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
     gl.useProgram(this._textureProgram);
     gl.uniformMatrix4fv(this._textureMvpLoc, false, mvp);
@@ -1036,9 +1036,18 @@ void main() {
     gl.useProgram(null);
   }
 
-  public static drawFullscreenTexture(gl: WebGL2RenderingContext, texture: WebGLTexture): void {
+  public static drawFullscreenTexture(
+    gl: WebGL2RenderingContext,
+    texture: WebGLTexture,
+    premultipliedBlend = false
+  ): void {
     this.ensureInitialized(gl);
-    gl.disable(gl.BLEND);
+    if (premultipliedBlend) {
+      gl.enable(gl.BLEND);
+      gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    } else {
+      gl.disable(gl.BLEND);
+    }
     gl.disable(gl.DEPTH_TEST);
 
     gl.useProgram(this._textureProgram);
@@ -1070,6 +1079,7 @@ void main() {
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.useProgram(null);
     gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   }
 
   public static drawGlowPolyline(
