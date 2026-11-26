@@ -20,6 +20,7 @@ export class Jigsaw {
   private readonly _boxes: Box[] = [];
   private readonly _boxesOrdered: Box[] = [];
   private _selectedBox: Box | null = null;
+  public dropTargetBoxId: number | null = null;
 
   public readonly nx: number;
   public readonly ny: number;
@@ -443,7 +444,7 @@ export class Jigsaw {
     for (const box of this._boxes) {
       if (Jigsaw.boxHasLifted(box, liftedGroups)) continue;
       box.recalculateBounds();
-      box.drawBorder(context, box === this._selectedBox);
+      box.drawBorder(context, box === this._selectedBox, box.index === this.dropTargetBoxId);
       if (box.tileGroups.length > 0) {
         this.drawGroupsDepthBatched(context, box.tileGroups, liftedGroups, texture, drawCutLines, false);
       }
@@ -500,7 +501,7 @@ export class Jigsaw {
     if (liftedGroups.size > 0) {
       for (const box of this._boxes) {
         if (!Jigsaw.boxHasLifted(box, liftedGroups)) continue;
-        box.drawBorder(context, box === this._selectedBox);
+        box.drawBorder(context, box === this._selectedBox, box.index === this.dropTargetBoxId);
         this.drawGroupsDepthBatched(context, box.tileGroups, liftedGroups, texture, drawCutLines, false);
       }
     }
@@ -710,6 +711,13 @@ export class Jigsaw {
     neighbor.tileGroup.toggleSelection();
   }
 
+  public hitBoxBadge(pos: Point): number | null {
+    for (let i = this._boxes.length - 1; i >= 0; i--) {
+      if (this._boxes[i].hitBadge(pos)) return this._boxes[i].index;
+    }
+    return null;
+  }
+
   public selectBox(pos: Point): Box | null {
     const hitBoxes: Box[] = [];
     for (let i = this._boxes.length - 1; i >= 0; i--) {
@@ -766,26 +774,29 @@ export class Jigsaw {
     this.moveToBox(tile.tileGroup, b);
   }
 
-  public moveToBox(tileGroup: TileGroup, b: number): void {
-    if (this._boxesOrdered.length < b) return;
+  public moveToBox(tileGroup: TileGroup, b: number): boolean {
+    if (b < 0 || this._boxesOrdered.length < b) return false;
     if (b === 0) {
-      if (tileGroup.box) {
-        if (tileGroup.isSelected) {
-          this.removeSelectedTilesFromBoxes();
-        } else {
-          tileGroup.box.removeTileGroup(tileGroup);
-          this._tileGroups.push(tileGroup);
-        }
+      if (tileGroup.isSelected) {
+        return this.removeSelectedTilesFromBoxes();
       }
+      if (tileGroup.box) {
+        tileGroup.box.removeTileGroup(tileGroup);
+        this._tileGroups.push(tileGroup);
+        return true;
+      }
+      return false;
     } else {
       if (tileGroup.isSelected) {
-        this.moveSelectedTilesToBox(b);
+        return this.moveSelectedTilesToBox(b);
       } else {
         const box = this._boxesOrdered[b - 1];
         if (tileGroup.box !== box) {
           this.removeTileGroup(tileGroup);
           box.addTileGroup(tileGroup);
+          return true;
         }
+        return false;
       }
     }
   }
@@ -888,7 +899,7 @@ export class Jigsaw {
     }
   }
 
-  private removeSelectedTilesFromBoxes(): void {
+  private removeSelectedTilesFromBoxes(): boolean {
     const selected: TileGroup[] = [];
     for (const tg of this.allTileGroups()) {
       if (tg.isSelected && tg.box) selected.push(tg);
@@ -898,9 +909,10 @@ export class Jigsaw {
       tg.box!.removeTileGroup(tg);
       this._tileGroups.push(tg);
     }
+    return selected.length > 0;
   }
 
-  private moveSelectedTilesToBox(boxIndex: number): void {
+  private moveSelectedTilesToBox(boxIndex: number): boolean {
     const selected: TileGroup[] = [];
     for (const tg of this.allTileGroups()) {
       if (tg.isSelected) selected.push(tg);
@@ -929,6 +941,7 @@ export class Jigsaw {
       selected.push(...inside, ...outside);
     }
 
+    let moved = false;
     for (const sg of selected) {
       if (box.tileGroups.length === 0) {
         const sb = sg.calculateClipBounds();
@@ -938,8 +951,9 @@ export class Jigsaw {
         }
       }
       sg.deselect();
-      this.moveToBox(sg, boxIndex);
+      if (this.moveToBox(sg, boxIndex)) moved = true;
     }
+    return moved;
   }
 
   public getTileGroupsLeft(): number {

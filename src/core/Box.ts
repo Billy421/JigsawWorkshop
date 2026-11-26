@@ -206,7 +206,7 @@ export class Box {
     }
   }
 
-  public drawBorder(context: RenderContext, isSelected = false): void {
+  public drawBorder(context: RenderContext, isSelected = false, isDropTarget = false): void {
     if (this.tileGroups.length === 0) return;
 
     const viewScale = Math.max(Math.hypot(context.view[0], context.view[1]), 1e-4);
@@ -237,11 +237,38 @@ export class Box {
 
     const badge = this.getBadgeGeometry();
     if (badge) {
+      if (isDropTarget) {
+        const ringWidth = Math.min(Math.max(badge.radius * 0.16, 2.0 / viewScale), 3.2 / viewScale);
+        const gap = Math.min(Math.max(badge.radius * 0.11, 1.5 / viewScale), 2.2 / viewScale);
+        const outerR = badge.radius + gap + ringWidth;
+        const glowBlur = Math.min(Math.max(badge.radius * 0.4, 4 / viewScale), 10 / viewScale);
+
+        PrimitiveRenderer.drawRoundedBox(context.gl, context.viewProjection, {
+          x: badge.cx - outerR,
+          y: badge.cy - outerR,
+          width: outerR * 2,
+          height: outerR * 2,
+          radius: outerR,
+          borderColor: rgba(255, 213, 79, 255),
+          borderWidth: ringWidth,
+          innerRimColor: rgba(35, 39, 50, 230),
+          innerRimWidth: gap,
+          shadowColor: rgba(255, 213, 79, 110),
+          shadowOffsetX: 0,
+          shadowOffsetY: 0,
+          shadowBlur: glowBlur,
+        });
+      }
+
       const badgeRing = Math.min(Math.max(badge.radius * 0.11, 1.1 / viewScale), 1.8 / viewScale);
       const badgeShadowBlur = Math.min(Math.max(badge.radius * 0.45, 4 / viewScale), 10 / viewScale);
       const badgeShadowY = Math.min(Math.max(badge.radius * 0.14, 1.2 / viewScale), 3 / viewScale);
       const badgeFill = rgba(c.r, c.g, c.b, 255);
-      const badgeBorder = light ? rgba(24, 28, 36, 72) : rgba(255, 255, 255, 120);
+      const badgeBorder = isDropTarget
+        ? rgba(255, 255, 255, 230)
+        : light
+          ? rgba(24, 28, 36, 72)
+          : rgba(255, 255, 255, 120);
 
       PrimitiveRenderer.drawRoundedBox(context.gl, context.viewProjection, {
         x: badge.cx - badge.radius,
@@ -281,15 +308,19 @@ export class Box {
     }
   }
 
+  public hitBadge(pos: Point): boolean {
+    if (this.tileGroups.length === 0) return false;
+    const badge = this.getBadgeGeometry();
+    if (!badge) return false;
+    const dx = pos.x - badge.cx;
+    const dy = pos.y - badge.cy;
+    return dx * dx + dy * dy <= badge.radius * badge.radius;
+  }
+
   public hit(pos: Point): boolean {
     if (this.tileGroups.length === 0) return false;
 
-    const badge = this.getBadgeGeometry();
-    if (badge) {
-      const dx = pos.x - badge.cx;
-      const dy = pos.y - badge.cy;
-      if (dx * dx + dy * dy <= badge.radius * badge.radius) return true;
-    }
+    if (this.hitBadge(pos)) return true;
 
     if (!this._bounds.containsPoint(pos)) return false;
     const r = this.getCornerRadius();

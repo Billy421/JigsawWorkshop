@@ -70,6 +70,7 @@ class JigsawApp {
   private leftDown = false;
   private rightDown = false;
   private middleDown = false;
+  private dropTargetBoxId: number | null = null;
   private lastPosDevice: Point = { x: 0, y: 0 };
   private mousePosWorld: Point = { x: 0, y: 0 };
   private selectStart: Point = { x: 0, y: 0 };
@@ -906,6 +907,7 @@ class JigsawApp {
           this.jigsaw.dispose();
           this.jigsaw = null;
         }
+        this.dropTargetBoxId = null;
         this.currentPuzzleId = null;
         this.currentPuzzleMeta = null;
         this.currentStoredImage = null;
@@ -979,6 +981,7 @@ class JigsawApp {
   private setJigsaw(jigsaw: Jigsaw, savedViewMatrix?: ViewMatrixTuple): void {
     if (this.jigsaw) this.jigsaw.dispose();
     this.jigsaw = jigsaw;
+    this.dropTargetBoxId = null;
     this.jigsaw.onTileGroupsLeftChanged = () => {
       this.updateStatus();
       this.markDirty();
@@ -1028,22 +1031,53 @@ class JigsawApp {
     this.statusText.title = `${name} · ${this.jigsaw.nx}×${this.jigsaw.ny} (${total} Teile) · ${left} ${left === 1 ? 'Gruppe' : 'Gruppen'} übrig`;
   }
 
-  private createBoxButton(label: string, title: string, color: Color, onClick: () => void, id?: string): HTMLButtonElement {
+  private setDropTargetBox(boxId: number | null): void {
+    if (this.dropTargetBoxId === boxId) return;
+    this.dropTargetBoxId = boxId;
+    if (this.jigsaw) this.jigsaw.dropTargetBoxId = boxId;
+    this.invalidateSceneCache();
+    this.adjustBoxButtons();
+    this.draw();
+  }
+
+  private toggleDropTargetBox(boxId: number): void {
+    this.setDropTargetBox(this.dropTargetBoxId === boxId ? null : boxId);
+  }
+
+  private createBoxButton(
+    label: string,
+    title: string,
+    color: Color,
+    onClick: () => void,
+    onMiddleClick: () => void,
+    isDropTarget: boolean,
+    id?: string
+  ): HTMLButtonElement {
     const light = isLightColor(color);
     const btn = document.createElement('button');
     if (id) btn.id = id;
-    btn.className = 'box-btn';
+    btn.className = isDropTarget ? 'box-btn drop-target' : 'box-btn';
     btn.textContent = label;
     btn.title = title;
+    btn.setAttribute('aria-pressed', String(isDropTarget));
     btn.style.background = `rgb(${color.r}, ${color.g}, ${color.b})`;
     btn.style.color = light ? '#181c24' : '#ffffff';
     btn.style.borderColor = light ? 'rgba(24, 28, 36, 0.28)' : 'rgba(255, 255, 255, 0.4)';
     btn.addEventListener('click', onClick);
+    btn.addEventListener('mousedown', (e) => {
+      if (e.button === 1) e.preventDefault();
+    });
+    btn.addEventListener('auxclick', (e) => {
+      if (e.button !== 1) return;
+      e.preventDefault();
+      onMiddleClick();
+    });
     return btn;
   }
 
   private adjustBoxButtons(): void {
     if (!this.jigsaw) {
+      this.dropTargetBoxId = null;
       if (this.lastBoxButtonsKey !== '') {
         this.boxButtonsContainer.innerHTML = '';
         this.lastBoxButtonsKey = '';
@@ -1053,7 +1087,18 @@ class JigsawApp {
     const looseCount = this.jigsaw.getTileGroupsCount();
     const backColor = Settings.instance.backColor;
     const counts = this.jigsaw.getBoxCounts();
-    let key = '';
+    if (this.dropTargetBoxId !== null) {
+      const stillVisible =
+        this.dropTargetBoxId === 0
+          ? looseCount > 0
+          : this.dropTargetBoxId >= 1 && this.dropTargetBoxId <= 9 && counts[this.dropTargetBoxId - 1] > 0;
+      if (!stillVisible) {
+        this.dropTargetBoxId = null;
+        this.jigsaw.dropTargetBoxId = null;
+        this.invalidateSceneCache();
+      }
+    }
+    let key = `drop:${this.dropTargetBoxId ?? ''}|`;
     if (looseCount > 0) {
       key += `0:${looseCount}:${backColor.r},${backColor.g},${backColor.b};`;
     }
@@ -1068,15 +1113,21 @@ class JigsawApp {
     this.boxButtonsContainer.innerHTML = '';
     if (looseCount > 0) {
       const groupLabel = looseCount === 1 ? 'Gruppe' : 'Gruppen';
+      const isDropTarget = this.dropTargetBoxId === 0;
+      const title = isDropTarget
+        ? `Freie Teile (${looseCount} ${groupLabel}) · Aktiv: angeklickte/verschobene Teile werden aus Boxen gelöst (Mittelklick zum Beenden)`
+        : `Freie Teile (${looseCount} ${groupLabel}) · Mittelklick: angeklickte/verschobene Teile aus Boxen lösen`;
       this.boxButtonsContainer.appendChild(
         this.createBoxButton(
           '0',
-          `Freie Teile (${looseCount} ${groupLabel})`,
+          title,
           backColor,
           () => {
             this.viewTileGroups();
             this.draw();
           },
+          () => this.toggleDropTargetBox(0),
+          isDropTarget,
           'btn-view-loose'
         )
       );
@@ -1086,15 +1137,21 @@ class JigsawApp {
       const boxId = i + 1;
       const c = this.jigsaw.getBoxColor(boxId);
       const groupLabel = counts[i] === 1 ? 'Gruppe' : 'Gruppen';
+      const isDropTarget = this.dropTargetBoxId === boxId;
+      const title = isDropTarget
+        ? `Box ${boxId} (${counts[i]} ${groupLabel}) · Aktiv: angeklickte/verschobene Teile landen hier (Mittelklick zum Beenden)`
+        : `Box ${boxId} (${counts[i]} ${groupLabel}) · Mittelklick: angeklickte/verschobene Teile hier ablegen`;
       this.boxButtonsContainer.appendChild(
         this.createBoxButton(
           String(boxId),
-          `Box ${boxId} (${counts[i]} ${groupLabel})`,
+          title,
           c,
           () => {
             this.viewBox(boxId);
             this.draw();
-          }
+          },
+          () => this.toggleDropTargetBox(boxId),
+          isDropTarget
         )
       );
     }
@@ -1224,6 +1281,12 @@ class JigsawApp {
       this.rightDown = true;
     } else if (e.button === 1) {
       e.preventDefault();
+      const hitBadgeBoxId = this.jigsaw.hitBoxBadge(posWorld);
+      if (hitBadgeBoxId !== null) {
+        this.toggleDropTargetBox(hitBadgeBoxId);
+        this.lastPosDevice = posDev;
+        return;
+      }
       this.middleDown = true;
       this.jigsaw.unselectBox();
       this.jigsaw.toggleSelectionIfHit(posWorld);
@@ -1329,7 +1392,13 @@ class JigsawApp {
 
     const hadActiveEdit = Boolean(this.jigsaw.selected || this.jigsaw.selectedBox);
     if (this.jigsaw.selected) {
-      this.jigsaw.checkMatch();
+      const movedToDropBox =
+        this.dropTargetBoxId !== null &&
+        !e.ctrlKey &&
+        this.jigsaw.moveToBox(this.jigsaw.selected, this.dropTargetBoxId);
+      if (!movedToDropBox) {
+        this.jigsaw.checkMatch();
+      }
       this.jigsaw.unselectTile();
     }
     if (this.jigsaw.selectedBox) {
@@ -1392,10 +1461,17 @@ class JigsawApp {
         this.newPuzzleModal.refreshPiecesPreview();
         return;
       }
+      const hadOpenModal = ['#modal-new', '#modal-library', '#modal-jgw-image', '#modal-colors'].some((sel) => {
+        const el = document.querySelector(sel);
+        return Boolean(el && !el.classList.contains('hidden'));
+      });
       this.newPuzzleModal.close();
       this.libraryModal.close();
       this.closeJgwImageModal();
       document.getElementById('modal-colors')?.classList.add('hidden');
+      if (!hadOpenModal && this.dropTargetBoxId !== null) {
+        this.setDropTargetBox(null);
+      }
       return;
     }
 

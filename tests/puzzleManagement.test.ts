@@ -604,3 +604,53 @@ test('hasUrlOption parses boolean URL query flags accurately', () => {
   assert.equal(hasUrlOption('cheat', '?cheat=off'), false);
   assert.equal(hasUrlOption('cheat', '?cheat=no'), false);
 });
+
+test('Jigsaw.moveToBox moves single and multi-selected groups and reports whether anything changed', () => {
+  const fakeCanvas = { width: 200, height: 200 } as unknown as HTMLCanvasElement;
+  const jigsaw = Jigsaw.createNew('test.jpg', fakeCanvas, 2, 2, true, false, false);
+  assert.equal(jigsaw.getTileGroupsCount(), 4);
+
+  const bounds = jigsaw.calculateBounds()!;
+  // Find two distinct tiles via hit testing
+  const foundGroups = new Set<TileGroup>();
+  for (let y = bounds.yMin; y <= bounds.yMax && foundGroups.size < 2; y += 20) {
+    for (let x = bounds.xMin; x <= bounds.xMax && foundGroups.size < 2; x += 20) {
+      const hit = jigsaw.hit({ x, y });
+      if (hit) foundGroups.add(hit.tileGroup);
+    }
+  }
+  const [g1, g2] = Array.from(foundGroups);
+  assert.ok(g1 && g2, 'expected to find at least two tile groups');
+
+  // Loose -> box 0 is a no-op
+  assert.equal(jigsaw.moveToBox(g1, 0), false);
+
+  // Loose -> box 2 moves it
+  assert.equal(jigsaw.moveToBox(g1, 2), true);
+  assert.equal(g1.box?.index, 2);
+  assert.equal(jigsaw.getBoxCounts()[1], 1);
+  assert.equal(jigsaw.getTileGroupsCount(), 3);
+
+  // Already in box 2 -> box 2 is a no-op
+  assert.equal(jigsaw.moveToBox(g1, 2), false);
+
+  // Box 2 -> box 0 releases it back to loose tiles
+  assert.equal(jigsaw.moveToBox(g1, 0), true);
+  assert.equal(g1.box, null);
+  assert.equal(jigsaw.getBoxCounts()[1], 0);
+  assert.equal(jigsaw.getTileGroupsCount(), 4);
+
+  // Multi-selection -> box 3 moves all selected groups
+  g1.toggleSelection();
+  g2.toggleSelection();
+  assert.equal(jigsaw.moveToBox(g1, 3), true);
+  assert.equal(g1.box?.index, 3);
+  assert.equal(g2.box?.index, 3);
+  assert.equal(jigsaw.getBoxCounts()[2], 2);
+
+  // Hitting the badge of box 3 returns 3, hitting outside returns null
+  const badge = g1.box!.getBadgeGeometry();
+  assert.ok(badge, 'expected box 3 to have a badge');
+  assert.equal(jigsaw.hitBoxBadge({ x: badge.cx, y: badge.cy }), 3);
+  assert.equal(jigsaw.hitBoxBadge({ x: badge.cx, y: badge.cy + badge.radius * 2 }), null);
+});
