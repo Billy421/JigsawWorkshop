@@ -113,6 +113,10 @@ class JigsawApp {
   // UI elements
   private emptyState = document.getElementById('empty-state')!;
   private statusText = document.getElementById('status-text')!;
+  private statusEmptyEl = document.getElementById('status-empty')!;
+  private statusTitleEl = document.getElementById('status-title')!;
+  private statusPiecesEl = document.getElementById('status-pieces')!;
+  private statusProgressEl = document.getElementById('status-progress')!;
   private saveStatusEl = document.getElementById('save-status')!;
   private dropOverlay = document.getElementById('drop-overlay')!;
   private boxButtonsContainer = document.getElementById('box-buttons')!;
@@ -999,13 +1003,29 @@ class JigsawApp {
 
   private updateStatus(): void {
     if (!this.jigsaw) {
-      this.statusText.textContent = 'Kein Puzzle geladen';
+      this.statusEmptyEl.classList.remove('hidden');
+      this.statusTitleEl.classList.add('hidden');
+      this.statusPiecesEl.classList.add('hidden');
+      this.statusProgressEl.classList.add('hidden');
+      this.statusText.title = '';
       return;
     }
     const name = this.currentPuzzleMeta?.title || this.jigsaw.filename.replace(/\.jgw$/i, '');
     const total = this.jigsaw.nx * this.jigsaw.ny;
     const left = this.jigsaw.getTileGroupsLeft();
-    this.statusText.textContent = `${name} • ${this.jigsaw.nx}×${this.jigsaw.ny}=${total} (${left} Gruppen)`;
+    const isDone = left <= 1;
+    const pct = Math.round(calculateProgress(total, left) * 100);
+
+    this.statusEmptyEl.classList.add('hidden');
+    this.statusTitleEl.classList.remove('hidden');
+    this.statusPiecesEl.classList.remove('hidden');
+    this.statusProgressEl.classList.remove('hidden');
+
+    this.statusTitleEl.textContent = name;
+    this.statusPiecesEl.textContent = `${total} Teile`;
+    this.statusProgressEl.textContent = isDone ? 'Fertig ✓' : `${pct}%`;
+    this.statusProgressEl.classList.toggle('done', isDone);
+    this.statusText.title = `${name} · ${this.jigsaw.nx}×${this.jigsaw.ny} (${total} Teile) · ${left} ${left === 1 ? 'Gruppe' : 'Gruppen'} übrig`;
   }
 
   private createBoxButton(label: string, title: string, color: Color, onClick: () => void, id?: string): HTMLButtonElement {

@@ -206,9 +206,49 @@ html, body, #app {
 }
 
 .status-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   color: var(--muted);
   font-size: 12px;
   white-space: nowrap;
+  min-width: 0;
+}
+
+.status-title {
+  color: var(--text);
+  font-weight: 500;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status-pieces {
+  color: var(--muted);
+}
+
+.status-pieces::before {
+  content: '·';
+  margin-right: 6px;
+  opacity: 0.7;
+}
+
+.status-progress {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  background: rgba(154, 163, 178, 0.14);
+  border: 1px solid rgba(154, 163, 178, 0.3);
+  border-radius: 999px;
+  padding: 2px 8px;
+  line-height: 1.2;
+}
+
+.status-progress.done {
+  color: #8fd6a8;
+  background: rgba(63, 160, 102, 0.16);
+  border-color: rgba(63, 160, 102, 0.4);
 }
 
 .canvas-wrap {
