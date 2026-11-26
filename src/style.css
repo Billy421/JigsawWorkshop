@@ -23,6 +23,10 @@ input, textarea {
   display: none !important;
 }
 
+body:not(.cheat-mode) .cheat-only {
+  display: none !important;
+}
+
 html, body, #app {
   margin: 0;
   padding: 0;

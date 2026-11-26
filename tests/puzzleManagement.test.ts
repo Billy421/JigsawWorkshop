@@ -6,6 +6,7 @@ import { Box } from '../src/core/Box';
 import { buildDieCutBevelMesh } from '../src/core/DieCutBevel';
 import { Jigsaw } from '../src/core/Jigsaw';
 import { DEFAULT_BOX_COLORS } from '../src/core/Settings';
+import { hasUrlOption } from '../src/core/UrlOptions';
 import type { TileGroup } from '../src/core/TileGroup';
 import {
   TilePathMethod,
@@ -588,4 +589,18 @@ test('PiecesPreview generates valid shapes, preserves global PRNG, and lays out 
   const gridSpanX = Math.max(...gridUpright.map((p) => p.cx)) - Math.min(...gridUpright.map((p) => p.cx));
   const pileSpanX = Math.max(...pileUpright.map((p) => p.cx)) - Math.min(...pileUpright.map((p) => p.cx));
   assert.ok(pileSpanX < gridSpanX * 0.75, `expected scattered pile (${pileSpanX}) to cluster tighter than grid (${gridSpanX})`);
+});
+
+test('hasUrlOption parses boolean URL query flags accurately', () => {
+  assert.equal(hasUrlOption('cheat', ''), false);
+  assert.equal(hasUrlOption('cheat', '?perf'), false);
+  assert.equal(hasUrlOption('cheat', '?cheat'), true);
+  assert.equal(hasUrlOption('cheat', '?cheat='), true);
+  assert.equal(hasUrlOption('cheat', '?cheat=1'), true);
+  assert.equal(hasUrlOption('cheat', '?cheat=true'), true);
+  assert.equal(hasUrlOption('cheat', '?perf&cheat'), true);
+  assert.equal(hasUrlOption('cheat', '?cheat=0'), false);
+  assert.equal(hasUrlOption('cheat', '?cheat=false'), false);
+  assert.equal(hasUrlOption('cheat', '?cheat=off'), false);
+  assert.equal(hasUrlOption('cheat', '?cheat=no'), false);
 });

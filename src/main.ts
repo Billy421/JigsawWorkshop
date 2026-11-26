@@ -3,6 +3,7 @@ import { Bounds } from './core/Bounds';
 import { Jigsaw, resizeImageIfTooBig } from './core/Jigsaw';
 import { Settings } from './core/Settings';
 import { Sound } from './core/Sound';
+import { hasUrlOption } from './core/UrlOptions';
 import {
   TilePathMethod,
   TilePathMethodClassic,
@@ -136,7 +137,8 @@ class JigsawApp {
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.disable(gl.DEPTH_TEST);
     PrimitiveRenderer.ensureInitialized(gl);
-    if (new URLSearchParams(window.location.search).has('perf')) this.initPerfOverlay();
+    if (hasUrlOption('perf')) this.initPerfOverlay();
+    document.body.classList.toggle('cheat-mode', hasUrlOption('cheat'));
 
     this.newPuzzleModal = new NewPuzzleModal(
       this.repo,
