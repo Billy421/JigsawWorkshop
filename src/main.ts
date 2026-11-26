@@ -34,6 +34,7 @@ import {
 import { exportPuzzleBundle, importPuzzleBundle } from './storage/PuzzleBundle';
 import { IndexedDbPuzzleRepository } from './storage/PuzzleRepository';
 import { StoredImage, StoredPuzzleMeta, ViewMatrixTuple } from './storage/types';
+import { HelpModal } from './ui/HelpModal';
 import { LibraryModal } from './ui/LibraryModal';
 import { CreatePuzzleRequest, NewPuzzleModal } from './ui/NewPuzzleModal';
 
@@ -49,6 +50,7 @@ class JigsawApp {
   private readonly repo = new IndexedDbPuzzleRepository();
   private newPuzzleModal!: NewPuzzleModal;
   private libraryModal!: LibraryModal;
+  private helpModal!: HelpModal;
   private currentPuzzleId: string | null = null;
   private currentPuzzleMeta: StoredPuzzleMeta | null = null;
   private currentStoredImage: StoredImage | null = null;
@@ -162,6 +164,7 @@ class JigsawApp {
       onPuzzleChanged: (id) => void this.handleLibraryPuzzleChanged(id),
       getCurrentPuzzleId: () => this.currentPuzzleId,
     });
+    this.helpModal = new HelpModal();
 
     this.initUI();
     this.initEvents();
@@ -256,6 +259,10 @@ class JigsawApp {
     };
     document.getElementById('btn-library')!.addEventListener('click', openLibrary);
     document.getElementById('btn-empty-library')!.addEventListener('click', openLibrary);
+
+    const openHelp = () => this.helpModal.open();
+    document.getElementById('btn-help')!.addEventListener('click', openHelp);
+    document.getElementById('btn-empty-help')!.addEventListener('click', openHelp);
 
     // Clicking the countdown pill flushes auto-save immediately
     this.saveStatusEl.addEventListener('click', () => {
@@ -1454,6 +1461,25 @@ class JigsawApp {
       return;
     }
 
+    if (e.key === 'F1') {
+      e.preventDefault();
+      if (this.helpModal.isOpen()) this.helpModal.close();
+      else this.helpModal.open();
+      return;
+    }
+
+    if (
+      e.key === '?' &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement)
+    ) {
+      e.preventDefault();
+      this.helpModal.open();
+      return;
+    }
+
     if (e.key === 'Escape') {
       const pathModal = document.getElementById('modal-path');
       if (pathModal && !pathModal.classList.contains('hidden')) {
@@ -1461,12 +1487,13 @@ class JigsawApp {
         this.newPuzzleModal.refreshPiecesPreview();
         return;
       }
-      const hadOpenModal = ['#modal-new', '#modal-library', '#modal-jgw-image', '#modal-colors'].some((sel) => {
+      const hadOpenModal = ['#modal-new', '#modal-library', '#modal-jgw-image', '#modal-colors', '#modal-help'].some((sel) => {
         const el = document.querySelector(sel);
         return Boolean(el && !el.classList.contains('hidden'));
       });
       this.newPuzzleModal.close();
       this.libraryModal.close();
+      this.helpModal.close();
       this.closeJgwImageModal();
       document.getElementById('modal-colors')?.classList.add('hidden');
       if (!hadOpenModal && this.dropTargetBoxId !== null) {

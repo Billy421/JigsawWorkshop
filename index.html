@@ -49,6 +49,7 @@
         </div>
         <div class="toolbar-spacer"></div>
         <span id="save-status" class="save-status hidden"></span>
+        <button id="btn-help" class="btn btn-help" title="Online-Hilfe öffnen (F1 oder ?)">? Hilfe</button>
       </header>
 
       <main class="canvas-wrap">
@@ -64,6 +65,7 @@
             <button id="btn-empty-stock" class="btn">Lizenzfreie Bilder</button>
             <button id="btn-empty-library" class="btn">Bibliothek öffnen</button>
             <button id="btn-empty-sample" class="btn">Beispielbild starten</button>
+            <button id="btn-empty-help" class="btn">Online-Hilfe</button>
           </div>
           <div id="empty-recent-wrap" class="empty-recent hidden">
             <div class="empty-recent-title">Zuletzt gespielt</div>
@@ -323,6 +325,38 @@
         <div class="modal-footer modal-footer-split">
           <button type="button" id="btn-colors-reset" class="btn">Standardfarben</button>
           <button class="btn btn-primary" data-close="modal-colors">Fertig</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Online Help Modal -->
+    <div id="modal-help" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
+      <div class="modal-card modal-xl modal-help-card">
+        <div class="modal-header">
+          <div class="modal-header-left">
+            <h2 id="help-modal-title">Online-Hilfe</h2>
+          </div>
+          <div class="help-header-right">
+            <div class="help-search-wrap">
+              <input
+                type="search"
+                id="help-search"
+                class="text-input help-search-input"
+                placeholder="Hilfe durchsuchen (z. B. Box, Zoom, .jgwz)…"
+                aria-label="Hilfe durchsuchen"
+              />
+              <button type="button" id="btn-help-search-clear" class="help-search-clear hidden" title="Suche leeren">×</button>
+            </div>
+            <button type="button" class="modal-close" data-close="modal-help" aria-label="Hilfe schließen">×</button>
+          </div>
+        </div>
+        <div class="modal-body help-body">
+          <nav id="help-nav" class="help-nav" aria-label="Hilfe-Kapitel"></nav>
+          <div id="help-content" class="help-content"></div>
+        </div>
+        <div class="modal-footer modal-footer-split">
+          <span class="help-footer-hint">Tipp: Mit <kbd>F1</kbd> oder <kbd>?</kbd> öffnest du diese Hilfe jederzeit.</span>
+          <button type="button" class="btn btn-primary" data-close="modal-help">Schließen</button>
         </div>
       </div>
     </div>
