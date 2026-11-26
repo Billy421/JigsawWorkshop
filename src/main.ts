@@ -258,7 +258,6 @@ class JigsawApp {
     });
 
     document.getElementById('btn-view-all')!.addEventListener('click', () => { this.viewAll(); this.draw(); });
-    document.getElementById('btn-view-loose')!.addEventListener('click', () => { this.viewTileGroups(); this.draw(); });
     document.getElementById('btn-view-1to1')!.addEventListener('click', () => { this.view1To1(); this.draw(); });
 
     document.getElementById('btn-hint')!.addEventListener('click', () => {
@@ -991,7 +990,7 @@ class JigsawApp {
   }
 
   private updateToolbarEnabled(enabled: boolean): void {
-    for (const id of ['btn-view-all', 'btn-view-loose', 'btn-view-1to1', 'btn-hint', 'btn-edges', 'btn-unrotate']) {
+    for (const id of ['btn-view-all', 'btn-view-1to1', 'btn-hint', 'btn-edges', 'btn-unrotate']) {
       (document.getElementById(id) as HTMLButtonElement).disabled = !enabled;
     }
   }
@@ -1007,6 +1006,20 @@ class JigsawApp {
     this.statusText.textContent = `${name} • ${this.jigsaw.nx}×${this.jigsaw.ny}=${total} (${left} Gruppen)`;
   }
 
+  private createBoxButton(label: string, title: string, color: Color, onClick: () => void, id?: string): HTMLButtonElement {
+    const light = isLightColor(color);
+    const btn = document.createElement('button');
+    if (id) btn.id = id;
+    btn.className = 'box-btn';
+    btn.textContent = label;
+    btn.title = title;
+    btn.style.background = `rgb(${color.r}, ${color.g}, ${color.b})`;
+    btn.style.color = light ? '#181c24' : '#ffffff';
+    btn.style.borderColor = light ? 'rgba(24, 28, 36, 0.28)' : 'rgba(255, 255, 255, 0.4)';
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
   private adjustBoxButtons(): void {
     if (!this.jigsaw) {
       if (this.lastBoxButtonsKey !== '') {
@@ -1015,8 +1028,13 @@ class JigsawApp {
       }
       return;
     }
+    const looseCount = this.jigsaw.getTileGroupsCount();
+    const backColor = Settings.instance.backColor;
     const counts = this.jigsaw.getBoxCounts();
     let key = '';
+    if (looseCount > 0) {
+      key += `0:${looseCount}:${backColor.r},${backColor.g},${backColor.b};`;
+    }
     for (let i = 0; i < 9; i++) {
       if (counts[i] <= 0) continue;
       const c = this.jigsaw.getBoxColor(i + 1);
@@ -1026,23 +1044,37 @@ class JigsawApp {
     this.lastBoxButtonsKey = key;
 
     this.boxButtonsContainer.innerHTML = '';
+    if (looseCount > 0) {
+      const groupLabel = looseCount === 1 ? 'Gruppe' : 'Gruppen';
+      this.boxButtonsContainer.appendChild(
+        this.createBoxButton(
+          '0',
+          `Freie Teile (${looseCount} ${groupLabel})`,
+          backColor,
+          () => {
+            this.viewTileGroups();
+            this.draw();
+          },
+          'btn-view-loose'
+        )
+      );
+    }
     for (let i = 0; i < 9; i++) {
       if (counts[i] <= 0) continue;
       const boxId = i + 1;
       const c = this.jigsaw.getBoxColor(boxId);
-      const light = isLightColor(c);
-      const btn = document.createElement('button');
-      btn.className = 'box-btn';
-      btn.textContent = String(boxId);
-      btn.title = `Box ${boxId} (${counts[i]} Gruppen)`;
-      btn.style.background = `rgb(${c.r}, ${c.g}, ${c.b})`;
-      btn.style.color = light ? '#181c24' : '#ffffff';
-      btn.style.borderColor = light ? 'rgba(24, 28, 36, 0.28)' : 'rgba(255, 255, 255, 0.4)';
-      btn.addEventListener('click', () => {
-        this.viewBox(boxId);
-        this.draw();
-      });
-      this.boxButtonsContainer.appendChild(btn);
+      const groupLabel = counts[i] === 1 ? 'Gruppe' : 'Gruppen';
+      this.boxButtonsContainer.appendChild(
+        this.createBoxButton(
+          String(boxId),
+          `Box ${boxId} (${counts[i]} ${groupLabel})`,
+          c,
+          () => {
+            this.viewBox(boxId);
+            this.draw();
+          }
+        )
+      );
     }
   }
 
