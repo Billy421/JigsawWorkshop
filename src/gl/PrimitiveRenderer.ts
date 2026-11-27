@@ -271,15 +271,15 @@ void main() {
   float u = clamp(vIsInner, 0.0, 1.0);
   float d = clamp(dot(vWorldNormal, uLightDir), -1.0, 1.0);
 
-  float seamFactor = clamp(1.0 - u / 0.28, 0.0, 1.0);
-  float seamAlpha = 0.35 * seamFactor * seamFactor;
+  float seamFactor = clamp(1.0 - u / 0.22, 0.0, 1.0);
+  float seamAlpha = 0.20 * seamFactor * seamFactor;
 
   float innerFade = 1.0 - u;
   float ambientAlpha = 0.18 * (1.0 - d * d) * innerFade;
 
   float shadowAlpha = 0.55 * max(-d, 0.0) * innerFade;
 
-  float highlightShape = smoothstep(0.0, 0.25, u) * innerFade;
+  float highlightShape = smoothstep(0.0, 0.20, u) * innerFade;
   float highlightAlpha = 0.60 * max(d, 0.0) * highlightShape;
 
   float darkAlpha = clamp(seamAlpha + shadowAlpha + ambientAlpha, 0.0, 0.75);
