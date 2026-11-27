@@ -173,7 +173,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
           'Einsortieren per Taste: Bewege den Mauszeiger über ein Teil (oder markiere mehrere Teile per Mehrfachauswahl) und drücke eine Zahlentaste 1 bis 9.',
           'Aus Box herausnehmen: Drücke 0 über einem Teil (oder einer Auswahl), um es zurück auf die freie Fläche zu legen.',
           'Ganze Box verschieben: Klicke mit links auf den freien Hintergrund innerhalb einer Box und ziehe sie an eine beliebige Stelle.',
-          'Schnell zu einer Box springen: Oben in der Werkzeugleiste erscheinen farbige runde Buttons für die freie Fläche (0) und alle gefüllten Boxen (1–9). Ein Linksklick zoomt direkt auf den jeweiligen Bereich.',
+          'Schnell zu einer Box springen: Oben in der Werkzeugleiste sind immer alle Box-Buttons (0–9) in fester Reihenfolge sichtbar. Gefüllte Boxen sind vollfarbig dargestellt, leere Boxen dezent mit gestricheltem Rand. Ein Linksklick auf eine gefüllte Box zoomt direkt auf den jeweiligen Bereich.',
         ],
       },
       {
@@ -182,7 +182,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
           'Wenn du viele Teile hintereinander in dieselbe Box sortieren möchtest, aktiviere den Ablegemodus:',
         ],
         bullets: [
-          'Aktivieren: Klicke mit der mittleren Maustaste auf einen Box-Button (0–9) in der Werkzeugleiste oder direkt auf das farbige Nummern-Badge einer Box auf der Spielfläche.',
+          'Aktivieren: Klicke mit der mittleren Maustaste auf einen Box-Button (0–9, auch auf leere Boxen) in der Werkzeugleiste oder direkt auf das farbige Nummern-Badge einer Box auf der Spielfläche.',
           'Anwenden: Der aktive Button und die Zielbox leuchten mit gelbem Rahmen. Jedes Teil, das du jetzt anklickst oder verschiebst, landet beim Loslassen automatisch in dieser Box (bei „0“ wird es aus seiner Box gelöst).',
           'Einmal überspringen: Halte beim Loslassen Strg gedrückt, um ein Teil normal abzulegen, ohne den Modus zu verlassen.',
           'Beenden: Erneuter Mittelklick auf den aktiven Button/das Badge oder Drücken von Esc beendet den Modus.',

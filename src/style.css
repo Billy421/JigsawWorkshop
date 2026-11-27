@@ -159,10 +159,26 @@ html, body, #app {
   transform: translateY(0) scale(0.96);
 }
 
+.box-btn.empty {
+  border-style: dashed;
+  box-shadow: none;
+  opacity: 0.72;
+}
+
+.box-btn.empty:hover {
+  opacity: 1;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.32);
+}
+
 .box-btn.drop-target {
+  opacity: 1;
   transform: scale(1.1);
   box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px #ffd54f, 0 2px 8px rgba(0, 0, 0, 0.5);
   border-color: rgba(255, 255, 255, 0.9);
+}
+
+.box-btn.empty.drop-target {
+  border-style: dashed;
 }
 
 .box-btn.drop-target:hover {

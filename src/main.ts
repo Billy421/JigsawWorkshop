@@ -1058,18 +1058,28 @@ class JigsawApp {
     onClick: () => void,
     onMiddleClick: () => void,
     isDropTarget: boolean,
+    isEmpty: boolean,
     id?: string
   ): HTMLButtonElement {
     const light = isLightColor(color);
     const btn = document.createElement('button');
     if (id) btn.id = id;
-    btn.className = isDropTarget ? 'box-btn drop-target' : 'box-btn';
+    btn.className = `box-btn${isEmpty ? ' empty' : ''}${isDropTarget ? ' drop-target' : ''}`;
     btn.textContent = label;
     btn.title = title;
     btn.setAttribute('aria-pressed', String(isDropTarget));
-    btn.style.background = `rgb(${color.r}, ${color.g}, ${color.b})`;
-    btn.style.color = light ? '#181c24' : '#ffffff';
-    btn.style.borderColor = light ? 'rgba(24, 28, 36, 0.28)' : 'rgba(255, 255, 255, 0.4)';
+    if (isEmpty) {
+      const br = light ? color.r : Math.min(255, color.r + 55);
+      const bg = light ? color.g : Math.min(255, color.g + 55);
+      const bb = light ? color.b : Math.min(255, color.b + 55);
+      btn.style.background = `rgba(${color.r}, ${color.g}, ${color.b}, 0.16)`;
+      btn.style.color = 'rgba(230, 233, 239, 0.72)';
+      btn.style.borderColor = `rgba(${br}, ${bg}, ${bb}, 0.75)`;
+    } else {
+      btn.style.background = `rgb(${color.r}, ${color.g}, ${color.b})`;
+      btn.style.color = light ? '#181c24' : '#ffffff';
+      btn.style.borderColor = light ? 'rgba(24, 28, 36, 0.28)' : 'rgba(255, 255, 255, 0.4)';
+    }
     btn.addEventListener('click', onClick);
     btn.addEventListener('mousedown', (e) => {
       if (e.button === 1) e.preventDefault();
@@ -1094,23 +1104,8 @@ class JigsawApp {
     const looseCount = this.jigsaw.getTileGroupsCount();
     const backColor = Settings.instance.backColor;
     const counts = this.jigsaw.getBoxCounts();
-    if (this.dropTargetBoxId !== null) {
-      const stillVisible =
-        this.dropTargetBoxId === 0
-          ? looseCount > 0
-          : this.dropTargetBoxId >= 1 && this.dropTargetBoxId <= 9 && counts[this.dropTargetBoxId - 1] > 0;
-      if (!stillVisible) {
-        this.dropTargetBoxId = null;
-        this.jigsaw.dropTargetBoxId = null;
-        this.invalidateSceneCache();
-      }
-    }
-    let key = `drop:${this.dropTargetBoxId ?? ''}|`;
-    if (looseCount > 0) {
-      key += `0:${looseCount}:${backColor.r},${backColor.g},${backColor.b};`;
-    }
+    let key = `drop:${this.dropTargetBoxId ?? ''}|0:${looseCount}:${backColor.r},${backColor.g},${backColor.b};`;
     for (let i = 0; i < 9; i++) {
-      if (counts[i] <= 0) continue;
       const c = this.jigsaw.getBoxColor(i + 1);
       key += `${i + 1}:${counts[i]}:${c.r},${c.g},${c.b};`;
     }
@@ -1118,47 +1113,54 @@ class JigsawApp {
     this.lastBoxButtonsKey = key;
 
     this.boxButtonsContainer.innerHTML = '';
-    if (looseCount > 0) {
-      const groupLabel = looseCount === 1 ? 'Gruppe' : 'Gruppen';
+    {
+      const isEmpty = looseCount <= 0;
+      const countLabel = isEmpty ? 'leer' : `${looseCount} ${looseCount === 1 ? 'Gruppe' : 'Gruppen'}`;
       const isDropTarget = this.dropTargetBoxId === 0;
       const title = isDropTarget
-        ? `Freie Teile (${looseCount} ${groupLabel}) · Aktiv: angeklickte/verschobene Teile werden aus Boxen gelöst (Mittelklick zum Beenden)`
-        : `Freie Teile (${looseCount} ${groupLabel}) · Mittelklick: angeklickte/verschobene Teile aus Boxen lösen`;
+        ? `Freie Teile (${countLabel}) · Aktiv: angeklickte/verschobene Teile werden aus Boxen gelöst (Mittelklick zum Beenden)`
+        : `Freie Teile (${countLabel}) · Mittelklick: angeklickte/verschobene Teile aus Boxen lösen`;
       this.boxButtonsContainer.appendChild(
         this.createBoxButton(
           '0',
           title,
           backColor,
           () => {
-            this.viewTileGroups();
-            this.draw();
+            if (this.jigsaw && this.jigsaw.getTileGroupsCount() > 0) {
+              this.viewTileGroups();
+              this.draw();
+            }
           },
           () => this.toggleDropTargetBox(0),
           isDropTarget,
+          isEmpty,
           'btn-view-loose'
         )
       );
     }
     for (let i = 0; i < 9; i++) {
-      if (counts[i] <= 0) continue;
       const boxId = i + 1;
       const c = this.jigsaw.getBoxColor(boxId);
-      const groupLabel = counts[i] === 1 ? 'Gruppe' : 'Gruppen';
+      const isEmpty = counts[i] <= 0;
+      const countLabel = isEmpty ? 'leer' : `${counts[i]} ${counts[i] === 1 ? 'Gruppe' : 'Gruppen'}`;
       const isDropTarget = this.dropTargetBoxId === boxId;
       const title = isDropTarget
-        ? `Box ${boxId} (${counts[i]} ${groupLabel}) · Aktiv: angeklickte/verschobene Teile landen hier (Mittelklick zum Beenden)`
-        : `Box ${boxId} (${counts[i]} ${groupLabel}) · Mittelklick: angeklickte/verschobene Teile hier ablegen`;
+        ? `Box ${boxId} (${countLabel}) · Aktiv: angeklickte/verschobene Teile landen hier (Mittelklick zum Beenden)`
+        : `Box ${boxId} (${countLabel}) · Mittelklick: angeklickte/verschobene Teile hier ablegen`;
       this.boxButtonsContainer.appendChild(
         this.createBoxButton(
           String(boxId),
           title,
           c,
           () => {
-            this.viewBox(boxId);
-            this.draw();
+            if (this.jigsaw && this.jigsaw.getBoxCounts()[i] > 0) {
+              this.viewBox(boxId);
+              this.draw();
+            }
           },
           () => this.toggleDropTargetBox(boxId),
-          isDropTarget
+          isDropTarget,
+          isEmpty
         )
       );
     }
