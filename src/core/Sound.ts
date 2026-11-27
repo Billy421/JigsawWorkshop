@@ -1,3 +1,12 @@
+function decodeBase64ToArrayBuffer(b64: string): ArrayBuffer {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
 export class Sound {
   private static _ctx: AudioContext | null = null;
   private static _buffer: AudioBuffer | null = null;
@@ -8,6 +17,11 @@ export class Sound {
     this._loading = true;
     try {
       const ctx = this.getContext();
+      const embeddedB64 = (globalThis as { __JIGSAW_CLICK_WAV_B64__?: string }).__JIGSAW_CLICK_WAV_B64__;
+      if (embeddedB64) {
+        this._buffer = await ctx.decodeAudioData(decodeBase64ToArrayBuffer(embeddedB64));
+        return;
+      }
       const resp = await fetch('./click1.wav');
       if (resp.ok) {
         const arr = await resp.arrayBuffer();

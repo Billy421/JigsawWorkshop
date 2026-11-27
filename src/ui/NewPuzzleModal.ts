@@ -86,6 +86,7 @@ export class NewPuzzleModal {
   private activeObjectUrls: string[] = [];
 
   // Pending image state for Step 2
+  private cachedSampleBlob: Blob | null = null;
   private pendingStoredImage: StoredImage | null = null;
   private pendingImageEl: HTMLImageElement | null = null;
   private pendingAspect = 1;
@@ -394,11 +395,56 @@ export class NewPuzzleModal {
     });
   }
 
+  private async fetchBuiltInSampleBlob(): Promise<Blob> {
+    if (this.cachedSampleBlob) return this.cachedSampleBlob;
+
+    if (window.location.protocol !== 'file:') {
+      try {
+        const res = await fetch('./sample.jpg');
+        if (res.ok) {
+          this.cachedSampleBlob = await res.blob();
+          return this.cachedSampleBlob;
+        }
+      } catch {
+        // Fall through to script-based loader
+      }
+    }
+
+    const win = window as { __JIGSAW_SAMPLE_B64__?: string };
+    if (!win.__JIGSAW_SAMPLE_B64__) {
+      await new Promise<void>((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = './sample-data.js';
+        script.onload = () => {
+          script.remove();
+          resolve();
+        };
+        script.onerror = () => {
+          script.remove();
+          reject(new Error('sample-data.js nicht gefunden.'));
+        };
+        document.head.appendChild(script);
+      });
+    }
+
+    const b64 = win.__JIGSAW_SAMPLE_B64__;
+    delete win.__JIGSAW_SAMPLE_B64__;
+    if (!b64) {
+      throw new Error('Beispielbild-Daten nicht verfügbar.');
+    }
+
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    this.cachedSampleBlob = new Blob([bytes], { type: 'image/jpeg' });
+    return this.cachedSampleBlob;
+  }
+
   public async loadBuiltInSample(): Promise<void> {
     try {
-      const res = await fetch('./sample.jpg');
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const blob = await res.blob();
+      const blob = await this.fetchBuiltInSampleBlob();
       await this.openWithBlob(blob, 'Tuscany.jpg', {
         provider: 'sample',
         title: 'Toskana (Beispielbild)',

@@ -124,11 +124,17 @@ export abstract class TilePathMethod {
       'Zigzag.jpt',
     ];
 
+    const embeddedStyles = (globalThis as { __JIGSAW_EMBEDDED_STYLES__?: Record<string, string> })
+      .__JIGSAW_EMBEDDED_STYLES__;
+
     for (const file of styleFiles) {
       try {
-        const resp = await fetch(`./styles/${file}`);
-        if (!resp.ok) continue;
-        const xml = await resp.text();
+        let xml: string | null = embeddedStyles?.[file] ?? null;
+        if (xml === null) {
+          const resp = await fetch(`./styles/${file}`);
+          if (!resp.ok) continue;
+          xml = await resp.text();
+        }
         const method = TilePathMethod.deserializeXml(xml);
         if (method) {
           const name = file.replace(/\.jpt$/i, '');

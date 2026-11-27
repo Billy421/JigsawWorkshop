@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "deploy": "deploy.bat",
     "preview": "vite preview",
     "test": "esbuild tests/puzzleManagement.test.ts --bundle --platform=node --format=esm --outfile=dist/puzzleManagement.test.mjs && node --test dist/puzzleManagement.test.mjs"
   },
