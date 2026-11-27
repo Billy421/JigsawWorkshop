@@ -64,8 +64,9 @@ export class Tile {
   private static _texProgram: WebGLProgram = null!;
   private static _texMvpLoc: WebGLUniformLocation | null = null;
   private static _texDepthLoc: WebGLUniformLocation | null = null;
-  private static _texSizeOffsetLoc: WebGLUniformLocation | null = null;
+  private static _texSizeLoc: WebGLUniformLocation | null = null;
   private static _texSamplerLoc: WebGLUniformLocation | null = null;
+  private static readonly _fallbackPuzzleMat = new Matrix2D();
 
   private static ensureTextureShader(gl: WebGL2RenderingContext): void {
     if (Tile._texGl === gl) return;
@@ -74,12 +75,11 @@ export class Tile {
 layout(location = 0) in vec2 coord2d;
 uniform mat4 uMVP;
 uniform float uDepth;
-uniform vec4 sizeAndOffset;
+uniform vec2 uTexSize;
 out vec2 texcoord;
 void main(void) {
   gl_Position = vec4((uMVP * vec4(coord2d, 0.0, 1.0)).xy, uDepth, 1.0);
-  texcoord.x = (coord2d.x + sizeAndOffset.z) / sizeAndOffset.x;
-  texcoord.y = (coord2d.y + sizeAndOffset.w) / sizeAndOffset.y;
+  texcoord = coord2d / uTexSize;
 }`;
     const fs = `#version 300 es
 precision highp float;
@@ -92,7 +92,7 @@ void main(void) {
     Tile._texProgram = createShaderProgram(gl, vs, fs);
     Tile._texMvpLoc = gl.getUniformLocation(Tile._texProgram, 'uMVP');
     Tile._texDepthLoc = gl.getUniformLocation(Tile._texProgram, 'uDepth');
-    Tile._texSizeOffsetLoc = gl.getUniformLocation(Tile._texProgram, 'sizeAndOffset');
+    Tile._texSizeLoc = gl.getUniformLocation(Tile._texProgram, 'uTexSize');
     Tile._texSamplerLoc = gl.getUniformLocation(Tile._texProgram, 'textureName');
   }
 
@@ -102,6 +102,38 @@ void main(void) {
 
   public get portion(): Rect { return this._portion; }
   public get destination(): Rect { return this._destination; }
+  public get puzzleOffsetX(): number { return this._portion.x - this._destination.x; }
+  public get puzzleOffsetY(): number { return this._portion.y - this._destination.y; }
+
+  public getPuzzleMatrixInto(out: Matrix2D): Matrix2D {
+    const ox = this.puzzleOffsetX;
+    const oy = this.puzzleOffsetY;
+    const m = this.matrix;
+    out.m11 = m.m11;
+    out.m12 = m.m12;
+    out.m21 = m.m21;
+    out.m22 = m.m22;
+    out.dx = -ox * m.m11 - oy * m.m21 + m.dx;
+    out.dy = -ox * m.m12 - oy * m.m22 + m.dy;
+    return out;
+  }
+
+  public setMatrixFromPuzzleMatrix(puzzleMatrix: Matrix2D): void {
+    const ox = this.puzzleOffsetX;
+    const oy = this.puzzleOffsetY;
+    this.matrix.m11 = puzzleMatrix.m11;
+    this.matrix.m12 = puzzleMatrix.m12;
+    this.matrix.m21 = puzzleMatrix.m21;
+    this.matrix.m22 = puzzleMatrix.m22;
+    this.matrix.dx = ox * puzzleMatrix.m11 + oy * puzzleMatrix.m21 + puzzleMatrix.dx;
+    this.matrix.dy = ox * puzzleMatrix.m12 + oy * puzzleMatrix.m22 + puzzleMatrix.dy;
+    this._bounds = null;
+    this._clipBounds = null;
+  }
+
+  private getRenderPuzzleMatrix(): Matrix2D {
+    return this.tileGroup ? this.tileGroup.getPuzzleMatrix() : this.getPuzzleMatrixInto(Tile._fallbackPuzzleMat);
+  }
 
   private get tileSize(): number {
     const avg = (this._width + this._height) * 0.5;
@@ -113,13 +145,70 @@ void main(void) {
     this._height = height;
     this._portion = portion;
     this._destination = destination;
+    this.tileGroup?.invalidatePuzzleMatrix();
   }
 
   public triangulate(): void {
     this._polygon = Tile.polygonFromPath(this.topPath, this.rightPath, this.bottomPath, this.leftPath);
-    this._triangles = triangulatePolygon(this._polygon);
+    const puzzlePolygon = this.buildPuzzleSpacePolygon();
+    this._triangles = triangulatePolygon(puzzlePolygon);
     this._boundingCircle = BoundingCircle.compute(this._polygon);
     this.buildDieCutMesh();
+  }
+
+  /**
+   * Builds the tile polygon in shared puzzle/image space using canonical neighbor seam vertices
+   * (top from top.bottomPath, left from left.rightPath) rounded to Float32 so adjacent tiles
+   * share bitwise-identical vertex coordinates along every interior edge.
+   */
+  private buildPuzzleSpacePolygon(): Point[] {
+    const ox = this.puzzleOffsetX;
+    const oy = this.puzzleOffsetY;
+    const points: Point[] = [];
+
+    const topLen = this.topPath.length;
+    if (this.top && this.top.bottomPath.length === topLen) {
+      const nox = this.top.puzzleOffsetX;
+      const noy = this.top.puzzleOffsetY;
+      const bp = this.top.bottomPath;
+      for (let i = 0; i < topLen - 1; i++) {
+        const p = bp[topLen - 1 - i];
+        points.push({ x: Math.fround(p.x + nox), y: Math.fround(p.y + noy) });
+      }
+    } else {
+      for (let i = 0; i < topLen - 1; i++) {
+        const p = this.topPath[i];
+        points.push({ x: Math.fround(p.x + ox), y: Math.fround(p.y + oy) });
+      }
+    }
+
+    for (let i = 0; i < this.rightPath.length - 1; i++) {
+      const p = this.rightPath[i];
+      points.push({ x: Math.fround(p.x + ox), y: Math.fround(p.y + oy) });
+    }
+
+    for (let i = 0; i < this.bottomPath.length - 1; i++) {
+      const p = this.bottomPath[i];
+      points.push({ x: Math.fround(p.x + ox), y: Math.fround(p.y + oy) });
+    }
+
+    const leftLen = this.leftPath.length;
+    if (this.left && this.left.rightPath.length === leftLen) {
+      const nox = this.left.puzzleOffsetX;
+      const noy = this.left.puzzleOffsetY;
+      const rp = this.left.rightPath;
+      for (let i = 0; i < leftLen - 1; i++) {
+        const p = rp[leftLen - 1 - i];
+        points.push({ x: Math.fround(p.x + nox), y: Math.fround(p.y + noy) });
+      }
+    } else {
+      for (let i = 0; i < leftLen - 1; i++) {
+        const p = this.leftPath[i];
+        points.push({ x: Math.fround(p.x + ox), y: Math.fround(p.y + oy) });
+      }
+    }
+
+    return points;
   }
 
   public buildDieCutMesh(): void {
@@ -223,23 +312,17 @@ void main(void) {
     gl.useProgram(Tile._texProgram);
     texture.bind();
     gl.uniform1i(Tile._texSamplerLoc, 0);
+    gl.uniform2f(Tile._texSizeLoc, texture.width, texture.height);
   }
 
-  public drawTextureOnly(context: RenderContext, texture: Texture, depth = 0): void {
+  public drawTextureOnly(context: RenderContext, _texture: Texture, depth = 0): void {
     const gl = context.gl;
     if (!this._triangles) this.triangulate();
     if (this._glPrepared !== gl) this.prepare(gl);
 
-    const { mvp } = context.computeTileMatrices(this.matrix);
+    const { mvp } = context.computeTileMatrices(this.getRenderPuzzleMatrix());
     gl.uniformMatrix4fv(Tile._texMvpLoc, false, mvp);
     gl.uniform1f(Tile._texDepthLoc, depth);
-    gl.uniform4f(
-      Tile._texSizeOffsetLoc,
-      texture.width,
-      texture.height,
-      this._portion.x - this._destination.x,
-      this._portion.y - this._destination.y
-    );
 
     gl.bindVertexArray(this._trianglesVAO);
     gl.drawArrays(gl.TRIANGLES, 0, this._triangles!.length * 3);
@@ -304,7 +387,7 @@ void main(void) {
     const vertexCount = this._triangles!.length * 3;
     PrimitiveRenderer.drawVaoTrianglesBatched(
       gl,
-      context.computeOffsetTileMvp(this.matrix, offsetX, offsetY),
+      context.computeOffsetTileMvp(this.getRenderPuzzleMatrix(), offsetX, offsetY),
       0,
       0,
       0,
@@ -324,11 +407,12 @@ void main(void) {
     const farX = s * 0.035;
     const farY = s * 0.045;
     const vertexCount = this._triangles!.length * 3;
+    const puzzleMat = this.getRenderPuzzleMatrix();
     PrimitiveRenderer.drawVaoTrianglesBatched(
-      gl, context.computeOffsetTileMvp(this.matrix, farX, farY), 0, 0, 0, 40 / 255, this._trianglesVAO!, vertexCount
+      gl, context.computeOffsetTileMvp(puzzleMat, farX, farY), 0, 0, 0, 40 / 255, this._trianglesVAO!, vertexCount
     );
     PrimitiveRenderer.drawVaoTrianglesBatched(
-      gl, context.computeOffsetTileMvp(this.matrix, farX * 0.5, farY * 0.5), 0, 0, 0, 65 / 255, this._trianglesVAO!, vertexCount
+      gl, context.computeOffsetTileMvp(puzzleMat, farX * 0.5, farY * 0.5), 0, 0, 0, 65 / 255, this._trianglesVAO!, vertexCount
     );
   }
 

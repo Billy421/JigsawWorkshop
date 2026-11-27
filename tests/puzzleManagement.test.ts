@@ -737,3 +737,100 @@ test('Online-Hilfe stays in sync with toolbar controls, file formats, and URL op
     );
   }
 });
+
+test('Connected tiles share bitwise-identical puzzle-space seams and drift-free group matrices', () => {
+  const fakeCanvas = { width: 400, height: 300 } as unknown as HTMLCanvasElement;
+  const jigsaw = Jigsaw.createNew('seam-test.jpg', fakeCanvas, 3, 2, true, true, false);
+  const groups = (jigsaw as unknown as { _tileGroups: TileGroup[] })._tileGroups;
+  assert.equal(groups.length, 6);
+
+  // Snap all tiles into a single group by aligning each tile with its left/top neighbor
+  const tileGrid = groups.map((g) => g.tiles[0]);
+  const topLeftTile = tileGrid.find((t) => !t.left && !t.top)!;
+  assert.ok(topLeftTile);
+
+  // Align every other tile near topLeftTile's grid and snap via checkMatch
+  const visited = new Set([topLeftTile]);
+  const queue = [topLeftTile];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    const neighbors = [cur.right, cur.bottom, cur.left, cur.top].filter((n): n is NonNullable<typeof n> => Boolean(n));
+    for (const nb of neighbors) {
+      if (visited.has(nb)) continue;
+      visited.add(nb);
+      // Place neighbor close to its snapped position relative to cur
+      const gMat = cur.tileGroup.getPuzzleMatrix();
+      nb.setMatrixFromPuzzleMatrix(gMat);
+      nb.tileGroup.invalidatePuzzleMatrix();
+      nb.tileGroup.move(0.5, -0.5);
+      nb.tileGroup.checkMatch(jigsaw);
+      queue.push(nb);
+    }
+  }
+
+  assert.equal(jigsaw.getTileGroupsCount(), 1);
+  const merged = groups[0];
+  assert.equal(merged.tiles.length, 6);
+
+  // Rotate many times and verify zero matrix drift between neighbors
+  for (let i = 0; i < 37; i++) {
+    merged.rotate(123.45, 678.9, 11.25);
+  }
+  merged.move(42.5, -19.25);
+
+  const checkBitwiseSeamsAndMatrices = (group: TileGroup) => {
+    const groupMat = group.getPuzzleMatrix();
+    for (const tile of group.tiles) {
+      const m = tile.matrix;
+      assert.equal(m.m11, groupMat.m11);
+      assert.equal(m.m12, groupMat.m12);
+      assert.equal(m.m21, groupMat.m21);
+      assert.equal(m.m22, groupMat.m22);
+
+      // Verify triangle vertices in puzzle space are bitwise identical along shared right/left and bottom/top seams
+      const tris = (tile as unknown as { _triangles: { points: { x: number; y: number }[] }[] })._triangles;
+      assert.ok(tris && tris.length > 0);
+      const vertSet = new Set<string>();
+      for (const tri of tris) {
+        for (const p of tri.points) {
+          vertSet.add(`${p.x},${p.y}`);
+        }
+      }
+
+      if (tile.right) {
+        const rightTris = (tile.right as unknown as { _triangles: { points: { x: number; y: number }[] }[] })._triangles;
+        const rightVerts = new Set<string>();
+        for (const tri of rightTris) {
+          for (const p of tri.points) rightVerts.add(`${p.x},${p.y}`);
+        }
+        for (const p of tile.rightPath) {
+          const key = `${Math.fround(p.x + tile.puzzleOffsetX)},${Math.fround(p.y + tile.puzzleOffsetY)}`;
+          assert.ok(vertSet.has(key), `left tile missing seam vertex ${key}`);
+          assert.ok(rightVerts.has(key), `right tile missing bitwise-identical seam vertex ${key}`);
+        }
+      }
+
+      if (tile.bottom) {
+        const bottomTris = (tile.bottom as unknown as { _triangles: { points: { x: number; y: number }[] }[] })._triangles;
+        const bottomVerts = new Set<string>();
+        for (const tri of bottomTris) {
+          for (const p of tri.points) bottomVerts.add(`${p.x},${p.y}`);
+        }
+        for (const p of tile.bottomPath) {
+          const key = `${Math.fround(p.x + tile.puzzleOffsetX)},${Math.fround(p.y + tile.puzzleOffsetY)}`;
+          assert.ok(vertSet.has(key), `top tile missing seam vertex ${key}`);
+          assert.ok(bottomVerts.has(key), `bottom tile missing bitwise-identical seam vertex ${key}`);
+        }
+      }
+    }
+  };
+
+  checkBitwiseSeamsAndMatrices(merged);
+
+  // Round-trip through binary .jgw serialize/deserialize (Float32 matrices) and verify drift is repaired
+  const bytes = jigsaw.serialize();
+  const { jigsaw: reloaded } = Jigsaw.deserialize('seam-test.jgw', bytes.buffer as ArrayBuffer, fakeCanvas);
+  const reloadedGroups = (reloaded as unknown as { _tileGroups: TileGroup[] })._tileGroups;
+  assert.equal(reloadedGroups.length, 1);
+  checkBitwiseSeamsAndMatrices(reloadedGroups[0]);
+});

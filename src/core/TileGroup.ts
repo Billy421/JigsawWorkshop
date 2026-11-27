@@ -13,6 +13,8 @@ export class TileGroup {
   public readonly tiles: Tile[] = [];
   private _selected = false;
   public box: Box | null = null;
+  private readonly _puzzleMatrix = new Matrix2D();
+  private _puzzleMatrixDirty = true;
 
   public addTile(tile: Tile): void {
     if (tile.tileGroup) {
@@ -20,11 +22,50 @@ export class TileGroup {
     }
     this.tiles.push(tile);
     tile.tileGroup = this;
+    this._puzzleMatrixDirty = true;
   }
 
   private removeTile(tile: Tile): void {
     const idx = this.tiles.indexOf(tile);
-    if (idx >= 0) this.tiles.splice(idx, 1);
+    if (idx >= 0) {
+      this.tiles.splice(idx, 1);
+      this._puzzleMatrixDirty = true;
+    }
+  }
+
+  public invalidatePuzzleMatrix(): void {
+    this._puzzleMatrixDirty = true;
+  }
+
+  /**
+   * Shared puzzle-space-to-world matrix for all tiles in this group.
+   * Drawing every tile in the group with the same matrix and bitwise-identical
+   * puzzle-space seam vertices guarantees watertight GPU rasterization with zero cracks.
+   */
+  public getPuzzleMatrix(): Matrix2D {
+    if (this._puzzleMatrixDirty && this.tiles.length > 0) {
+      this.tiles[0].getPuzzleMatrixInto(this._puzzleMatrix);
+      this._puzzleMatrixDirty = false;
+    }
+    return this._puzzleMatrix;
+  }
+
+  /** Re-derives every tile's local-to-world matrix from the shared group transform to prevent drift. */
+  public syncTileMatrices(): void {
+    if (this.tiles.length <= 1) {
+      this._puzzleMatrixDirty = true;
+      return;
+    }
+    this._puzzleMatrixDirty = true;
+    this.getPuzzleMatrix();
+    this.applyPuzzleMatrixToTiles();
+  }
+
+  private applyPuzzleMatrixToTiles(): void {
+    const g = this._puzzleMatrix;
+    for (const tile of this.tiles) {
+      tile.setMatrixFromPuzzleMatrix(g);
+    }
   }
 
   public get isSelected(): boolean {
@@ -109,17 +150,28 @@ export class TileGroup {
     for (const tile of this.tiles) {
       tile.move(dx, dy);
     }
+    if (!this._puzzleMatrixDirty) {
+      this._puzzleMatrix.dx += dx;
+      this._puzzleMatrix.dy += dy;
+    }
   }
 
   public rotate(x: number, y: number, angleDeg: number): void {
+    if (this.tiles.length === 0) return;
     const m = new Matrix2D();
     m.translate(x, y);
     m.rotate(angleDeg);
     m.translate(-x, -y);
 
-    for (const tile of this.tiles) {
-      tile.rotate(m);
+    if (this.tiles.length === 1) {
+      this.tiles[0].rotate(m);
+      this._puzzleMatrixDirty = true;
+      return;
     }
+
+    const g = this.getPuzzleMatrix();
+    g.multiply(m, 'append');
+    this.applyPuzzleMatrixToTiles();
   }
 
   public unrotate(): void {
@@ -140,9 +192,15 @@ export class TileGroup {
     m.rotate((-rotation * 180) / Math.PI);
     m.translate(-center.x, -center.y);
 
-    for (const tile of this.tiles) {
-      tile.rotate(m);
+    if (this.tiles.length === 1) {
+      this.tiles[0].rotate(m);
+      this._puzzleMatrixDirty = true;
+      return;
     }
+
+    const g = this.getPuzzleMatrix();
+    g.multiply(m, 'append');
+    this.applyPuzzleMatrixToTiles();
   }
 
   public toggleSelection(): void {
@@ -275,6 +333,7 @@ export class TileGroup {
       tile1.tileGroup = null as unknown as TileGroup;
       tile2.tileGroup.addTile(tile1);
     }
+    tile2.tileGroup.syncTileMatrices();
 
     jigsaw.sendToBack(tile2.tileGroup);
     return true;

@@ -1083,6 +1083,7 @@ export class Jigsaw {
 
     const groupList: TileGroup[] = [];
     for (const g of groups.values()) {
+      g.syncTileMatrices();
       if (!g.box) groupList.push(g);
     }
     const boxList = Array.from(boxes.values());
