@@ -1,5 +1,6 @@
 import { calculateProgress, generateId, PreparedImageData } from './ImageUtils';
 import {
+  PuzzleBackgroundConfig,
   PuzzleWithImage,
   StorageEstimateInfo,
   StoredImage,
@@ -39,7 +40,8 @@ export interface PuzzleRepository {
     puzzleId: string,
     jgwBytes: ArrayBuffer,
     groupsLeft: number,
-    viewMatrix?: ViewMatrixTuple
+    viewMatrix?: ViewMatrixTuple,
+    background?: PuzzleBackgroundConfig
   ): Promise<StoredPuzzleMeta | null>;
   renamePuzzle(puzzleId: string, newTitle: string): Promise<StoredPuzzleMeta | null>;
   listPuzzles(): Promise<StoredPuzzleListItem[]>;
@@ -287,7 +289,8 @@ export class IndexedDbPuzzleRepository implements PuzzleRepository {
     puzzleId: string,
     jgwBytes: ArrayBuffer,
     groupsLeft: number,
-    viewMatrix?: ViewMatrixTuple
+    viewMatrix?: ViewMatrixTuple,
+    background?: PuzzleBackgroundConfig
   ): Promise<StoredPuzzleMeta | null> {
     const db = await this.openDb();
     const tx = db.transaction([STORE_PUZZLES, STORE_STATES], 'readwrite');
@@ -309,6 +312,7 @@ export class IndexedDbPuzzleRepository implements PuzzleRepository {
       puzzleId,
       jgwBytes,
       viewMatrix,
+      background,
     } satisfies StoredPuzzleState);
     await txDone(tx);
     return updated;

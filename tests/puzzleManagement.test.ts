@@ -3,6 +3,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { HELP_SECTIONS } from '../src/ui/HelpModal';
+import {
+  BACKGROUND_PRESETS,
+  computeImageColorStats,
+  getBackgroundPreset,
+  isValidBackgroundPresetId,
+  recommendBackgroundPreset,
+} from '../src/core/Background';
 import { BinaryWriter } from '../src/core/BinaryIO';
 import { Bounds } from '../src/core/Bounds';
 import { Box } from '../src/core/Box';
@@ -86,7 +93,8 @@ test('PuzzleBundle (.jgwz) export and import preserves manifest, .jgw bytes, and
     jgwBytes,
     imageBlob,
     'Alpen.jpg',
-    [1, 0, 0, 1, 12.5, -4.25]
+    [1, 0, 0, 1, 12.5, -4.25],
+    { preset: 'linen-warm' }
   );
 
   assert.equal(downloadName, 'Alpen Panorama.jgwz');
@@ -98,6 +106,7 @@ test('PuzzleBundle (.jgwz) export and import preserves manifest, .jgw bytes, and
   assert.equal(imported.manifest.ny, 15);
   assert.equal(imported.manifest.attribution?.license, 'CC BY-SA 4.0');
   assert.deepEqual(imported.manifest.viewMatrix, [1, 0, 0, 1, 12.5, -4.25]);
+  assert.deepEqual(imported.manifest.background, { preset: 'linen-warm' });
   assert.deepEqual(new Uint8Array(imported.jgwBytes), jgwBytes);
   assert.deepEqual(new Uint8Array(await imported.imageBlob.arrayBuffer()), imageBytes);
 });
@@ -833,4 +842,48 @@ test('Connected tiles share bitwise-identical puzzle-space seams and drift-free 
   const reloadedGroups = (reloaded as unknown as { _tileGroups: TileGroup[] })._tileGroups;
   assert.equal(reloadedGroups.length, 1);
   checkBitwiseSeamsAndMatrices(reloadedGroups[0]);
+});
+
+test('Background presets and automatic contrast recommendations adapt to image brightness and hue', () => {
+  assert.ok(BACKGROUND_PRESETS.length >= 6);
+  for (const preset of BACKGROUND_PRESETS) {
+    assert.equal(isValidBackgroundPresetId(preset.id), true);
+    assert.equal(getBackgroundPreset(preset.id).id, preset.id);
+  }
+  assert.equal(isValidBackgroundPresetId('non-existent'), false);
+
+  const makeSolidRgba = (r: number, g: number, b: number, count = 64): Uint8ClampedArray => {
+    const arr = new Uint8ClampedArray(count * 4);
+    for (let i = 0; i < count; i++) {
+      arr[i * 4] = r;
+      arr[i * 4 + 1] = g;
+      arr[i * 4 + 2] = b;
+      arr[i * 4 + 3] = 255;
+    }
+    return arr;
+  };
+
+  // Very dark night image -> light warm linen
+  const darkStats = computeImageColorStats(makeSolidRgba(24, 28, 40));
+  assert.ok(darkStats.meanLuminance < 0.2);
+  assert.equal(darkStats.darkRatio, 1);
+  assert.equal(recommendBackgroundPreset(darkStats), 'linen-warm');
+
+  // Bright snowy/pastel image -> dark slate felt
+  const brightStats = computeImageColorStats(makeSolidRgba(230, 235, 240));
+  assert.ok(brightStats.meanLuminance > 0.85);
+  assert.equal(brightStats.brightRatio, 1);
+  assert.equal(recommendBackgroundPreset(brightStats), 'felt-slate');
+
+  // Bright warm sunset/sand image -> deep petrol felt
+  const brightWarmStats = computeImageColorStats(makeSolidRgba(235, 195, 140));
+  assert.equal(recommendBackgroundPreset(brightWarmStats), 'felt-petrol');
+
+  // Medium green forest/meadow -> slate felt (avoids green-on-green)
+  const mediumGreenStats = computeImageColorStats(makeSolidRgba(90, 155, 95));
+  assert.equal(recommendBackgroundPreset(mediumGreenStats), 'felt-slate');
+
+  // Medium neutral/cool image -> classic green felt
+  const mediumNeutralStats = computeImageColorStats(makeSolidRgba(130, 138, 150));
+  assert.equal(recommendBackgroundPreset(mediumNeutralStats), 'felt-green');
 });

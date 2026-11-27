@@ -1268,6 +1268,140 @@ html, body, #app {
   font-weight: 600;
 }
 
+/* Background Surface Popover */
+.bg-popover {
+  position: fixed;
+  top: 52px;
+  right: 12px;
+  width: 316px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  z-index: 60;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bg-popover.hidden {
+  display: none;
+}
+
+.bg-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.bg-popover-close {
+  background: transparent;
+  border: none;
+  color: var(--text-dim);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.bg-popover-close:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+
+.bg-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.bg-preset-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid #313746;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.bg-preset-card:hover {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: #4d5870;
+}
+
+.bg-preset-card.active {
+  border-color: var(--accent);
+  background: rgba(74, 158, 255, 0.14);
+}
+
+.bg-preset-swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.12);
+}
+
+.bg-preset-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bg-solid-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid #313746;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.bg-solid-row.hidden {
+  display: none;
+}
+
+.bg-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #2b303d;
+}
+
+.bg-popover-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 6px;
+  border-top: 1px solid #2b303d;
+}
+
+.btn-sm {
+  font-size: 12px;
+  padding: 5px 10px;
+}
+
+.bg-auto-hint {
+  font-size: 11px;
+  color: var(--text-dim);
+  min-height: 14px;
+}
+
 .modal-help-card {
   height: 82vh;
   max-height: 760px;

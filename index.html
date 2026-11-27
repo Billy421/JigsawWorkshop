@@ -49,8 +49,29 @@
         </div>
         <div class="toolbar-spacer"></div>
         <span id="save-status" class="save-status hidden"></span>
+        <button id="btn-background" class="btn" title="Tischoberfläche, Beleuchtung &amp; Auto-Kontrast wählen">Unterlage</button>
         <button id="btn-help" class="btn btn-help" title="Online-Hilfe öffnen (F1 oder ?)">? Hilfe</button>
       </header>
+
+      <div id="background-popover" class="bg-popover hidden" role="dialog" aria-label="Tischoberfläche &amp; Hintergrund">
+        <div class="bg-popover-header">
+          <span>Tischoberfläche</span>
+          <button type="button" id="btn-bg-close" class="bg-popover-close" aria-label="Schließen">×</button>
+        </div>
+        <div id="bg-preset-grid" class="bg-preset-grid"></div>
+        <div id="bg-solid-row" class="bg-solid-row hidden">
+          <label for="bg-solid-color">Hintergrundfarbe</label>
+          <input type="color" id="bg-solid-color" />
+        </div>
+        <div class="bg-options">
+          <label class="check-field compact"><input type="checkbox" id="chk-bg-vignette" /> Tischbeleuchtung (Vignette)</label>
+          <label class="check-field compact"><input type="checkbox" id="chk-bg-autocontrast" /> Auto-Kontrast bei neuen Puzzles</label>
+        </div>
+        <div class="bg-popover-footer">
+          <button type="button" id="btn-bg-auto-now" class="btn btn-sm">Auto-Kontrast für aktuelles Bild</button>
+          <span id="bg-auto-hint" class="bg-auto-hint"></span>
+        </div>
+      </div>
 
       <main class="canvas-wrap">
         <canvas id="gl-canvas"></canvas>

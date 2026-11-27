@@ -1,6 +1,6 @@
 import { extensionForMime, sanitizeFileName } from './ImageUtils';
 import { createZip, parseZip } from './SimpleZip';
-import { ImageAttribution, StoredPuzzleMeta, ViewMatrixTuple } from './types';
+import { ImageAttribution, PuzzleBackgroundConfig, StoredPuzzleMeta, ViewMatrixTuple } from './types';
 
 export interface JgwzManifest {
   formatVersion: 1;
@@ -14,6 +14,7 @@ export interface JgwzManifest {
   ny: number;
   groupsLeft: number;
   viewMatrix?: ViewMatrixTuple;
+  background?: PuzzleBackgroundConfig;
   attribution?: ImageAttribution;
 }
 
@@ -28,7 +29,8 @@ export async function exportPuzzleBundle(
   jgwBytes: Uint8Array,
   imageBlob: Blob,
   imageFileName: string,
-  viewMatrix?: ViewMatrixTuple
+  viewMatrix?: ViewMatrixTuple,
+  background?: PuzzleBackgroundConfig
 ): Promise<{ bytes: Uint8Array; downloadName: string }> {
   const mime = imageBlob.type || 'image/jpeg';
   const ext = extensionForMime(mime);
@@ -46,6 +48,7 @@ export async function exportPuzzleBundle(
     ny: meta.ny,
     groupsLeft: meta.groupsLeft,
     viewMatrix,
+    background,
     attribution: meta.attribution,
   };
 

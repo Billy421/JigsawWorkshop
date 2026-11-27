@@ -1,3 +1,6 @@
+import type { BackgroundPresetId } from '../core/Background';
+import type { Color } from '../core/types';
+
 export type ImageProvider =
   | 'local'
   | 'sample'
@@ -45,6 +48,11 @@ export interface StoredImageSummary {
 
 export type ViewMatrixTuple = [number, number, number, number, number, number];
 
+export interface PuzzleBackgroundConfig {
+  preset: BackgroundPresetId;
+  solidColor?: Color;
+}
+
 export interface StoredPuzzleMeta {
   id: string;
   title: string;
@@ -71,6 +79,7 @@ export interface StoredPuzzleState {
   puzzleId: string;
   jgwBytes: ArrayBuffer;
   viewMatrix?: ViewMatrixTuple;
+  background?: PuzzleBackgroundConfig;
 }
 
 export interface PuzzleWithImage {

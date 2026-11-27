@@ -8,6 +8,7 @@ import { TileGroup } from './TileGroup';
 import { TilePathMethod } from './TilePathMethod';
 import { Color, Matrix2D, Point, Rect, rgba } from './types';
 import { PrimitiveRenderer } from '../gl/PrimitiveRenderer';
+import { BackgroundRenderer } from '../gl/BackgroundRenderer';
 import { RenderContext } from '../gl/RenderContext';
 import { Texture } from '../gl/Texture';
 
@@ -401,15 +402,18 @@ export class Jigsaw {
     showBoxBackground: boolean
   ): void {
     const gl = context.gl;
-    const backColor = Settings.instance.backColor;
-    gl.clearColor(backColor.r / 255, backColor.g / 255, backColor.b / 255, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+    BackgroundRenderer.drawSurface(
+      gl,
+      context.viewportWidth,
+      context.viewportHeight,
+      context.invViewMatrix ?? undefined
+    );
 
     if (showImage) {
       const texture = this.getImageTexture(gl);
       const w = this.nx * this.width;
       const h = this.ny * this.height;
-      const alpha = backColor.a / 255;
+      const alpha = Settings.instance.backColor.a / 255;
       texture.draw(context, 0, 0, w, h, 0, w / this.image.width, 0, h / this.image.height, alpha);
     }
 

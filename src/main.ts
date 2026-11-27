@@ -1,4 +1,10 @@
 import './style.css';
+import {
+  BACKGROUND_PRESETS,
+  getBackgroundPreset,
+  isValidBackgroundPresetId,
+  recommendBackgroundPresetForImage,
+} from './core/Background';
 import { Bounds } from './core/Bounds';
 import { Jigsaw, resizeImageIfTooBig } from './core/Jigsaw';
 import { Settings } from './core/Settings';
@@ -22,6 +28,7 @@ import {
   mat4Translation,
   rgba,
 } from './core/types';
+import { BackgroundRenderer } from './gl/BackgroundRenderer';
 import { PrimitiveRenderer } from './gl/PrimitiveRenderer';
 import { RenderContext } from './gl/RenderContext';
 import {
@@ -33,7 +40,7 @@ import {
 } from './storage/ImageUtils';
 import { exportPuzzleBundle, importPuzzleBundle } from './storage/PuzzleBundle';
 import { IndexedDbPuzzleRepository } from './storage/PuzzleRepository';
-import { StoredImage, StoredPuzzleMeta, ViewMatrixTuple } from './storage/types';
+import { PuzzleBackgroundConfig, StoredImage, StoredPuzzleMeta, StoredPuzzleState, ViewMatrixTuple } from './storage/types';
 import { HelpModal } from './ui/HelpModal';
 import { LibraryModal } from './ui/LibraryModal';
 import { CreatePuzzleRequest, NewPuzzleModal } from './ui/NewPuzzleModal';
@@ -379,6 +386,9 @@ class JigsawApp {
 
     // Colors modal
     document.getElementById('btn-colors')!.addEventListener('click', () => this.openColorsModal());
+
+    // Background surface popover
+    this.initBackgroundPopover();
   }
 
   private getViewMatrixTuple(): ViewMatrixTuple {
@@ -390,10 +400,34 @@ class JigsawApp {
     this.viewMatrix = new Matrix2D(tuple[0], tuple[1], tuple[2], tuple[3], tuple[4], tuple[5]);
   }
 
+  private getCurrentBackgroundConfig(): PuzzleBackgroundConfig {
+    const preset = Settings.instance.backgroundPreset;
+    if (preset === 'solid') {
+      const c = Settings.instance.backColor;
+      return { preset, solidColor: { r: c.r, g: c.g, b: c.b, a: c.a } };
+    }
+    return { preset };
+  }
+
+  private applyBackgroundConfig(bg?: PuzzleBackgroundConfig): void {
+    if (!bg || !isValidBackgroundPresetId(bg.preset)) return;
+    Settings.instance.backgroundPreset = bg.preset;
+    if (bg.preset === 'solid' && bg.solidColor) {
+      const prevA = Settings.instance.backColor.a;
+      Settings.instance.backColor = rgba(bg.solidColor.r, bg.solidColor.g, bg.solidColor.b, prevA);
+    }
+    this.refreshBackgroundPopover();
+  }
+
   private async createAndStorePuzzle(req: CreatePuzzleRequest): Promise<void> {
     await this.flushAutoSave();
 
     const canvasImg = resizeImageIfTooBig(req.imgElement, this.maxTextureSize);
+    if (Settings.instance.autoContrastBackground) {
+      const { presetId } = recommendBackgroundPresetForImage(canvasImg);
+      Settings.instance.backgroundPreset = presetId;
+      this.refreshBackgroundPopover();
+    }
     const jgwName = `${sanitizeFileName(req.title, 'puzzle')}.jgw`;
     TilePathMethod.newRandom();
     const jigsaw = Jigsaw.createNew(
@@ -437,6 +471,7 @@ class JigsawApp {
       puzzleId,
       jgwBytes: bufferCopy,
       viewMatrix: this.getViewMatrixTuple(),
+      background: this.getCurrentBackgroundConfig(),
     });
     await this.repo.setLastOpenedPuzzleId(puzzleId);
     this.isDirty = false;
@@ -459,6 +494,7 @@ class JigsawApp {
       this.currentPuzzleId = loaded.meta.id;
       this.currentPuzzleMeta = loaded.meta;
       this.currentStoredImage = loaded.image;
+      this.applyBackgroundConfig(loaded.state.background);
       this.setJigsaw(jigsaw, loaded.state.viewMatrix);
 
       await this.repo.setLastOpenedPuzzleId(loaded.meta.id);
@@ -545,12 +581,14 @@ class JigsawApp {
       this.currentPuzzleId = puzzleId;
       this.currentPuzzleMeta = meta;
       this.currentStoredImage = storedImage;
+      this.applyBackgroundConfig(manifest.background);
       this.setJigsaw(jigsaw, manifest.viewMatrix);
 
       await this.repo.savePuzzle(meta, {
         puzzleId,
         jgwBytes,
         viewMatrix: manifest.viewMatrix ?? this.getViewMatrixTuple(),
+        background: manifest.background ?? this.getCurrentBackgroundConfig(),
       });
       await this.repo.setLastOpenedPuzzleId(puzzleId);
       this.isDirty = false;
@@ -709,6 +747,7 @@ class JigsawApp {
         puzzleId,
         jgwBytes: buffer,
         viewMatrix: this.getViewMatrixTuple(),
+        background: this.getCurrentBackgroundConfig(),
       });
       await this.repo.setLastOpenedPuzzleId(puzzleId);
       this.isDirty = false;
@@ -760,7 +799,7 @@ class JigsawApp {
     this.scheduleAutoSave();
   }
 
-  private buildCurrentSnapshot(): { meta: StoredPuzzleMeta; state: { puzzleId: string; jgwBytes: ArrayBuffer; viewMatrix: ViewMatrixTuple } } | null {
+  private buildCurrentSnapshot(): { meta: StoredPuzzleMeta; state: StoredPuzzleState } | null {
     if (!this.jigsaw || !this.currentPuzzleId || !this.currentPuzzleMeta) return null;
     const bytes = this.jigsaw.serialize();
     const bufferCopy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
@@ -777,6 +816,7 @@ class JigsawApp {
         puzzleId: this.currentPuzzleId,
         jgwBytes: bufferCopy,
         viewMatrix: this.getViewMatrixTuple(),
+        background: this.getCurrentBackgroundConfig(),
       },
     };
   }
@@ -800,7 +840,8 @@ class JigsawApp {
           this.currentPuzzleId,
           bufferCopy,
           this.jigsaw.getTileGroupsLeft(),
-          this.getViewMatrixTuple()
+          this.getViewMatrixTuple(),
+          this.getCurrentBackgroundConfig()
         );
         if (updated) this.currentPuzzleMeta = updated;
       }
@@ -881,7 +922,8 @@ class JigsawApp {
         bytes,
         this.currentStoredImage.blob,
         this.currentStoredImage.fileName,
-        this.getViewMatrixTuple()
+        this.getViewMatrixTuple(),
+        this.getCurrentBackgroundConfig()
       );
       this.triggerDownload(new Blob([zipBytes as BufferSource], { type: 'application/zip' }), downloadName);
       return;
@@ -893,7 +935,8 @@ class JigsawApp {
       new Uint8Array(loaded.state.jgwBytes),
       loaded.image.blob,
       loaded.image.fileName,
-      loaded.state.viewMatrix
+      loaded.state.viewMatrix,
+      loaded.state.background
     );
     this.triggerDownload(new Blob([zipBytes as BufferSource], { type: 'application/zip' }), downloadName);
   }
@@ -1102,7 +1145,7 @@ class JigsawApp {
       return;
     }
     const looseCount = this.jigsaw.getTileGroupsCount();
-    const backColor = Settings.instance.backColor;
+    const backColor = Settings.instance.getEffectiveBackColor();
     const counts = this.jigsaw.getBoxCounts();
     let key = `drop:${this.dropTargetBoxId ?? ''}|0:${looseCount}:${backColor.r},${backColor.g},${backColor.b};`;
     for (let i = 0; i < 9; i++) {
@@ -1489,7 +1532,7 @@ class JigsawApp {
         this.newPuzzleModal.refreshPiecesPreview();
         return;
       }
-      const hadOpenModal = ['#modal-new', '#modal-library', '#modal-jgw-image', '#modal-colors', '#modal-help'].some((sel) => {
+      const hadOpenModal = ['#modal-new', '#modal-library', '#modal-jgw-image', '#modal-colors', '#modal-help', '#background-popover'].some((sel) => {
         const el = document.querySelector(sel);
         return Boolean(el && !el.classList.contains('hidden'));
       });
@@ -1498,6 +1541,7 @@ class JigsawApp {
       this.helpModal.close();
       this.closeJgwImageModal();
       document.getElementById('modal-colors')?.classList.add('hidden');
+      this.closeBackgroundPopover();
       if (!hadOpenModal && this.dropTargetBoxId !== null) {
         this.setDropTargetBox(null);
       }
@@ -1755,7 +1799,7 @@ class JigsawApp {
       );
       const scale = Math.max(Math.abs(this.viewMatrix.m11), Math.abs(this.viewMatrix.m22), 1e-4);
       viewBounds.addMargin(24 / scale);
-      const context = new RenderContext(gl, proj, view, width, height, viewBounds);
+      const context = new RenderContext(gl, proj, view, width, height, viewBounds, inv);
 
       const liftedGroups = this.jigsaw.getLiftedGroups();
       const isAutoScrolling = Math.abs(this.tdx) >= 1e-6 || Math.abs(this.tdy) >= 1e-6;
@@ -1800,9 +1844,7 @@ class JigsawApp {
         this.jigsaw.drawDynamicOverlay(context, this.showCutLines, this.showConnections, liftedGroups);
       }
     } else {
-      const bc = Settings.instance.backColor;
-      gl.clearColor(bc.r / 255, bc.g / 255, bc.b / 255, 1);
-      gl.clear(gl.COLOR_BUFFER_BIT);
+      BackgroundRenderer.drawSurface(gl, width, height);
     }
 
     // Marquee selection rectangle
@@ -1962,7 +2004,16 @@ class JigsawApp {
       body.appendChild(row);
     };
 
-    addColorRow('Hintergrund / Bild-Deckkraft', () => Settings.instance.backColor, (c) => (Settings.instance.backColor = c));
+    addColorRow('Hintergrund / Bild-Deckkraft', () => Settings.instance.backColor, (c) => {
+      const prev = Settings.instance.backColor;
+      const rgbChanged = c.r !== prev.r || c.g !== prev.g || c.b !== prev.b;
+      Settings.instance.backColor = c;
+      if (rgbChanged && Settings.instance.backgroundPreset !== 'solid') {
+        Settings.instance.backgroundPreset = 'solid';
+      }
+      if (rgbChanged) this.markDirty();
+      this.refreshBackgroundPopover();
+    });
     for (let i = 1; i <= 9; i++) {
       const idx = i;
       addColorRow(`Box ${idx}`, () => Settings.instance.getBoxColor(idx), (c) => Settings.instance.setBoxColor(idx, c));
@@ -1978,6 +2029,130 @@ class JigsawApp {
     }
 
     document.getElementById('modal-colors')!.classList.remove('hidden');
+  }
+
+  // --- Background Surface Popover ---
+  private initBackgroundPopover(): void {
+    const btn = document.getElementById('btn-background')!;
+    const popover = document.getElementById('background-popover')!;
+    const closeBtn = document.getElementById('btn-bg-close')!;
+    const solidColorInp = document.getElementById('bg-solid-color') as HTMLInputElement;
+    const chkVignette = document.getElementById('chk-bg-vignette') as HTMLInputElement;
+    const chkAuto = document.getElementById('chk-bg-autocontrast') as HTMLInputElement;
+    const btnAutoNow = document.getElementById('btn-bg-auto-now') as HTMLButtonElement;
+
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (popover.classList.contains('hidden')) {
+        this.openBackgroundPopover();
+      } else {
+        this.closeBackgroundPopover();
+      }
+    });
+
+    closeBtn.addEventListener('click', () => this.closeBackgroundPopover());
+
+    document.addEventListener('pointerdown', (e) => {
+      if (popover.classList.contains('hidden')) return;
+      const target = e.target as Node | null;
+      if (target && (popover.contains(target) || btn.contains(target))) return;
+      this.closeBackgroundPopover();
+    });
+
+    solidColorInp.addEventListener('input', () => {
+      const prevA = Settings.instance.backColor.a;
+      Settings.instance.backColor = hexToColor(solidColorInp.value, prevA);
+      Settings.instance.backgroundPreset = 'solid';
+      this.markDirty();
+      this.refreshBackgroundPopover();
+      this.draw();
+    });
+
+    chkVignette.addEventListener('change', () => {
+      Settings.instance.backgroundVignette = chkVignette.checked;
+      this.draw();
+    });
+
+    chkAuto.addEventListener('change', () => {
+      Settings.instance.autoContrastBackground = chkAuto.checked;
+    });
+
+    btnAutoNow.addEventListener('click', () => {
+      if (!this.jigsaw) return;
+      const { presetId, stats } = recommendBackgroundPresetForImage(this.jigsaw.image);
+      Settings.instance.backgroundPreset = presetId;
+      const preset = getBackgroundPreset(presetId);
+      const hintEl = document.getElementById('bg-auto-hint');
+      if (hintEl) {
+        const lumaPct = Math.round(stats.meanLuminance * 100);
+        hintEl.textContent = `Bildhelligkeit ${lumaPct} % → ${preset.label} gewählt`;
+      }
+      this.markDirty();
+      this.refreshBackgroundPopover();
+      this.draw();
+    });
+
+    this.refreshBackgroundPopover();
+  }
+
+  private openBackgroundPopover(): void {
+    const hintEl = document.getElementById('bg-auto-hint');
+    if (hintEl) hintEl.textContent = '';
+    this.refreshBackgroundPopover();
+    document.getElementById('background-popover')?.classList.remove('hidden');
+  }
+
+  private closeBackgroundPopover(): void {
+    document.getElementById('background-popover')?.classList.add('hidden');
+  }
+
+  private refreshBackgroundPopover(): void {
+    const grid = document.getElementById('bg-preset-grid');
+    if (!grid) return;
+    const settings = Settings.instance;
+    const activeId = settings.backgroundPreset;
+
+    grid.innerHTML = '';
+    for (const preset of BACKGROUND_PRESETS) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'bg-preset-card' + (preset.id === activeId ? ' active' : '');
+      card.title = preset.description;
+
+      const swatch = document.createElement('span');
+      swatch.className = 'bg-preset-swatch';
+      swatch.style.background =
+        preset.id === 'solid' ? colorToHex(settings.backColor) : preset.swatchCss;
+
+      const label = document.createElement('span');
+      label.className = 'bg-preset-name';
+      label.textContent = preset.label;
+
+      card.appendChild(swatch);
+      card.appendChild(label);
+      card.addEventListener('click', () => {
+        settings.backgroundPreset = preset.id;
+        const hintEl = document.getElementById('bg-auto-hint');
+        if (hintEl) hintEl.textContent = '';
+        this.markDirty();
+        this.refreshBackgroundPopover();
+        this.draw();
+      });
+      grid.appendChild(card);
+    }
+
+    const solidRow = document.getElementById('bg-solid-row');
+    const solidColorInp = document.getElementById('bg-solid-color') as HTMLInputElement | null;
+    if (solidRow) solidRow.classList.toggle('hidden', activeId !== 'solid');
+    if (solidColorInp) solidColorInp.value = colorToHex(settings.backColor);
+
+    const chkVignette = document.getElementById('chk-bg-vignette') as HTMLInputElement | null;
+    const chkAuto = document.getElementById('chk-bg-autocontrast') as HTMLInputElement | null;
+    const btnAutoNow = document.getElementById('btn-bg-auto-now') as HTMLButtonElement | null;
+
+    if (chkVignette) chkVignette.checked = settings.backgroundVignette;
+    if (chkAuto) chkAuto.checked = settings.autoContrastBackground;
+    if (btnAutoNow) btnAutoNow.disabled = !this.jigsaw;
   }
 }
 

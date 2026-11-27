@@ -9,6 +9,7 @@ export class RenderContext {
   public readonly viewportWidth: number;
   public readonly viewportHeight: number;
   public readonly viewBounds: Bounds | null;
+  public readonly invViewMatrix: Matrix2D | null;
 
   private readonly _modelMat = new Float32Array(16);
   private readonly _mvpMat = new Float32Array(16);
@@ -21,7 +22,8 @@ export class RenderContext {
     view: Float32Array,
     viewportWidth: number,
     viewportHeight: number,
-    viewBounds: Bounds | null = null
+    viewBounds: Bounds | null = null,
+    invViewMatrix: Matrix2D | null = null
   ) {
     this.gl = gl;
     this.projection = projection;
@@ -30,6 +32,7 @@ export class RenderContext {
     this.viewportWidth = viewportWidth;
     this.viewportHeight = viewportHeight;
     this.viewBounds = viewBounds;
+    this.invViewMatrix = invViewMatrix;
   }
 
   public isVisible(bounds: Bounds | null): boolean {

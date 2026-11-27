@@ -153,6 +153,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
         bullets: [
           'Alles: Passt den Zoom so an, dass alle freien Teile und belegten Boxen vollständig sichtbar sind.',
           '1:1: Setzt den Zoom exakt auf die Originalgröße (100 %) rund um die Bildschirmmitte.',
+          'Unterlage: Öffnet die Auswahl für Tischoberflächen (z. B. Schiefer-Filz, Filz Grün, Filz Petrol, Leinen Sand, Eiche Hell, Nussbaum oder Einfarbig), optionale Tischbeleuchtung (Vignette) sowie den automatischen Kontrast für neue und aktuelle Puzzles. Die gewählte Unterlage wird zusammen mit jedem Puzzle gespeichert.',
         ],
       },
     ],
@@ -238,7 +239,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     icon: '🧩',
     title: 'Stanzformen & Extras',
     subtitle: 'Form-Editor, .jpt-Vorlagen und erweiterte Optionen',
-    keywords: ['stanzform', 'stil', 'editor', 'jpt', 'classic', 'one point', 'experimental', 'cheat', 'hinweis', 'ränder', 'ausrichten', 'farben', 'perf'],
+    keywords: ['stanzform', 'stil', 'editor', 'jpt', 'classic', 'one point', 'experimental', 'cheat', 'hinweis', 'ränder', 'ausrichten', 'farben', 'perf', 'unterlage', 'hintergrund', 'filz', 'holz', 'leinen', 'vignette', 'kontrast'],
     blocks: [
       {
         heading: 'Stanzform-Editor (.jpt)',

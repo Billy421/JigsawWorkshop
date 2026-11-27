@@ -1,3 +1,9 @@
+import {
+  BackgroundPresetId,
+  DEFAULT_BACKGROUND_PRESET,
+  getBackgroundPreset,
+  isValidBackgroundPresetId,
+} from './Background';
 import { Color, rgba } from './types';
 
 const STORAGE_KEY = 'JigsawWeb.Settings.v1';
@@ -42,6 +48,9 @@ function matchesPalette(colors: Color[], palette: readonly Color[]): boolean {
 
 interface PersistedSettings {
   backColor: Color;
+  backgroundPreset: BackgroundPresetId;
+  backgroundVignette: boolean;
+  autoContrastBackground: boolean;
   showCutLines: boolean;
   boxColors: Color[];
   moveTilesToGrid: boolean;
@@ -57,6 +66,9 @@ export class Settings {
   }
 
   private _backColor: Color = rgba(164, 164, 169, 100);
+  private _backgroundPreset: BackgroundPresetId = DEFAULT_BACKGROUND_PRESET;
+  private _backgroundVignette = true;
+  private _autoContrastBackground = true;
   private _showCutLines = true;
   private _boxColors: Color[] = cloneDefaultBoxColors();
   private _moveTilesToGrid = true;
@@ -80,6 +92,15 @@ export class Settings {
       if (!raw) return;
       const data = JSON.parse(raw) as Partial<PersistedSettings>;
       if (data.backColor) this._backColor = data.backColor;
+      if (isValidBackgroundPresetId(data.backgroundPreset)) {
+        this._backgroundPreset = data.backgroundPreset;
+      }
+      if (typeof data.backgroundVignette === 'boolean') {
+        this._backgroundVignette = data.backgroundVignette;
+      }
+      if (typeof data.autoContrastBackground === 'boolean') {
+        this._autoContrastBackground = data.autoContrastBackground;
+      }
       if (typeof data.showCutLines === 'boolean') this._showCutLines = data.showCutLines;
       if (Array.isArray(data.boxColors) && data.boxColors.length === 9) {
         this._boxColors = matchesPalette(data.boxColors, LEGACY_DEFAULT_BOX_COLORS)
@@ -99,6 +120,9 @@ export class Settings {
     try {
       const data: PersistedSettings = {
         backColor: this._backColor,
+        backgroundPreset: this._backgroundPreset,
+        backgroundVignette: this._backgroundVignette,
+        autoContrastBackground: this._autoContrastBackground,
         showCutLines: this._showCutLines,
         boxColors: this._boxColors,
         moveTilesToGrid: this._moveTilesToGrid,
@@ -114,6 +138,24 @@ export class Settings {
 
   public get backColor(): Color { return this._backColor; }
   public set backColor(v: Color) { this._backColor = v; this.save(); }
+
+  public get backgroundPreset(): BackgroundPresetId { return this._backgroundPreset; }
+  public set backgroundPreset(v: BackgroundPresetId) { this._backgroundPreset = v; this.save(); }
+
+  public get backgroundVignette(): boolean { return this._backgroundVignette; }
+  public set backgroundVignette(v: boolean) { this._backgroundVignette = v; this.save(); }
+
+  public get autoContrastBackground(): boolean { return this._autoContrastBackground; }
+  public set autoContrastBackground(v: boolean) { this._autoContrastBackground = v; this.save(); }
+
+  /** Representative RGB color of the active background (preset or custom solid color), keeping backColor.a for image opacity. */
+  public getEffectiveBackColor(): Color {
+    if (this._backgroundPreset === 'solid') {
+      return this._backColor;
+    }
+    const preset = getBackgroundPreset(this._backgroundPreset);
+    return rgba(preset.baseColor.r, preset.baseColor.g, preset.baseColor.b, this._backColor.a);
+  }
 
   public get showCutLines(): boolean { return this._showCutLines; }
   public set showCutLines(v: boolean) { this._showCutLines = v; this.save(); }
