@@ -16,8 +16,16 @@
         <div class="toolbar-sep"></div>
 
         <div class="toolbar-group">
-          <button id="btn-view-all" class="btn" title="Alles anzeigen" disabled>Alles</button>
-          <button id="btn-view-1to1" class="btn" title="Zoom 1:1" disabled>1:1</button>
+          <div class="btn-segment" role="group" aria-label="Ansicht">
+            <button id="btn-view-all" class="btn btn-view-all" title="Alles anzeigen (Übersicht)" disabled>
+              <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M2.25 6V3.25c0-.55.45-1 1-1H6M10 2.25h2.75c.55 0 1 .45 1 1V6M13.75 10v2.75c0 .55-.45 1-1 1H10M6 13.75H3.25c-.55 0-1-.45-1-1V10" />
+                <rect x="5.5" y="5.5" width="5" height="5" rx="1" />
+              </svg>
+              <span>Alles</span>
+            </button>
+            <button id="btn-view-1to1" class="btn btn-view-1to1" title="Zoom 1:1 (Originalgröße)" disabled>1:1</button>
+          </div>
           <div id="box-buttons" class="box-buttons"></div>
         </div>
 
