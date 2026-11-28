@@ -845,7 +845,7 @@ test('Connected tiles share bitwise-identical puzzle-space seams and drift-free 
 });
 
 test('Background presets and automatic contrast recommendations adapt to image brightness and hue', () => {
-  assert.ok(BACKGROUND_PRESETS.length >= 6);
+  assert.equal(BACKGROUND_PRESETS.length, 15);
   for (const preset of BACKGROUND_PRESETS) {
     assert.equal(isValidBackgroundPresetId(preset.id), true);
     assert.equal(getBackgroundPreset(preset.id).id, preset.id);
@@ -863,27 +863,43 @@ test('Background presets and automatic contrast recommendations adapt to image b
     return arr;
   };
 
-  // Very dark night image -> light warm linen
-  const darkStats = computeImageColorStats(makeSolidRgba(24, 28, 40));
-  assert.ok(darkStats.meanLuminance < 0.2);
-  assert.equal(darkStats.darkRatio, 1);
-  assert.equal(recommendBackgroundPreset(darkStats), 'linen-warm');
+  // Very dark cool night image -> light warm birch
+  const darkCoolStats = computeImageColorStats(makeSolidRgba(20, 26, 48));
+  assert.ok(darkCoolStats.meanLuminance < 0.2);
+  assert.equal(darkCoolStats.darkRatio, 1);
+  assert.equal(recommendBackgroundPreset(darkCoolStats), 'wood-birch');
 
-  // Bright snowy/pastel image -> dark slate felt
-  const brightStats = computeImageColorStats(makeSolidRgba(230, 235, 240));
+  // Very dark warm chiaroscuro painting -> neutral watercolor paper
+  const darkWarmStats = computeImageColorStats(makeSolidRgba(45, 28, 18));
+  assert.equal(recommendBackgroundPreset(darkWarmStats), 'paper-coldpress');
+
+  // Dark warm-toned image -> light travertine stone
+  const darkMidWarmStats = computeImageColorStats(makeSolidRgba(105, 85, 65));
+  assert.equal(recommendBackgroundPreset(darkMidWarmStats), 'stone-travertine');
+
+  // Bright neutral snowy image -> dark slate stone
+  const brightStats = computeImageColorStats(makeSolidRgba(232, 234, 236));
   assert.ok(brightStats.meanLuminance > 0.85);
   assert.equal(brightStats.brightRatio, 1);
-  assert.equal(recommendBackgroundPreset(brightStats), 'felt-slate');
+  assert.equal(recommendBackgroundPreset(brightStats), 'stone-slate');
 
-  // Bright warm sunset/sand image -> deep petrol felt
+  // Bright warm sunset/sand image -> deep navy felt
   const brightWarmStats = computeImageColorStats(makeSolidRgba(235, 195, 140));
-  assert.equal(recommendBackgroundPreset(brightWarmStats), 'felt-petrol');
+  assert.equal(recommendBackgroundPreset(brightWarmStats), 'felt-navy');
 
-  // Medium green forest/meadow -> slate felt (avoids green-on-green)
+  // Medium-dark cool blue image -> warm cork
+  const medDarkCoolStats = computeImageColorStats(makeSolidRgba(92, 112, 140));
+  assert.equal(recommendBackgroundPreset(medDarkCoolStats), 'cork-warm');
+
+  // Medium green forest/meadow -> burgundy felt (complementary contrast)
   const mediumGreenStats = computeImageColorStats(makeSolidRgba(90, 155, 95));
-  assert.equal(recommendBackgroundPreset(mediumGreenStats), 'felt-slate');
+  assert.equal(recommendBackgroundPreset(mediumGreenStats), 'felt-burgundy');
 
-  // Medium neutral/cool image -> classic green felt
-  const mediumNeutralStats = computeImageColorStats(makeSolidRgba(130, 138, 150));
+  // Medium blue lake/sky -> warm dark walnut
+  const mediumBlueStats = computeImageColorStats(makeSolidRgba(110, 138, 178));
+  assert.equal(recommendBackgroundPreset(mediumBlueStats), 'wood-walnut');
+
+  // Medium neutral image -> classic green felt
+  const mediumNeutralStats = computeImageColorStats(makeSolidRgba(136, 138, 142));
   assert.equal(recommendBackgroundPreset(mediumNeutralStats), 'felt-green');
 });

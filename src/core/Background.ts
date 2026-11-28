@@ -4,12 +4,31 @@ export type BackgroundPresetId =
   | 'felt-slate'
   | 'felt-green'
   | 'felt-petrol'
-  | 'linen-warm'
-  | 'wood-oak'
+  | 'felt-navy'
+  | 'felt-burgundy'
+  | 'mat-grid'
+  | 'stone-slate'
   | 'wood-walnut'
+  | 'wood-oak'
+  | 'cork-warm'
+  | 'linen-warm'
+  | 'stone-travertine'
+  | 'wood-birch'
+  | 'paper-coldpress'
   | 'solid';
 
-export type BackgroundKind = 'felt' | 'linen' | 'wood' | 'solid';
+export type BackgroundKind =
+  | 'felt'
+  | 'linen'
+  | 'wood'
+  | 'cork'
+  | 'mat'
+  | 'slate'
+  | 'travertine'
+  | 'birch'
+  | 'paper'
+  | 'solid';
+
 export type BackgroundTone = 'dark' | 'medium' | 'light' | 'custom';
 
 export interface BackgroundPreset {
@@ -59,14 +78,55 @@ export const BACKGROUND_PRESETS: readonly BackgroundPreset[] = [
     tileWorldSize: 320,
   },
   {
-    id: 'linen-warm',
-    label: 'Leinen Sand',
-    description: 'Helles, farbneutrales Leinen – starker Kontrast für dunkle Motive',
-    kind: 'linen',
-    tone: 'light',
-    baseColor: rgba(206, 199, 187, 255),
-    swatchCss: 'radial-gradient(circle at 35% 30%, #dbd4c8, #bcb4a6)',
-    tileWorldSize: 260,
+    id: 'felt-navy',
+    label: 'Filz Nachtblau',
+    description: 'Ruhiges Marineblau – starker Kontrast für goldene & warme Motive',
+    kind: 'felt',
+    tone: 'dark',
+    baseColor: rgba(40, 56, 78, 255),
+    swatchCss: 'radial-gradient(circle at 35% 30%, #334865, #1f2d40)',
+    tileWorldSize: 320,
+  },
+  {
+    id: 'felt-burgundy',
+    label: 'Filz Bordeaux',
+    description: 'Edler Spieltisch-Ton – kontrastreich für helle, grüne & goldene Motive',
+    kind: 'felt',
+    tone: 'dark',
+    baseColor: rgba(86, 45, 55, 255),
+    swatchCss: 'radial-gradient(circle at 35% 30%, #6b3844, #45222b)',
+    tileWorldSize: 320,
+  },
+  {
+    id: 'mat-grid',
+    label: 'Schneidematte',
+    description: 'Bastelmatte mit hauchfeinem Hilfsraster zum Ausrichten',
+    kind: 'mat',
+    tone: 'dark',
+    baseColor: rgba(43, 63, 65, 255),
+    swatchCss:
+      'repeating-linear-gradient(0deg, rgba(160,210,205,0.16) 0 1px, transparent 1px 8px), repeating-linear-gradient(90deg, rgba(160,210,205,0.16) 0 1px, transparent 1px 8px), #2b3f41',
+    tileWorldSize: 320,
+  },
+  {
+    id: 'stone-slate',
+    label: 'Schieferstein',
+    description: 'Matte, moderne Steinoptik mit sehr ruhiger Maserung',
+    kind: 'slate',
+    tone: 'dark',
+    baseColor: rgba(62, 66, 72, 255),
+    swatchCss: 'linear-gradient(135deg, #4b5058 0%, #383c42 55%, #464b52 100%)',
+    tileWorldSize: 420,
+  },
+  {
+    id: 'wood-walnut',
+    label: 'Nussbaum',
+    description: 'Dunkler, wohnlicher Holztisch mit weicher Maserung',
+    kind: 'wood',
+    tone: 'dark',
+    baseColor: rgba(88, 69, 55, 255),
+    swatchCss: 'linear-gradient(180deg, #655041 0%, #524033 50%, #5d493a 100%)',
+    tileWorldSize: 520,
   },
   {
     id: 'wood-oak',
@@ -79,14 +139,54 @@ export const BACKGROUND_PRESETS: readonly BackgroundPreset[] = [
     tileWorldSize: 520,
   },
   {
-    id: 'wood-walnut',
-    label: 'Nussbaum',
-    description: 'Dunkler, wohnlicher Holztisch mit weicher Maserung',
-    kind: 'wood',
-    tone: 'dark',
-    baseColor: rgba(88, 69, 55, 255),
-    swatchCss: 'linear-gradient(180deg, #655041 0%, #524033 50%, #5d493a 100%)',
+    id: 'cork-warm',
+    label: 'Kork Natur',
+    description: 'Warme, matte Pinnwand-Struktur – gemütlich & griffig',
+    kind: 'cork',
+    tone: 'medium',
+    baseColor: rgba(158, 123, 86, 255),
+    swatchCss: 'radial-gradient(circle at 35% 30%, #ac8862, #8d6c49)',
+    tileWorldSize: 300,
+  },
+  {
+    id: 'linen-warm',
+    label: 'Leinen Sand',
+    description: 'Helles, farbneutrales Leinen – starker Kontrast für dunkle Motive',
+    kind: 'linen',
+    tone: 'light',
+    baseColor: rgba(206, 199, 187, 255),
+    swatchCss: 'radial-gradient(circle at 35% 30%, #dbd4c8, #bcb4a6)',
+    tileWorldSize: 260,
+  },
+  {
+    id: 'stone-travertine',
+    label: 'Travertin Hell',
+    description: 'Sanfter heller Naturstein – edle Alternative zu Leinen',
+    kind: 'travertine',
+    tone: 'light',
+    baseColor: rgba(215, 209, 196, 255),
+    swatchCss: 'linear-gradient(180deg, #dfd9cc 0%, #cec7b9 55%, #dad3c6 100%)',
+    tileWorldSize: 420,
+  },
+  {
+    id: 'wood-birch',
+    label: 'Birke Hell',
+    description: 'Sehr helles, ruhiges Skandi-Holz für dunkle Motive',
+    kind: 'birch',
+    tone: 'light',
+    baseColor: rgba(214, 199, 176, 255),
+    swatchCss: 'linear-gradient(180deg, #dfd1bc 0%, #cebe9f 55%, #d9cab2 100%)',
     tileWorldSize: 520,
+  },
+  {
+    id: 'paper-coldpress',
+    label: 'Aquarellpapier',
+    description: 'Feines, warmweißes Büttenpapier – maximal neutral für Nachtmotive',
+    kind: 'paper',
+    tone: 'light',
+    baseColor: rgba(227, 223, 214, 255),
+    swatchCss: 'radial-gradient(circle at 35% 30%, #ece9e1, #d5d0c5)',
+    tileWorldSize: 280,
   },
   {
     id: 'solid',
@@ -192,36 +292,47 @@ export function computeImageColorStats(rgbaData: Uint8ClampedArray | Uint8Array)
  */
 export function recommendBackgroundPreset(stats: ImageColorStats): BackgroundPresetId {
   const { meanLuminance, meanR, meanG, meanB, darkRatio, brightRatio } = stats;
+  const warmth = meanR - meanB;
+  const greenDominance = meanG - Math.max(meanR, meanB);
+  const blueDominance = meanB - Math.max(meanR, meanG);
 
-  // Very dark motif (e.g., night sky, dark forest, chiaroscuro painting) -> light warm linen
-  if (meanLuminance < 0.36 || (meanLuminance < 0.43 && darkRatio > 0.45)) {
+  // Very dark motif (night scenes, deep shadows, chiaroscuro) -> brightest contrasting surfaces
+  if (meanLuminance < 0.28 || (meanLuminance < 0.35 && darkRatio > 0.55)) {
+    if (warmth < -0.05) return 'wood-birch';
+    if (warmth > 0.05) return 'paper-coldpress';
     return 'linen-warm';
   }
 
-  // Bright motif (e.g., snow, bright sky, pastel illustration) -> dark slate or petrol felt
-  if (meanLuminance > 0.62 || (meanLuminance > 0.56 && brightRatio > 0.42)) {
-    // Warm bright images look great on deep petrol; cool/neutral bright images on slate
-    const warmth = meanR - meanB;
-    return warmth > 0.09 ? 'felt-petrol' : 'felt-slate';
+  // Dark motif -> light calm surfaces
+  if (meanLuminance < 0.39 || (meanLuminance < 0.44 && darkRatio > 0.42)) {
+    if (warmth > 0.05) return 'stone-travertine';
+    return 'linen-warm';
   }
 
-  // Medium-dark motif -> warm light oak for gentle contrast
-  if (meanLuminance < 0.48) {
-    // If image itself is very warm/brownish, use neutral light linen instead of oak
-    const isWarmBrown = meanR > meanG + 0.05 && meanG > meanB + 0.05;
-    return isWarmBrown ? 'linen-warm' : 'wood-oak';
+  // Bright motif (snow, bright sky, pastel illustration) -> dark complementary surfaces
+  if (meanLuminance > 0.63 || (meanLuminance > 0.57 && brightRatio > 0.42)) {
+    if (warmth > 0.08) return 'felt-navy';
+    if (greenDominance > 0.04) return 'felt-burgundy';
+    if (warmth < -0.05) return 'felt-slate';
+    return 'stone-slate';
   }
 
-  // Balanced medium motif -> choose a complementary dark felt
-  const greenDominance = meanG - Math.max(meanR, meanB);
+  // Medium-dark motif -> warm medium-light surfaces
+  if (meanLuminance < 0.49) {
+    if (warmth < -0.05) return 'cork-warm';
+    const isWarmBrown = meanR > meanG + 0.04 && meanG > meanB + 0.04;
+    return isWarmBrown ? 'stone-travertine' : 'wood-oak';
+  }
+
+  // Balanced medium motif -> rich complementary dark surfaces
   if (greenDominance > 0.04) {
-    // Green landscapes/forests pop better against slate than green felt
-    return 'felt-slate';
+    return 'felt-burgundy';
   }
-  const warmth = meanR - meanB;
-  if (warmth > 0.08) {
-    // Warm sunsets/terracotta pop nicely against classic green or petrol felt
+  if (warmth > 0.07) {
     return 'felt-petrol';
+  }
+  if (blueDominance > 0.05) {
+    return 'wood-walnut';
   }
   return 'felt-green';
 }

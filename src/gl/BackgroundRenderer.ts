@@ -50,7 +50,7 @@ function periodicNoise(
 
 /** Generates a seamlessly tileable procedural surface canvas for a preset. */
 function generateSurfaceCanvas(preset: BackgroundPreset): HTMLCanvasElement {
-  const size = preset.kind === 'wood' ? 512 : 256;
+  const size = preset.kind === 'wood' || preset.kind === 'birch' ? 512 : 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -132,6 +132,109 @@ function generateSurfaceCanvas(preset: BackgroundPreset): HTMLCanvasElement {
         data[idx] = clampByte(br + delta * 1.06);
         data[idx + 1] = clampByte(bg + delta * 0.94);
         data[idx + 2] = clampByte(bb + delta * 0.78);
+        data[idx + 3] = 255;
+      }
+    }
+  } else if (preset.kind === 'birch') {
+    for (let y = 0; y < size; y++) {
+      const v = y / size;
+      for (let x = 0; x < size; x++) {
+        const u = x / size;
+        const warp = (periodicNoise(u, v, 2, 6, 13) - 0.5) * 0.12;
+        const ring = Math.sin((v * 5 + warp * 5) * Math.PI * 2) * 5.5;
+        const fibers = (periodicNoise(u, v, 8, 64, 67) - 0.5) * 6.5;
+        const broad = (periodicNoise(u, v, 2, 4, 109) - 0.5) * 5.0;
+        const delta = ring + fibers + broad;
+        const idx = (y * size + x) * 4;
+        data[idx] = clampByte(br + delta * 1.04);
+        data[idx + 1] = clampByte(bg + delta * 0.96);
+        data[idx + 2] = clampByte(bb + delta * 0.84);
+        data[idx + 3] = 255;
+      }
+    }
+  } else if (preset.kind === 'cork') {
+    for (let y = 0; y < size; y++) {
+      const v = y / size;
+      for (let x = 0; x < size; x++) {
+        const u = x / size;
+        const fleck = (periodicNoise(u, v, 20, 20, 19) - 0.5) * 18;
+        const pore = periodicNoise(u, v, 36, 36, 47);
+        const darkPore = pore < 0.22 ? -15 * ((0.22 - pore) / 0.22) : 0;
+        const grain = (hash2(x, y, size, size, 83) - 0.5) * 10;
+        const delta = fleck + darkPore + grain;
+        const idx = (y * size + x) * 4;
+        data[idx] = clampByte(br + delta * 1.05);
+        data[idx + 1] = clampByte(bg + delta * 0.92);
+        data[idx + 2] = clampByte(bb + delta * 0.72);
+        data[idx + 3] = 255;
+      }
+    }
+  } else if (preset.kind === 'mat') {
+    for (let y = 0; y < size; y++) {
+      const v = y / size;
+      const majorY = y % 64 === 0;
+      const minorY = y % 16 === 0;
+      for (let x = 0; x < size; x++) {
+        const u = x / size;
+        const fine = (hash2(x, y, size, size, 61) - 0.5) * 5;
+        const soft = (periodicNoise(u, v, 8, 8, 17) - 0.5) * 4;
+        const isMajor = x % 64 === 0 || majorY;
+        const isMinor = x % 16 === 0 || minorY;
+        const grid = isMajor ? 16 : isMinor ? 6 : 0;
+        const idx = (y * size + x) * 4;
+        data[idx] = clampByte(br + fine + soft + grid * 0.8);
+        data[idx + 1] = clampByte(bg + fine + soft + grid * 1.05);
+        data[idx + 2] = clampByte(bb + fine + soft + grid * 1.0);
+        data[idx + 3] = 255;
+      }
+    }
+  } else if (preset.kind === 'slate') {
+    for (let y = 0; y < size; y++) {
+      const v = y / size;
+      for (let x = 0; x < size; x++) {
+        const u = x / size;
+        const w = (periodicNoise(u, v, 4, 4, 23) - 0.5) * 0.2;
+        const vein = Math.sin((u * 2 + v * 3 + w * 4) * Math.PI * 2);
+        const layer = (periodicNoise(u, v, 8, 16, 41) - 0.5) * 12;
+        const grit = (hash2(x, y, size, size, 97) - 0.5) * 6;
+        const delta = vein * 4.5 + layer + grit;
+        const idx = (y * size + x) * 4;
+        data[idx] = clampByte(br + delta * 0.95);
+        data[idx + 1] = clampByte(bg + delta);
+        data[idx + 2] = clampByte(bb + delta * 1.05);
+        data[idx + 3] = 255;
+      }
+    }
+  } else if (preset.kind === 'travertine') {
+    for (let y = 0; y < size; y++) {
+      const v = y / size;
+      for (let x = 0; x < size; x++) {
+        const u = x / size;
+        const warp = (periodicNoise(u, v, 3, 6, 31) - 0.5) * 0.14;
+        const band = Math.sin((v * 4 + warp * 5) * Math.PI * 2) * 5;
+        const cloud = (periodicNoise(u, v, 10, 18, 59) - 0.5) * 9;
+        const grit = (hash2(x, y, size, size, 71) - 0.5) * 5;
+        const delta = band + cloud + grit;
+        const idx = (y * size + x) * 4;
+        data[idx] = clampByte(br + delta * 1.02);
+        data[idx + 1] = clampByte(bg + delta * 0.98);
+        data[idx + 2] = clampByte(bb + delta * 0.9);
+        data[idx + 3] = 255;
+      }
+    }
+  } else if (preset.kind === 'paper') {
+    for (let y = 0; y < size; y++) {
+      const v = y / size;
+      for (let x = 0; x < size; x++) {
+        const u = x / size;
+        const tooth = (periodicNoise(u, v, 32, 32, 37) - 0.5) * 10;
+        const cloud = (periodicNoise(u, v, 6, 6, 53) - 0.5) * 5;
+        const micro = (hash2(x, y, size, size, 103) - 0.5) * 6;
+        const delta = tooth + cloud + micro;
+        const idx = (y * size + x) * 4;
+        data[idx] = clampByte(br + delta);
+        data[idx + 1] = clampByte(bg + delta * 0.99);
+        data[idx + 2] = clampByte(bb + delta * 0.95);
         data[idx + 3] = 255;
       }
     }

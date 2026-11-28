@@ -153,7 +153,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
         bullets: [
           'Alles: Passt den Zoom so an, dass alle freien Teile und belegten Boxen vollständig sichtbar sind.',
           '1:1: Setzt den Zoom exakt auf die Originalgröße (100 %) rund um die Bildschirmmitte.',
-          'Unterlage: Öffnet die Auswahl für Tischoberflächen (z. B. Schiefer-Filz, Filz Grün, Filz Petrol, Leinen Sand, Eiche Hell, Nussbaum oder Einfarbig), optionale Tischbeleuchtung (Vignette) sowie den automatischen Kontrast für neue und aktuelle Puzzles. Die gewählte Unterlage wird zusammen mit jedem Puzzle gespeichert.',
+          'Unterlage: Öffnet die Auswahl für Tischoberflächen (Filz-Varianten, Schneidematte, Schieferstein, Holz, Kork, Leinen, Travertin, Aquarellpapier oder Einfarbig), optionale Tischbeleuchtung (Vignette) sowie den automatischen Kontrast für neue und aktuelle Puzzles. Die gewählte Unterlage wird zusammen mit jedem Puzzle gespeichert.',
         ],
       },
     ],

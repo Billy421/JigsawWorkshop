@@ -1273,7 +1273,9 @@ html, body, #app {
   position: fixed;
   top: 52px;
   right: 12px;
-  width: 316px;
+  width: 344px;
+  max-height: calc(100vh - 68px);
+  overflow-y: auto;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 10px;
