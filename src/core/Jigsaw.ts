@@ -701,13 +701,17 @@ export class Jigsaw {
 
     for (let i = 0; i < count; i++) {
       tileGroup = groups[(i + s) % count];
+      const candidates: Tile[] = [];
       for (const tile of tileGroup.tiles) {
-        if (!tile.leftConnected && tile.left) { neighbor = tile.left; break; }
-        if (!tile.rightConnected && tile.right) { neighbor = tile.right; break; }
-        if (!tile.topConnected && tile.top) { neighbor = tile.top; break; }
-        if (!tile.bottomConnected && tile.bottom) { neighbor = tile.bottom; break; }
+        if (!tile.leftConnected && tile.left) candidates.push(tile.left);
+        if (!tile.rightConnected && tile.right) candidates.push(tile.right);
+        if (!tile.topConnected && tile.top) candidates.push(tile.top);
+        if (!tile.bottomConnected && tile.bottom) candidates.push(tile.bottom);
       }
-      if (neighbor) break;
+      if (candidates.length > 0) {
+        neighbor = candidates[Math.floor(Math.random() * candidates.length)];
+        break;
+      }
     }
 
     if (!tileGroup || !neighbor) return;
