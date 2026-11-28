@@ -153,6 +153,8 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
         bullets: [
           'Alles: Passt den Zoom so an, dass alle freien Teile und belegten Boxen vollständig sichtbar sind.',
           '1:1: Setzt den Zoom exakt auf die Originalgröße (100 %) rund um die Bildschirmmitte.',
+          'Stanzkanten: Blendet die plastischen Licht- und Schattenkanten der Puzzleteile ein oder aus.',
+          'Boxen: Blendet die farbigen Flächen der Sortierboxen ein oder aus.',
           'Unterlage: Öffnet die Auswahl für Tischoberflächen (Filz-Varianten, Schneidematte, Schieferstein, Holz, Kork, Leinen, Travertin, Aquarellpapier oder Einfarbig), optionale Tischbeleuchtung (Vignette) sowie den automatischen Kontrast für neue und aktuelle Puzzles. Die gewählte Unterlage wird zusammen mit jedem Puzzle gespeichert.',
         ],
       },
@@ -259,7 +261,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
           'JigsawWeb unterstützt optionale URL-Parameter für zusätzliche Hilfs- und Analysefunktionen. Hänge sie einfach an die Adresse im Browser an:',
         ],
         bullets: [
-          '?cheat – Blendet zusätzliche Werkzeuge in der Leiste ein: „Hinweis“ (markiert ein passendes Paar), „Ränder → 9“ (sortiert alle Randteile in Box 9), „Ausrichten“ (dreht alle Teile gerade), „Form-Editor“, „Farben“ (Hintergrund- und Boxfarben inkl. Transparenz), „Bild“ (halbtransparente Vorlage im Hintergrund), „Stanzkanten“ (plastische Licht- und Schattenkanten), „Box-HG“ und „Nachbarn“.',
+          '?cheat – Blendet zusätzliche Werkzeuge in der Leiste ein: „Hinweis“ (markiert ein passendes Paar), „Ränder → 9“ (sortiert alle Randteile in Box 9), „Ausrichten“ (dreht alle Teile gerade), „Form-Editor“, „Farben“ (Hintergrund- und Boxfarben inkl. Transparenz), „Bild“ (halbtransparente Vorlage im Hintergrund) und „Nachbarn“.',
           '?perf – Zeigt unten rechts ein kleines Leistungs-Overlay mit FPS, CPU-Zeit und Draw-Calls pro Frame.',
         ],
         tip: 'Beide Parameter lassen sich auch kombinieren, z. B. ?cheat&perf.',
