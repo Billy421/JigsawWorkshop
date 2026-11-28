@@ -75,6 +75,7 @@ export class PrimitiveRenderer {
 
   private static _vcProgram: WebGLProgram = null!;
   private static _vcMvpLoc: WebGLUniformLocation | null = null;
+  private static _vcDepthLoc: WebGLUniformLocation | null = null;
   private static _vcVao: WebGLVertexArrayObject = null!;
   private static _vcVbo: WebGLBuffer = null!;
 
@@ -204,9 +205,10 @@ void main() {
 layout(location = 0) in vec2 aPosition;
 layout(location = 1) in vec4 aColor;
 uniform mat4 uMVP;
+uniform float uDepth;
 out vec4 vColor;
 void main() {
-  gl_Position = uMVP * vec4(aPosition, 0.0, 1.0);
+  gl_Position = vec4((uMVP * vec4(aPosition, 0.0, 1.0)).xy, uDepth, 1.0);
   vColor = aColor;
 }`;
     const fs = `#version 300 es
@@ -218,6 +220,7 @@ void main() {
 }`;
     this._vcProgram = createShaderProgram(gl, vs, fs);
     this._vcMvpLoc = gl.getUniformLocation(this._vcProgram, 'uMVP');
+    this._vcDepthLoc = gl.getUniformLocation(this._vcProgram, 'uDepth');
     this._vcVao = gl.createVertexArray()!;
     this._vcVbo = gl.createBuffer()!;
 
@@ -704,7 +707,8 @@ void main() {
     gl: WebGL2RenderingContext,
     mvp: Float32Array,
     vertexData: Float32Array,
-    primitiveType: number = gl.TRIANGLES
+    primitiveType: number = gl.TRIANGLES,
+    depth = 0
   ): void {
     if (vertexData.length < 6) return;
     this.ensureInitialized(gl);
@@ -713,6 +717,7 @@ void main() {
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this._vcProgram);
     gl.uniformMatrix4fv(this._vcMvpLoc, false, mvp);
+    gl.uniform1f(this._vcDepthLoc, depth);
 
     gl.bindVertexArray(this._vcVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this._vcVbo);
@@ -848,9 +853,11 @@ void main() {
     gl: WebGL2RenderingContext,
     mvp: Float32Array,
     vao: WebGLVertexArrayObject,
-    ranges: number[]
+    ranges: number[],
+    depth = 0
   ): void {
     gl.uniformMatrix4fv(this._vcMvpLoc, false, mvp);
+    gl.uniform1f(this._vcDepthLoc, depth);
     gl.bindVertexArray(vao);
     for (let i = 0; i < ranges.length; i += 2) {
       gl.drawArrays(gl.TRIANGLE_STRIP, ranges[i], ranges[i + 1]);

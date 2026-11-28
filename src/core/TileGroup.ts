@@ -134,7 +134,7 @@ export class TileGroup {
     }
   }
 
-  public drawSelectionOutline(context: RenderContext): void {
+  public drawSelectionOutline(context: RenderContext, depth = 0): void {
     let begun = false;
     for (const tile of this.tiles) {
       if (!context.isVisible(tile.calculateBounds())) continue;
@@ -142,7 +142,7 @@ export class TileGroup {
         PrimitiveRenderer.beginVertexColorBatch(context.gl);
         begun = true;
       }
-      tile.drawSelectionOutlineBatched(context);
+      tile.drawSelectionOutlineBatched(context, depth);
     }
   }
 

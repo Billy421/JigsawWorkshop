@@ -36,6 +36,7 @@ export class Jigsaw {
   private readonly _batchTiles: Tile[] = [];
   private readonly _batchDepths: number[] = [];
   private readonly _batchSelectedGroups: TileGroup[] = [];
+  private readonly _batchSelectedDepths: number[] = [];
   private readonly _liftedGroups = new Set<TileGroup>();
   private readonly _liftedGroupsArray: TileGroup[] = [];
   private readonly _emptyGroups: ReadonlySet<TileGroup> = new Set<TileGroup>();
@@ -333,9 +334,11 @@ export class Jigsaw {
     const tiles = this._batchTiles;
     const depths = this._batchDepths;
     const selectedGroups = this._batchSelectedGroups;
+    const selectedDepths = this._batchSelectedDepths;
     tiles.length = 0;
     depths.length = 0;
     selectedGroups.length = 0;
+    selectedDepths.length = 0;
 
     const total = groups.length;
     const invTotal = total > 0 ? 1.8 / total : 0;
@@ -354,6 +357,7 @@ export class Jigsaw {
       }
       if (groupHasVisible && tg.isSelected) {
         selectedGroups.push(tg);
+        selectedDepths.push(depth);
       }
     }
 
@@ -382,6 +386,14 @@ export class Jigsaw {
       }
     }
 
+    // Pass 3: Selection outlines clipped by upper tiles' depth
+    if (selectedGroups.length > 0) {
+      gl.depthMask(false);
+      for (let i = 0; i < selectedGroups.length; i++) {
+        selectedGroups[i].drawSelectionOutline(context, selectedDepths[i]);
+      }
+    }
+
     gl.disable(gl.DEPTH_TEST);
     gl.depthMask(true);
 
@@ -389,10 +401,6 @@ export class Jigsaw {
       for (let i = 0; i < count; i++) {
         tiles[i].drawBoundings(context);
       }
-    }
-
-    for (let i = 0; i < selectedGroups.length; i++) {
-      selectedGroups[i].drawSelectionOutline(context);
     }
   }
 

@@ -416,18 +416,18 @@ void main(void) {
     );
   }
 
-  public drawSelectionOutline(context: RenderContext): void {
+  public drawSelectionOutline(context: RenderContext, depth = 0): void {
     PrimitiveRenderer.beginVertexColorBatch(context.gl);
-    this.drawSelectionOutlineBatched(context);
+    this.drawSelectionOutlineBatched(context, depth);
   }
 
   /** Draws the selection outline assuming PrimitiveRenderer.beginVertexColorBatch was called. */
-  public drawSelectionOutlineBatched(context: RenderContext): void {
+  public drawSelectionOutlineBatched(context: RenderContext, depth = 0): void {
     const gl = context.gl;
     if (this._outlineGl !== gl || this._outlineKey !== this.outlineKey()) this.buildOutlineMesh(gl);
     if (!this._outlineVAO || this._outlineRanges.length === 0) return;
     const { mvp } = context.computeTileMatrices(this.matrix);
-    PrimitiveRenderer.drawVertexColorStripRanges(gl, mvp, this._outlineVAO, this._outlineRanges);
+    PrimitiveRenderer.drawVertexColorStripRanges(gl, mvp, this._outlineVAO, this._outlineRanges, depth);
   }
 
   private outlineKey(): number {
