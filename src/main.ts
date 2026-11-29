@@ -389,6 +389,9 @@ class JigsawApp {
 
     // Background surface popover
     this.initBackgroundPopover();
+
+    // Click sound volume & mute popover
+    this.initSoundControl();
   }
 
   private getViewMatrixTuple(): ViewMatrixTuple {
@@ -1533,7 +1536,7 @@ class JigsawApp {
         this.newPuzzleModal.refreshPiecesPreview();
         return;
       }
-      const hadOpenModal = ['#modal-new', '#modal-library', '#modal-jgw-image', '#modal-colors', '#modal-help', '#background-popover'].some((sel) => {
+      const hadOpenModal = ['#modal-new', '#modal-library', '#modal-jgw-image', '#modal-colors', '#modal-help', '#background-popover', '#sound-popover'].some((sel) => {
         const el = document.querySelector(sel);
         return Boolean(el && !el.classList.contains('hidden'));
       });
@@ -1543,6 +1546,7 @@ class JigsawApp {
       this.closeJgwImageModal();
       document.getElementById('modal-colors')?.classList.add('hidden');
       this.closeBackgroundPopover();
+      this.closeSoundPopover();
       if (!hadOpenModal && this.dropTargetBoxId !== null) {
         this.setDropTargetBox(null);
       }
@@ -2111,6 +2115,7 @@ class JigsawApp {
   }
 
   private openBackgroundPopover(): void {
+    this.closeSoundPopover();
     const hintEl = document.getElementById('bg-auto-hint');
     if (hintEl) hintEl.textContent = '';
     this.refreshBackgroundPopover();
@@ -2168,6 +2173,152 @@ class JigsawApp {
     if (chkVignette) chkVignette.checked = settings.backgroundVignette;
     if (chkAuto) chkAuto.checked = settings.autoContrastBackground;
     if (btnAutoNow) btnAutoNow.disabled = !this.jigsaw;
+  }
+
+  // --- Click Sound Control & Popover ---
+  private lastAudibleClickVolume = 1;
+
+  private initSoundControl(): void {
+    const segment = document.getElementById('sound-segment')!;
+    const btnMute = document.getElementById('btn-sound-mute') as HTMLButtonElement;
+    const btnVolume = document.getElementById('btn-sound-volume') as HTMLButtonElement;
+    const popover = document.getElementById('sound-popover')!;
+    const closeBtn = document.getElementById('btn-sound-close')!;
+    const chkEnabled = document.getElementById('chk-sound-enabled') as HTMLInputElement;
+    const slider = document.getElementById('sound-volume-slider') as HTMLInputElement;
+    const btnTest = document.getElementById('btn-sound-test') as HTMLButtonElement;
+
+    if (Settings.instance.clickVolume > 0) {
+      this.lastAudibleClickVolume = Settings.instance.clickVolume;
+    }
+
+    const setSoundEnabled = (enabled: boolean) => {
+      if (enabled) {
+        Settings.instance.clickMuted = false;
+        if (Settings.instance.clickVolume <= 0) {
+          Settings.instance.clickVolume = this.lastAudibleClickVolume > 0 ? this.lastAudibleClickVolume : 0.5;
+        }
+      } else {
+        if (Settings.instance.clickVolume > 0) {
+          this.lastAudibleClickVolume = Settings.instance.clickVolume;
+        }
+        Settings.instance.clickMuted = true;
+      }
+      this.refreshSoundUI();
+    };
+
+    btnMute.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setSoundEnabled(Settings.instance.effectiveClickVolume <= 0);
+    });
+
+    btnVolume.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (popover.classList.contains('hidden')) {
+        this.openSoundPopover();
+      } else {
+        this.closeSoundPopover();
+      }
+    });
+
+    closeBtn.addEventListener('click', () => this.closeSoundPopover());
+
+    document.addEventListener('pointerdown', (e) => {
+      if (popover.classList.contains('hidden')) return;
+      const target = e.target as Node | null;
+      if (target && (popover.contains(target) || segment.contains(target))) return;
+      this.closeSoundPopover();
+    });
+
+    chkEnabled.addEventListener('change', () => {
+      setSoundEnabled(chkEnabled.checked);
+    });
+
+    slider.addEventListener('input', () => {
+      const val = Number(slider.value) / 100;
+      Settings.instance.clickVolume = val;
+      if (val > 0) {
+        this.lastAudibleClickVolume = val;
+        Settings.instance.clickMuted = false;
+      }
+      this.refreshSoundUI();
+    });
+
+    slider.addEventListener('change', () => {
+      if (Settings.instance.effectiveClickVolume > 0) {
+        Sound.click();
+      }
+    });
+
+    btnTest.addEventListener('click', () => {
+      Sound.click();
+    });
+
+    this.refreshSoundUI();
+  }
+
+  private openSoundPopover(): void {
+    this.closeBackgroundPopover();
+    this.refreshSoundUI();
+    const segment = document.getElementById('sound-segment');
+    const popover = document.getElementById('sound-popover');
+    const btnVolume = document.getElementById('btn-sound-volume');
+    if (segment && popover) {
+      const rect = segment.getBoundingClientRect();
+      const rightOffset = Math.max(12, Math.round(window.innerWidth - rect.right));
+      popover.style.right = `${rightOffset}px`;
+      popover.style.top = `${Math.round(rect.bottom + 6)}px`;
+    }
+    popover?.classList.remove('hidden');
+    btnVolume?.setAttribute('aria-expanded', 'true');
+  }
+
+  private closeSoundPopover(): void {
+    document.getElementById('sound-popover')?.classList.add('hidden');
+    document.getElementById('btn-sound-volume')?.setAttribute('aria-expanded', 'false');
+  }
+
+  private refreshSoundUI(): void {
+    const segment = document.getElementById('sound-segment');
+    const btnMute = document.getElementById('btn-sound-mute') as HTMLButtonElement | null;
+    const labelEl = document.getElementById('sound-volume-label');
+    const chkEnabled = document.getElementById('chk-sound-enabled') as HTMLInputElement | null;
+    const slider = document.getElementById('sound-volume-slider') as HTMLInputElement | null;
+    const pctEl = document.getElementById('sound-popover-pct');
+    const btnTest = document.getElementById('btn-sound-test') as HTMLButtonElement | null;
+
+    const settings = Settings.instance;
+    const eff = settings.effectiveClickVolume;
+    const isMuted = eff <= 0;
+    const effPct = Math.round(eff * 100);
+    const savedPct = Math.round(settings.clickVolume * 100);
+
+    if (segment) {
+      segment.classList.toggle('is-muted', isMuted);
+      segment.classList.toggle('is-low', !isMuted && eff < 0.5);
+    }
+    if (btnMute) {
+      btnMute.setAttribute('aria-pressed', String(isMuted));
+      btnMute.title = isMuted
+        ? 'Klickton beim Zusammenfügen einschalten'
+        : 'Klickton beim Zusammenfügen stummschalten';
+    }
+    if (labelEl) {
+      labelEl.textContent = isMuted ? 'Aus' : `${effPct} %`;
+    }
+    if (chkEnabled) {
+      chkEnabled.checked = !isMuted;
+    }
+    if (slider) {
+      slider.value = String(settings.clickMuted ? savedPct : effPct);
+      slider.classList.toggle('is-muted', isMuted);
+    }
+    if (pctEl) {
+      pctEl.textContent = isMuted ? 'Aus' : `${effPct} %`;
+    }
+    if (btnTest) {
+      btnTest.disabled = isMuted;
+    }
   }
 }
 

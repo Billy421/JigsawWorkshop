@@ -1,3 +1,5 @@
+import { Settings } from './Settings';
+
 function decodeBase64ToArrayBuffer(b64: string): ArrayBuffer {
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
@@ -45,13 +47,20 @@ export class Sound {
     return this._ctx;
   }
 
-  public static click(): void {
+  public static click(volumeOverride?: number): void {
+    const rawVolume = volumeOverride !== undefined ? volumeOverride : Settings.instance.effectiveClickVolume;
+    const volume = Number.isFinite(rawVolume) ? Math.max(0, Math.min(1, rawVolume)) : 0;
+    if (volume <= 0) return;
+
     try {
       const ctx = this.getContext();
       if (this._buffer) {
         const src = ctx.createBufferSource();
+        const gain = ctx.createGain();
         src.buffer = this._buffer;
-        src.connect(ctx.destination);
+        gain.gain.setValueAtTime(volume, ctx.currentTime);
+        src.connect(gain);
+        gain.connect(ctx.destination);
         src.start(0);
         return;
       }
@@ -61,8 +70,8 @@ export class Sound {
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(900, ctx.currentTime);
       osc.frequency.exponentialRampToValueAtTime(220, ctx.currentTime + 0.04);
-      gain.gain.setValueAtTime(0.25, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.045);
+      gain.gain.setValueAtTime(0.25 * volume, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.001 * volume), ctx.currentTime + 0.045);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start();

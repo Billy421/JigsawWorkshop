@@ -15,7 +15,8 @@ import { Bounds } from '../src/core/Bounds';
 import { Box } from '../src/core/Box';
 import { buildDieCutBevelMesh } from '../src/core/DieCutBevel';
 import { Jigsaw } from '../src/core/Jigsaw';
-import { DEFAULT_BOX_COLORS } from '../src/core/Settings';
+import { DEFAULT_BOX_COLORS, Settings } from '../src/core/Settings';
+import { Sound } from '../src/core/Sound';
 import { hasUrlOption } from '../src/core/UrlOptions';
 import type { TileGroup } from '../src/core/TileGroup';
 import {
@@ -902,4 +903,83 @@ test('Background presets and automatic contrast recommendations adapt to image b
   // Medium neutral image -> classic green felt
   const mediumNeutralStats = computeImageColorStats(makeSolidRgba(136, 138, 142));
   assert.equal(recommendBackgroundPreset(mediumNeutralStats), 'felt-green');
+});
+
+test('Settings clickVolume and clickMuted clamp values and drive Sound.click gain/mute', () => {
+  const s = Settings.instance;
+  const origVol = s.clickVolume;
+  const origMuted = s.clickMuted;
+
+  try {
+    s.clickVolume = 0.65;
+    s.clickMuted = false;
+    assert.equal(s.clickVolume, 0.65);
+    assert.equal(s.effectiveClickVolume, 0.65);
+
+    // Clamping bounds
+    s.clickVolume = 2.5;
+    assert.equal(s.clickVolume, 1);
+    s.clickVolume = -0.3;
+    assert.equal(s.clickVolume, 0);
+    assert.equal(s.effectiveClickVolume, 0);
+
+    // Muting preserves clickVolume while zeroing effectiveClickVolume
+    s.clickVolume = 0.4;
+    s.clickMuted = true;
+    assert.equal(s.clickVolume, 0.4);
+    assert.equal(s.effectiveClickVolume, 0);
+
+    // Verify Sound.click respects mute and passes gain to AudioContext
+    const gainValues: number[] = [];
+    let bufferStarts = 0;
+    const fakeCtx = {
+      state: 'running',
+      currentTime: 0,
+      destination: {},
+      resume: async () => {},
+      createBufferSource: () => ({
+        buffer: null as unknown,
+        connect: () => {},
+        start: () => { bufferStarts++; },
+      }),
+      createGain: () => ({
+        gain: {
+          setValueAtTime: (v: number) => { gainValues.push(v); },
+          exponentialRampToValueAtTime: () => {},
+        },
+        connect: () => {},
+      }),
+    };
+
+    const soundInternals = Sound as unknown as { _ctx: unknown; _buffer: unknown };
+    const origCtx = soundInternals._ctx;
+    const origBuf = soundInternals._buffer;
+    try {
+      soundInternals._ctx = fakeCtx;
+      soundInternals._buffer = {};
+
+      // Muted -> no playback
+      Sound.click();
+      assert.equal(bufferStarts, 0);
+      assert.equal(gainValues.length, 0);
+
+      // Unmuted at 40% -> plays once with gain 0.4
+      s.clickMuted = false;
+      Sound.click();
+      assert.equal(bufferStarts, 1);
+      assert.deepEqual(gainValues, [0.4]);
+
+      // Volume 0 -> no playback
+      s.clickVolume = 0;
+      Sound.click();
+      assert.equal(bufferStarts, 1);
+      assert.deepEqual(gainValues, [0.4]);
+    } finally {
+      soundInternals._ctx = origCtx;
+      soundInternals._buffer = origBuf;
+    }
+  } finally {
+    s.clickVolume = origVol;
+    s.clickMuted = origMuted;
+  }
 });

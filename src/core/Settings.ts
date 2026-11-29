@@ -52,6 +52,8 @@ interface PersistedSettings {
   backgroundVignette: boolean;
   autoContrastBackground: boolean;
   showCutLines: boolean;
+  clickVolume: number;
+  clickMuted: boolean;
   boxColors: Color[];
   moveTilesToGrid: boolean;
   rotateTiles: boolean;
@@ -70,6 +72,8 @@ export class Settings {
   private _backgroundVignette = true;
   private _autoContrastBackground = true;
   private _showCutLines = true;
+  private _clickVolume = 1;
+  private _clickMuted = false;
   private _boxColors: Color[] = cloneDefaultBoxColors();
   private _moveTilesToGrid = true;
   private _rotateTiles = true;
@@ -102,6 +106,10 @@ export class Settings {
         this._autoContrastBackground = data.autoContrastBackground;
       }
       if (typeof data.showCutLines === 'boolean') this._showCutLines = data.showCutLines;
+      if (typeof data.clickVolume === 'number' && Number.isFinite(data.clickVolume)) {
+        this._clickVolume = Math.max(0, Math.min(1, data.clickVolume));
+      }
+      if (typeof data.clickMuted === 'boolean') this._clickMuted = data.clickMuted;
       if (Array.isArray(data.boxColors) && data.boxColors.length === 9) {
         this._boxColors = matchesPalette(data.boxColors, LEGACY_DEFAULT_BOX_COLORS)
           ? cloneDefaultBoxColors()
@@ -124,6 +132,8 @@ export class Settings {
         backgroundVignette: this._backgroundVignette,
         autoContrastBackground: this._autoContrastBackground,
         showCutLines: this._showCutLines,
+        clickVolume: this._clickVolume,
+        clickMuted: this._clickMuted,
         boxColors: this._boxColors,
         moveTilesToGrid: this._moveTilesToGrid,
         rotateTiles: this._rotateTiles,
@@ -159,6 +169,19 @@ export class Settings {
 
   public get showCutLines(): boolean { return this._showCutLines; }
   public set showCutLines(v: boolean) { this._showCutLines = v; this.save(); }
+
+  public get clickVolume(): number { return this._clickVolume; }
+  public set clickVolume(v: number) {
+    this._clickVolume = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1;
+    this.save();
+  }
+
+  public get clickMuted(): boolean { return this._clickMuted; }
+  public set clickMuted(v: boolean) { this._clickMuted = v; this.save(); }
+
+  public get effectiveClickVolume(): number {
+    return this._clickMuted || this._clickVolume <= 0 ? 0 : this._clickVolume;
+  }
 
   public getBoxColor(boxIndex: number): Color {
     return this._boxColors[boxIndex - 1] ?? rgba(128, 128, 128, 31);

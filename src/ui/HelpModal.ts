@@ -66,7 +66,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     icon: '🖱️',
     title: 'Maus & Tastatur',
     subtitle: 'Alle Gesten, Ansichtsfunktionen und Tastenkürzel',
-    keywords: ['maus', 'tastatur', 'kürzel', 'shortcut', 'zoom', 'drehen', 'verschieben', 'auswahl', 'shift', 'strg', 'alt', 'scroll'],
+    keywords: ['maus', 'tastatur', 'kürzel', 'shortcut', 'zoom', 'drehen', 'verschieben', 'auswahl', 'shift', 'strg', 'alt', 'scroll', 'klickton', 'lautstärke', 'sound', 'ton', 'stumm'],
     blocks: [
       {
         heading: 'Maussteuerung',
@@ -156,6 +156,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
           'Stanzkanten: Blendet die plastischen Licht- und Schattenkanten der Puzzleteile ein oder aus.',
           'Boxen: Blendet die farbigen Flächen der Sortierboxen ein oder aus.',
           'Unterlage: Öffnet die Auswahl für Tischoberflächen (Filz-Varianten, Schneidematte, Schieferstein, Holz, Kork, Leinen, Travertin, Aquarellpapier oder Einfarbig), optionale Tischbeleuchtung (Vignette) sowie den automatischen Kontrast für neue und aktuelle Puzzles. Die gewählte Unterlage wird zusammen mit jedem Puzzle gespeichert.',
+          'Klickton: Über das Lautsprecher-Symbol in der Werkzeugleiste schaltest du den Klickton beim Zusammenfügen direkt ein oder aus. Ein Klick auf die Prozentanzeige daneben öffnet den Lautstärkeregler (0–100 %) inkl. „Klick testen“-Button; die Einstellung wird lokal gespeichert.',
         ],
       },
     ],
