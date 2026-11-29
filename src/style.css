@@ -404,37 +404,60 @@ html, body, #app {
   opacity: 0.95;
 }
 
-.save-status {
-  font-size: 11px;
+/* Auto-Save Segment Control (matches Sound Control) */
+.btn-segment .btn-autosave-toggle {
+  padding: 4px 7px;
+}
+
+.btn-segment .btn-autosave-save {
+  padding: 4px 8px;
+  min-width: 58px;
+  justify-content: center;
   font-variant-numeric: tabular-nums;
-  color: #8fd6a8;
-  background: rgba(63, 160, 102, 0.14);
-  border: 1px solid rgba(63, 160, 102, 0.35);
-  border-radius: 999px;
-  padding: 2px 8px;
-  white-space: nowrap;
 }
 
-.save-status.dirty {
-  color: var(--muted);
-  background: rgba(154, 163, 178, 0.12);
-  border-color: rgba(154, 163, 178, 0.28);
-  cursor: pointer;
+.autosave-icon {
+  width: 14px;
+  height: 14px;
 }
 
-.save-status.dirty:hover {
-  color: var(--text);
-  border-color: rgba(154, 163, 178, 0.55);
+.autosave-icon .autosave-disk,
+.autosave-icon .autosave-slot,
+.autosave-icon .autosave-label {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-.save-status.saving {
-  color: #ffe082;
-  background: rgba(251, 192, 45, 0.14);
-  border-color: rgba(251, 192, 45, 0.35);
-}
-
-.save-status.hidden {
+.autosave-icon .autosave-off-slash {
   display: none;
+  fill: none;
+  stroke: #f08080;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+
+.autosave-segment.is-disabled .autosave-off-slash {
+  display: inline;
+}
+
+.autosave-segment.is-disabled .autosave-icon,
+.autosave-segment.is-disabled .btn-autosave-save {
+  color: var(--muted);
+}
+
+.autosave-segment.is-saved .btn-autosave-save {
+  color: #8fd6a8;
+}
+
+.autosave-segment.is-saving .btn-autosave-save {
+  color: #ffe082;
+}
+
+.autosave-segment.is-disabled.is-dirty .btn-autosave-save {
+  color: var(--text);
 }
 
 .status-text {

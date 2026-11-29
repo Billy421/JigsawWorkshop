@@ -143,7 +143,11 @@ class JigsawApp {
   private statusTitleEl = document.getElementById('status-title')!;
   private statusPiecesEl = document.getElementById('status-pieces')!;
   private statusProgressEl = document.getElementById('status-progress')!;
-  private saveStatusEl = document.getElementById('save-status')!;
+  private autosaveSegment = document.getElementById('autosave-segment')!;
+  private btnAutosaveToggle = document.getElementById('btn-autosave-toggle') as HTMLButtonElement;
+  private btnAutosaveSave = document.getElementById('btn-autosave-save') as HTMLButtonElement;
+  private autosaveStatusLabel = document.getElementById('autosave-status-label')!;
+  private saveStatusState: 'hidden' | 'dirty' | 'saving' | 'saved' = 'hidden';
   private dropOverlay = document.getElementById('drop-overlay')!;
   private boxButtonsContainer = document.getElementById('box-buttons')!;
   private lastBoxButtonsKey = '';
@@ -288,12 +292,38 @@ class JigsawApp {
     document.getElementById('btn-help')!.addEventListener('click', openHelp);
     document.getElementById('btn-empty-help')!.addEventListener('click', openHelp);
 
-    // Clicking the countdown pill flushes auto-save immediately
-    this.saveStatusEl.addEventListener('click', () => {
-      if (this.isDirty && !this.isSaving) {
+    // Auto-save toggle & manual save segment
+    this.btnAutosaveToggle.addEventListener('click', () => {
+      const next = !Settings.instance.autoSaveEnabled;
+      Settings.instance.autoSaveEnabled = next;
+      if (!next) {
+        this.clearAutoSaveTimers();
+        if (!this.isSaving) {
+          this.setSaveStatus(this.jigsaw ? (this.isDirty ? 'dirty' : 'saved') : 'hidden');
+        } else {
+          this.refreshAutoSaveToggleUI();
+        }
+      } else {
+        if (this.jigsaw && this.isDirty && !this.isSaving) {
+          if (this.jigsaw.getTileGroupsLeft() <= 1) {
+            void this.flushAutoSave();
+          } else {
+            this.scheduleAutoSave();
+          }
+        } else if (!this.isSaving) {
+          this.setSaveStatus(this.jigsaw ? (this.isDirty ? 'dirty' : 'saved') : 'hidden');
+        } else {
+          this.refreshAutoSaveToggleUI();
+        }
+      }
+    });
+
+    this.btnAutosaveSave.addEventListener('click', () => {
+      if (this.jigsaw && !this.isSaving) {
         void this.saveCurrentPuzzleManual();
       }
     });
+    this.setSaveStatus('hidden');
 
     this.btnUndo.addEventListener('click', () => this.performUndo());
     this.btnRedo.addEventListener('click', () => this.performRedo());
@@ -802,6 +832,7 @@ class JigsawApp {
   }
 
   private scheduleAutoSave(): void {
+    if (!Settings.instance.autoSaveEnabled) return;
     if (this.autoSaveTimer !== undefined) return;
     this.autoSaveDueAt = Date.now() + JigsawApp.AUTO_SAVE_INTERVAL_MS;
     this.autoSaveTimer = window.setTimeout(() => {
@@ -816,14 +847,19 @@ class JigsawApp {
   }
 
   private updateDirtyCountdown(): void {
-    if (!this.isDirty || this.isSaving) return;
+    if (!this.isDirty || this.isSaving || !Settings.instance.autoSaveEnabled) return;
     const remainingSec = Math.max(1, Math.ceil((this.autoSaveDueAt - Date.now()) / 1000));
-    this.setSaveStatus('dirty', `Speichert in ${remainingSec}s`);
+    this.setSaveStatus('dirty', `In ${remainingSec} s`);
   }
 
   private markDirty(immediate = false): void {
     if (!this.jigsaw || !this.currentPuzzleId) return;
     this.isDirty = true;
+
+    if (!Settings.instance.autoSaveEnabled) {
+      this.setSaveStatus('dirty');
+      return;
+    }
 
     if (immediate || this.jigsaw.getTileGroupsLeft() <= 1) {
       void this.flushAutoSave();
@@ -856,7 +892,8 @@ class JigsawApp {
     };
   }
 
-  private async flushAutoSave(): Promise<void> {
+  private async flushAutoSave(force = false): Promise<void> {
+    if (!force && !Settings.instance.autoSaveEnabled) return;
     this.clearAutoSaveTimers();
     if (!this.isDirty || this.isSaving || !this.jigsaw || !this.currentPuzzleId) return;
 
@@ -882,13 +919,21 @@ class JigsawApp {
       }
 
       if (this.isDirty) {
-        this.scheduleAutoSave();
+        if (Settings.instance.autoSaveEnabled) {
+          this.scheduleAutoSave();
+        } else {
+          this.setSaveStatus('dirty');
+        }
       } else {
-        this.setSaveStatus('saved');
+        this.setSaveStatus('saved', force ? '✓ Gespeichert' : undefined);
       }
     } catch {
       this.isDirty = true;
-      this.scheduleAutoSave();
+      if (Settings.instance.autoSaveEnabled) {
+        this.scheduleAutoSave();
+      } else {
+        this.setSaveStatus('dirty');
+      }
     } finally {
       this.isSaving = false;
     }
@@ -899,6 +944,7 @@ class JigsawApp {
    * maximizing reliability when the browser closes the tab or window.
    */
   private flushAutoSaveSync(): void {
+    if (!Settings.instance.autoSaveEnabled) return;
     this.clearAutoSaveTimers();
     if (!this.isDirty || !this.jigsaw || !this.currentPuzzleId) return;
 
@@ -915,35 +961,76 @@ class JigsawApp {
   private async saveCurrentPuzzleManual(): Promise<void> {
     if (!this.jigsaw) return;
     this.isDirty = true;
-    await this.flushAutoSave();
+    await this.flushAutoSave(true);
+  }
+
+  private refreshAutoSaveToggleUI(): void {
+    const enabled = Settings.instance.autoSaveEnabled;
+    this.autosaveSegment.classList.toggle('is-disabled', !enabled);
+    this.btnAutosaveToggle.setAttribute('aria-pressed', String(!enabled));
+    this.btnAutosaveToggle.title = enabled
+      ? 'Automatisches Speichern deaktivieren'
+      : 'Automatisches Speichern aktivieren';
   }
 
   private setSaveStatus(state: 'hidden' | 'dirty' | 'saving' | 'saved', customText?: string): void {
     window.clearTimeout(this.saveFeedbackTimer);
-    if (state === 'hidden') {
-      this.saveStatusEl.classList.add('hidden');
-      this.saveStatusEl.title = '';
+    this.saveStatusState = state;
+    const enabled = Settings.instance.autoSaveEnabled;
+    this.refreshAutoSaveToggleUI();
+    this.autosaveSegment.classList.remove('is-dirty', 'is-saving', 'is-saved');
+
+    if (state === 'hidden' || !this.jigsaw) {
+      this.autosaveStatusLabel.textContent = enabled ? 'Auto' : 'Aus';
+      this.btnAutosaveSave.disabled = true;
+      this.btnAutosaveSave.title = enabled
+        ? 'Automatisches Speichern aktiv (kein Puzzle geladen)'
+        : 'Automatisches Speichern deaktiviert (kein Puzzle geladen)';
       return;
     }
-    this.saveStatusEl.classList.remove('hidden', 'dirty', 'saving');
+
+    if (state === 'saving') {
+      this.autosaveSegment.classList.add('is-saving');
+      this.autosaveStatusLabel.textContent = customText ?? 'Speichert…';
+      this.btnAutosaveSave.disabled = true;
+      this.btnAutosaveSave.title = 'Spielstand wird gespeichert…';
+      return;
+    }
+
+    this.btnAutosaveSave.disabled = false;
+
     if (state === 'dirty') {
-      this.saveStatusEl.textContent = customText ?? 'Speichert bald…';
-      this.saveStatusEl.title = 'Wird automatisch gespeichert – klicken zum sofortigen Speichern (Strg+S)';
-      this.saveStatusEl.classList.add('dirty');
-    } else if (state === 'saving') {
-      this.saveStatusEl.textContent = customText ?? 'Speichert…';
-      this.saveStatusEl.title = '';
-      this.saveStatusEl.classList.add('saving');
-    } else {
-      this.saveStatusEl.textContent = customText ?? '✓ Gespeichert';
-      this.saveStatusEl.title = 'Spielstand ist lokal im Browser gespeichert';
-      if (customText) {
-        this.saveFeedbackTimer = window.setTimeout(() => {
-          if (!this.isDirty && this.jigsaw) {
-            this.saveStatusEl.textContent = '✓ Gespeichert';
-          }
-        }, 2000);
+      this.autosaveSegment.classList.add('is-dirty');
+      if (enabled) {
+        this.autosaveStatusLabel.textContent = customText ?? 'Auto';
+        this.btnAutosaveSave.title = 'Wird automatisch gespeichert – klicken zum sofortigen Speichern (Strg+S)';
+      } else {
+        this.autosaveStatusLabel.textContent = customText ?? 'Speichern';
+        this.btnAutosaveSave.title = 'Ungespeicherte Änderungen (Auto-Save aus) – klicken zum Speichern (Strg+S)';
       }
+      return;
+    }
+
+    // state === 'saved'
+    if (customText) {
+      this.autosaveSegment.classList.add('is-saved');
+      this.autosaveStatusLabel.textContent = customText;
+      this.btnAutosaveSave.title = 'Spielstand ist lokal im Browser gespeichert';
+      this.saveFeedbackTimer = window.setTimeout(() => {
+        if (!this.isDirty && !this.isSaving && this.jigsaw && this.saveStatusState === 'saved') {
+          this.setSaveStatus('saved');
+        }
+      }, 2000);
+      return;
+    }
+
+    if (enabled) {
+      this.autosaveSegment.classList.add('is-saved');
+      this.autosaveStatusLabel.textContent = '✓ Auto';
+      this.btnAutosaveSave.title = 'Spielstand ist lokal im Browser gespeichert – klicken zum erneuten Speichern (Strg+S)';
+    } else {
+      this.autosaveStatusLabel.textContent = 'Aus';
+      this.btnAutosaveSave.title = 'Auto-Save ist deaktiviert – klicken zum manuellen Speichern (Strg+S)';
     }
   }
 

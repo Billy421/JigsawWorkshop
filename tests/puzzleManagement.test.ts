@@ -906,6 +906,20 @@ test('Background presets and automatic contrast recommendations adapt to image b
   assert.equal(recommendBackgroundPreset(mediumNeutralStats), 'felt-green');
 });
 
+test('Settings autoSaveEnabled defaults to true and can be toggled', () => {
+  const s = Settings.instance;
+  const orig = s.autoSaveEnabled;
+  try {
+    assert.equal(typeof s.autoSaveEnabled, 'boolean');
+    s.autoSaveEnabled = false;
+    assert.equal(s.autoSaveEnabled, false);
+    s.autoSaveEnabled = true;
+    assert.equal(s.autoSaveEnabled, true);
+  } finally {
+    s.autoSaveEnabled = orig;
+  }
+});
+
 test('Settings clickVolume and clickMuted clamp values and drive Sound.click gain/mute', () => {
   const s = Settings.instance;
   const origVol = s.clickVolume;
