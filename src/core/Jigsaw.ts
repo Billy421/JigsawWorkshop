@@ -12,6 +12,27 @@ import { BackgroundRenderer } from '../gl/BackgroundRenderer';
 import { RenderContext } from '../gl/RenderContext';
 import { Texture } from '../gl/Texture';
 
+export interface JigsawGroupSnapshot {
+  readonly tiles: readonly Tile[];
+  /** 4-bit connection mask per tile: bit 0 = left, 1 = right, 2 = top, 3 = bottom */
+  readonly connections: Uint8Array;
+  /** 1..9 for box index, 0 for loose on table */
+  readonly boxIndex: number;
+  /** Canonical transform matrix of tiles[0] */
+  readonly m11: number;
+  readonly m12: number;
+  readonly m21: number;
+  readonly m22: number;
+  readonly dx: number;
+  readonly dy: number;
+}
+
+export interface JigsawStateSnapshot {
+  readonly groups: readonly JigsawGroupSnapshot[];
+  /** 1-based box indices in Z-order (bottom to top) */
+  readonly boxOrder: readonly number[];
+}
+
 export class Jigsaw {
   public filename: string;
   public readonly pictureName: string;
@@ -645,8 +666,8 @@ export class Jigsaw {
     for (const tg of this.allTileGroups()) tg.deselect();
   }
 
-  public checkMatch(): void {
-    if (this._selected) this._selected.checkMatch(this);
+  public checkMatch(): boolean {
+    return this._selected ? this._selected.checkMatch(this) : false;
   }
 
   public calculateBounds(): Bounds | null {
@@ -779,15 +800,14 @@ export class Jigsaw {
     this._selectedBox = null;
   }
 
-  public moveToBoxAt(pos: Point, b: number): void {
-    if (this._boxesOrdered.length < b) return;
+  public moveToBoxAt(pos: Point, b: number): boolean {
+    if (this._boxesOrdered.length < b) return false;
     if (this._selected && this._selected.hit(pos)) {
-      this.moveToBox(this._selected, b);
-      return;
+      return this.moveToBox(this._selected, b);
     }
     const tile = this.hit(pos);
-    if (!tile) return;
-    this.moveToBox(tile.tileGroup, b);
+    if (!tile) return false;
+    return this.moveToBox(tile.tileGroup, b);
   }
 
   public moveToBox(tileGroup: TileGroup, b: number): boolean {
@@ -871,7 +891,7 @@ export class Jigsaw {
     }
   }
 
-  public moveEdgeTilesToBox(boxIndex: number): void {
+  public moveEdgeTilesToBox(boxIndex: number): boolean {
     const edgeGroups: TileGroup[] = [];
     for (const tg of this._tileGroups) {
       if (tg.tiles.length > 1) continue;
@@ -879,7 +899,7 @@ export class Jigsaw {
       if (tile.left && tile.right && tile.top && tile.bottom) continue;
       edgeGroups.push(tg);
     }
-    if (edgeGroups.length === 0) return;
+    if (edgeGroups.length === 0) return false;
 
     for (let i = 0; i < edgeGroups.length; i++) {
       const t1 = Math.floor(Math.random() * edgeGroups.length);
@@ -894,6 +914,7 @@ export class Jigsaw {
     const fy = this.image.height / (bounds.height || 1);
     const box = this._boxesOrdered[boxIndex - 1];
 
+    let moved = false;
     for (const eg of edgeGroups) {
       if (box.tileGroups.length === 0) {
         const eb = eg.calculateClipBounds();
@@ -903,16 +924,116 @@ export class Jigsaw {
         }
       }
       eg.deselect();
-      this.moveToBox(eg, boxIndex);
+      if (this.moveToBox(eg, boxIndex)) moved = true;
     }
+    return moved;
   }
 
-  public unrotateTiles(): void {
-    for (const tg of this._tileGroups) tg.unrotate();
+  public unrotateTiles(): boolean {
+    let changed = false;
+    for (const tg of this._tileGroups) {
+      if (tg.unrotate()) changed = true;
+    }
     for (const box of this._boxesOrdered) {
-      for (const tg of box.tileGroups) tg.unrotate();
+      let boxChanged = false;
+      for (const tg of box.tileGroups) {
+        if (tg.unrotate()) boxChanged = true;
+      }
+      if (boxChanged) {
+        changed = true;
+        box.recalculateBounds();
+      }
+    }
+    return changed;
+  }
+
+  public captureState(): JigsawStateSnapshot {
+    const groups: JigsawGroupSnapshot[] = [];
+    const captureGroup = (tg: TileGroup, boxIndex: number) => {
+      const tiles = tg.tiles;
+      const count = tiles.length;
+      if (count === 0) return;
+      const connections = new Uint8Array(count);
+      for (let i = 0; i < count; i++) {
+        const t = tiles[i];
+        connections[i] =
+          (t.leftConnected ? 1 : 0) |
+          (t.rightConnected ? 2 : 0) |
+          (t.topConnected ? 4 : 0) |
+          (t.bottomConnected ? 8 : 0);
+      }
+      const m = tiles[0].matrix;
+      groups.push({
+        tiles: [...tiles],
+        connections,
+        boxIndex,
+        m11: m.m11,
+        m12: m.m12,
+        m21: m.m21,
+        m22: m.m22,
+        dx: m.dx,
+        dy: m.dy,
+      });
+    };
+
+    for (const tg of this._tileGroups) captureGroup(tg, 0);
+    for (const box of this._boxesOrdered) {
+      for (const tg of box.tileGroups) captureGroup(tg, box.index);
+    }
+
+    return {
+      groups,
+      boxOrder: this._boxes.map((b) => b.index),
+    };
+  }
+
+  public restoreState(snapshot: JigsawStateSnapshot): void {
+    this._selected = null;
+    this._selectedTile = null;
+    this._selectedBox = null;
+
+    this._tileGroups.length = 0;
+    for (const box of this._boxesOrdered) {
+      box.tileGroups.length = 0;
+    }
+
+    for (const gs of snapshot.groups) {
+      const tg = new TileGroup();
+      for (let i = 0; i < gs.tiles.length; i++) {
+        const tile = gs.tiles[i];
+        const conn = gs.connections[i];
+        tile.leftConnected = (conn & 1) !== 0;
+        tile.rightConnected = (conn & 2) !== 0;
+        tile.topConnected = (conn & 4) !== 0;
+        tile.bottomConnected = (conn & 8) !== 0;
+        tile.tileGroup = null as unknown as TileGroup;
+        tg.addTile(tile);
+      }
+      if (gs.tiles.length > 0) {
+        gs.tiles[0].setMatrixValues(gs.m11, gs.m12, gs.m21, gs.m22, gs.dx, gs.dy);
+        tg.syncTileMatrices();
+      }
+      if (gs.boxIndex === 0) {
+        tg.box = null;
+        this._tileGroups.push(tg);
+      } else {
+        const box = this._boxesOrdered[gs.boxIndex - 1];
+        tg.box = box;
+        box.tileGroups.push(tg);
+      }
+    }
+
+    this._boxes.length = 0;
+    for (const boxIdx of snapshot.boxOrder) {
+      const box = this._boxesOrdered[boxIdx - 1];
+      if (box) this._boxes.push(box);
+    }
+    for (const box of this._boxesOrdered) {
       box.recalculateBounds();
     }
+
+    this._tileGroupsLeft = snapshot.groups.length;
+    this.onTileGroupsLeftChanged?.(this._tileGroupsLeft);
   }
 
   private removeSelectedTilesFromBoxes(): boolean {

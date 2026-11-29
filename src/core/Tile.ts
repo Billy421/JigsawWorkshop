@@ -131,6 +131,17 @@ void main(void) {
     this._clipBounds = null;
   }
 
+  public setMatrixValues(m11: number, m12: number, m21: number, m22: number, dx: number, dy: number): void {
+    this.matrix.m11 = m11;
+    this.matrix.m12 = m12;
+    this.matrix.m21 = m21;
+    this.matrix.m22 = m22;
+    this.matrix.dx = dx;
+    this.matrix.dy = dy;
+    this._bounds = null;
+    this._clipBounds = null;
+  }
+
   private getRenderPuzzleMatrix(): Matrix2D {
     return this.tileGroup ? this.tileGroup.getPuzzleMatrix() : this.getPuzzleMatrixInto(Tile._fallbackPuzzleMat);
   }

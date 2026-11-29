@@ -17,6 +17,7 @@ import { buildDieCutBevelMesh } from '../src/core/DieCutBevel';
 import { Jigsaw } from '../src/core/Jigsaw';
 import { DEFAULT_BOX_COLORS, Settings } from '../src/core/Settings';
 import { Sound } from '../src/core/Sound';
+import { UndoHistory } from '../src/core/UndoHistory';
 import { hasUrlOption } from '../src/core/UrlOptions';
 import type { TileGroup } from '../src/core/TileGroup';
 import {
@@ -982,4 +983,114 @@ test('Settings clickVolume and clickMuted clamp values and drive Sound.click gai
     s.clickVolume = origVol;
     s.clickMuted = origMuted;
   }
+});
+
+test('UndoHistory manages undo/redo stacks, redo invalidation, and capacity limit', () => {
+  const history = new UndoHistory<string>(3);
+  assert.equal(history.canUndo, false);
+  assert.equal(history.canRedo, false);
+  assert.equal(history.undo('cur'), null);
+  assert.equal(history.redo('cur'), null);
+
+  history.push('s0');
+  history.push('s1');
+  history.push('s2');
+  history.push('s3'); // trims 's0'
+  assert.equal(history.undoCount, 3);
+  assert.equal(history.canUndo, true);
+  assert.equal(history.canRedo, false);
+
+  assert.equal(history.undo('s4'), 's3');
+  assert.equal(history.undo('s3'), 's2');
+  assert.equal(history.canRedo, true);
+  assert.equal(history.redoCount, 2);
+
+  assert.equal(history.redo('s2'), 's3');
+  assert.equal(history.redoCount, 1);
+
+  // Pushing a new state clears redo stack
+  history.push('s3');
+  assert.equal(history.canRedo, false);
+  assert.equal(history.redoCount, 0);
+
+  history.clear();
+  assert.equal(history.canUndo, false);
+  assert.equal(history.canRedo, false);
+});
+
+test('Jigsaw captureState and restoreState support undo/redo of moves, box transfers, and group merges', () => {
+  const fakeCanvas = { width: 300, height: 200 } as unknown as HTMLCanvasElement;
+  const jigsaw = Jigsaw.createNew('undo-test.jpg', fakeCanvas, 3, 2, true, false, false);
+  const history = new UndoHistory<ReturnType<Jigsaw['captureState']>>(50);
+
+  assert.equal(jigsaw.getTileGroupsLeft(), 6);
+  const groups = (jigsaw as unknown as { _tileGroups: TileGroup[] })._tileGroups;
+  const topLeftTile = groups.map((g) => g.tiles[0]).find((t) => !t.left && !t.top)!;
+  const rightTile = topLeftTile.right!;
+  assert.ok(topLeftTile && rightTile);
+
+  const origDx = topLeftTile.matrix.dx;
+  const origDy = topLeftTile.matrix.dy;
+
+  // 1. Move a tile group
+  history.push(jigsaw.captureState());
+  topLeftTile.tileGroup.move(75, -40);
+  assert.equal(topLeftTile.matrix.dx, origDx + 75);
+  assert.equal(topLeftTile.matrix.dy, origDy - 40);
+
+  // 2. Move rightTile into box 2
+  history.push(jigsaw.captureState());
+  assert.equal(jigsaw.moveToBox(rightTile.tileGroup, 2), true);
+  assert.equal(rightTile.tileGroup.box?.index, 2);
+  assert.equal(jigsaw.getBoxCounts()[1], 1);
+
+  // 3. Snap/merge rightTile with topLeftTile
+  history.push(jigsaw.captureState());
+  const gMat = topLeftTile.tileGroup.getPuzzleMatrix();
+  rightTile.setMatrixFromPuzzleMatrix(gMat);
+  rightTile.tileGroup.invalidatePuzzleMatrix();
+  rightTile.tileGroup.move(0.5, 0.5);
+  assert.equal(rightTile.tileGroup.checkMatch(jigsaw), true);
+  assert.equal(jigsaw.getTileGroupsLeft(), 5);
+  assert.equal(topLeftTile.rightConnected, true);
+  assert.equal(rightTile.leftConnected, true);
+  assert.equal(topLeftTile.tileGroup, rightTile.tileGroup);
+
+  // Undo step 3 (un-merge!)
+  const beforeMerge = history.undo(jigsaw.captureState())!;
+  assert.ok(beforeMerge);
+  jigsaw.restoreState(beforeMerge);
+  assert.equal(jigsaw.getTileGroupsLeft(), 6);
+  assert.equal(topLeftTile.rightConnected, false);
+  assert.equal(rightTile.leftConnected, false);
+  assert.notEqual(topLeftTile.tileGroup, rightTile.tileGroup);
+  assert.equal(rightTile.tileGroup.box?.index, 2);
+  assert.equal(jigsaw.getBoxCounts()[1], 1);
+
+  // Undo step 2 (remove from box 2)
+  const beforeBox = history.undo(jigsaw.captureState())!;
+  jigsaw.restoreState(beforeBox);
+  assert.equal(rightTile.tileGroup.box, null);
+  assert.equal(jigsaw.getBoxCounts()[1], 0);
+  assert.equal(jigsaw.getTileGroupsCount(), 6);
+
+  // Undo step 1 (restore original position)
+  const beforeMove = history.undo(jigsaw.captureState())!;
+  jigsaw.restoreState(beforeMove);
+  assert.equal(topLeftTile.matrix.dx, origDx);
+  assert.equal(topLeftTile.matrix.dy, origDy);
+
+  // Redo all 3 steps back to merged state
+  jigsaw.restoreState(history.redo(jigsaw.captureState())!);
+  assert.equal(topLeftTile.matrix.dx, origDx + 75);
+  assert.equal(topLeftTile.matrix.dy, origDy - 40);
+
+  jigsaw.restoreState(history.redo(jigsaw.captureState())!);
+  assert.equal(rightTile.tileGroup.box?.index, 2);
+
+  jigsaw.restoreState(history.redo(jigsaw.captureState())!);
+  assert.equal(jigsaw.getTileGroupsLeft(), 5);
+  assert.equal(topLeftTile.rightConnected, true);
+  assert.equal(rightTile.leftConnected, true);
+  assert.equal(topLeftTile.tileGroup, rightTile.tileGroup);
 });

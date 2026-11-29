@@ -6,9 +6,11 @@ import {
   recommendBackgroundPresetForImage,
 } from './core/Background';
 import { Bounds } from './core/Bounds';
-import { Jigsaw, resizeImageIfTooBig } from './core/Jigsaw';
+import { Jigsaw, JigsawStateSnapshot, resizeImageIfTooBig } from './core/Jigsaw';
 import { Settings } from './core/Settings';
 import { Sound } from './core/Sound';
+import { TileGroup } from './core/TileGroup';
+import { UndoHistory } from './core/UndoHistory';
 import { hasUrlOption } from './core/UrlOptions';
 import {
   TilePathMethod,
@@ -74,6 +76,15 @@ class JigsawApp {
   private autoSaveDueAt = 0;
   private saveFeedbackTimer: number | undefined;
   private dragCounter = 0;
+
+  // Undo / Redo state
+  private readonly undoHistory = new UndoHistory<JigsawStateSnapshot>(100);
+  private pendingDragSnapshot: JigsawStateSnapshot | null = null;
+  private dragDidMutate = false;
+  private wheelUndoGroup: TileGroup | null = null;
+  private wheelUndoTimer: number | undefined;
+  private btnUndo = document.getElementById('btn-undo') as HTMLButtonElement;
+  private btnRedo = document.getElementById('btn-redo') as HTMLButtonElement;
 
   // Interaction state
   private leftDown = false;
@@ -278,6 +289,9 @@ class JigsawApp {
       }
     });
 
+    this.btnUndo.addEventListener('click', () => this.performUndo());
+    this.btnRedo.addEventListener('click', () => this.performRedo());
+
     document.getElementById('btn-view-all')!.addEventListener('click', () => { this.viewAll(); this.draw(); });
     document.getElementById('btn-view-1to1')!.addEventListener('click', () => { this.view1To1(); this.draw(); });
 
@@ -286,14 +300,26 @@ class JigsawApp {
       this.draw();
     });
     document.getElementById('btn-edges')!.addEventListener('click', () => {
-      this.jigsaw?.moveEdgeTilesToBox(9);
-      this.markDirty();
-      this.draw();
+      if (!this.jigsaw) return;
+      this.clearWheelUndoCoalescing();
+      const before = this.jigsaw.captureState();
+      if (this.jigsaw.moveEdgeTilesToBox(9)) {
+        this.pushUndoSnapshot(before);
+        this.invalidateSceneCache();
+        this.markDirty();
+        this.draw();
+      }
     });
     document.getElementById('btn-unrotate')!.addEventListener('click', () => {
-      this.jigsaw?.unrotateTiles();
-      this.markDirty();
-      this.draw();
+      if (!this.jigsaw) return;
+      this.clearWheelUndoCoalescing();
+      const before = this.jigsaw.captureState();
+      if (this.jigsaw.unrotateTiles()) {
+        this.pushUndoSnapshot(before);
+        this.invalidateSceneCache();
+        this.markDirty();
+        this.draw();
+      }
     });
 
     // Generic modals close buttons (Path, Colors)
@@ -965,6 +991,7 @@ class JigsawApp {
         this.currentPuzzleMeta = null;
         this.currentStoredImage = null;
         this.clearAutoSaveTimers();
+        this.clearUndoHistory();
         this.isDirty = false;
         this.setSaveStatus('hidden');
         this.updateToolbarEnabled(false);
@@ -1035,6 +1062,7 @@ class JigsawApp {
     if (this.jigsaw) this.jigsaw.dispose();
     this.jigsaw = jigsaw;
     this.dropTargetBoxId = null;
+    this.clearUndoHistory();
     this.jigsaw.onTileGroupsLeftChanged = () => {
       this.updateStatus();
       this.markDirty();
@@ -1048,6 +1076,66 @@ class JigsawApp {
       this.viewAll();
     }
     this.invalidateSceneCache();
+    this.draw();
+  }
+
+  private clearWheelUndoCoalescing(): void {
+    window.clearTimeout(this.wheelUndoTimer);
+    this.wheelUndoTimer = undefined;
+    this.wheelUndoGroup = null;
+  }
+
+  private clearUndoHistory(): void {
+    this.undoHistory.clear();
+    this.pendingDragSnapshot = null;
+    this.dragDidMutate = false;
+    this.clearWheelUndoCoalescing();
+    this.updateUndoRedoButtons();
+  }
+
+  private pushUndoSnapshot(before: JigsawStateSnapshot): void {
+    this.undoHistory.push(before);
+    this.updateUndoRedoButtons();
+  }
+
+  private updateUndoRedoButtons(): void {
+    const hasPuzzle = Boolean(this.jigsaw);
+    this.btnUndo.disabled = !hasPuzzle || !this.undoHistory.canUndo;
+    this.btnRedo.disabled = !hasPuzzle || !this.undoHistory.canRedo;
+  }
+
+  private isAnyModalOpen(): boolean {
+    return ['#modal-new', '#modal-library', '#modal-jgw-image', '#modal-path', '#modal-colors', '#modal-help'].some((sel) => {
+      const el = document.querySelector(sel);
+      return Boolean(el && !el.classList.contains('hidden'));
+    });
+  }
+
+  private performUndo(): void {
+    if (!this.jigsaw || this.leftDown || this.middleDown) return;
+    this.clearWheelUndoCoalescing();
+    const prev = this.undoHistory.undo(this.jigsaw.captureState());
+    if (!prev) return;
+    this.jigsaw.restoreState(prev);
+    this.updateUndoRedoButtons();
+    this.invalidateSceneCache();
+    this.adjustBoxButtons();
+    this.updateStatus();
+    this.markDirty();
+    this.draw();
+  }
+
+  private performRedo(): void {
+    if (!this.jigsaw || this.leftDown || this.middleDown) return;
+    this.clearWheelUndoCoalescing();
+    const next = this.undoHistory.redo(this.jigsaw.captureState());
+    if (!next) return;
+    this.jigsaw.restoreState(next);
+    this.updateUndoRedoButtons();
+    this.invalidateSceneCache();
+    this.adjustBoxButtons();
+    this.updateStatus();
+    this.markDirty();
     this.draw();
   }
 
@@ -1321,13 +1409,20 @@ class JigsawApp {
     if (e.button === 0) {
       this.leftDown = true;
       this.jigsaw.unselectBox();
+      this.pendingDragSnapshot = null;
+      this.dragDidMutate = false;
       if (e.shiftKey) {
         this.jigsaw.toggleSelectionIfHit(posWorld);
       } else {
+        const before = this.jigsaw.captureState();
         this.jigsaw.select(posWorld);
         if (!this.jigsaw.selected) {
           this.jigsaw.unselectAll();
           this.jigsaw.selectBox(posWorld);
+        }
+        if (this.jigsaw.selected || this.jigsaw.selectedBox) {
+          this.pendingDragSnapshot = before;
+          this.clearWheelUndoCoalescing();
         }
       }
       this.selectStart = { ...posDev };
@@ -1372,10 +1467,18 @@ class JigsawApp {
       if (selected) {
         const dx = this.mousePosWorld.x - lastWorld.x;
         const dy = this.mousePosWorld.y - lastWorld.y;
-        if (selected.isSelected) this.jigsaw.moveSelectedTileGroups(dx, dy);
-        else this.jigsaw.moveSelectedTileGroup(dx, dy);
+        if (dx !== 0 || dy !== 0) {
+          if (selected.isSelected) this.jigsaw.moveSelectedTileGroups(dx, dy);
+          else this.jigsaw.moveSelectedTileGroup(dx, dy);
+          this.dragDidMutate = true;
+        }
       } else if (selectedBox) {
-        selectedBox.move(this.mousePosWorld.x - lastWorld.x, this.mousePosWorld.y - lastWorld.y);
+        const dx = this.mousePosWorld.x - lastWorld.x;
+        const dy = this.mousePosWorld.y - lastWorld.y;
+        if (dx !== 0 || dy !== 0) {
+          selectedBox.move(dx, dy);
+          this.dragDidMutate = true;
+        }
       }
       this.lastPosDevice = posDev;
       this.draw();
@@ -1385,7 +1488,12 @@ class JigsawApp {
     if (!selected || e.ctrlKey) {
       if (this.leftDown && !e.shiftKey && !this.middleDown && selectedBox && !e.ctrlKey) {
         this.updateEdgeAutoScroll(posDev);
-        selectedBox.move(this.mousePosWorld.x - lastWorld.x, this.mousePosWorld.y - lastWorld.y);
+        const dx = this.mousePosWorld.x - lastWorld.x;
+        const dy = this.mousePosWorld.y - lastWorld.y;
+        if (dx !== 0 || dy !== 0) {
+          selectedBox.move(dx, dy);
+          this.dragDidMutate = true;
+        }
         this.lastPosDevice = posDev;
         this.draw();
         return;
@@ -1410,8 +1518,11 @@ class JigsawApp {
 
     const dx = this.mousePosWorld.x - lastWorld.x;
     const dy = this.mousePosWorld.y - lastWorld.y;
-    if (selected.isSelected) this.jigsaw.moveSelectedTileGroups(dx, dy);
-    else this.jigsaw.moveSelectedTileGroup(dx, dy);
+    if (dx !== 0 || dy !== 0) {
+      if (selected.isSelected) this.jigsaw.moveSelectedTileGroups(dx, dy);
+      else this.jigsaw.moveSelectedTileGroup(dx, dy);
+      this.dragDidMutate = true;
+    }
 
     this.lastPosDevice = posDev;
     this.draw();
@@ -1452,14 +1563,20 @@ class JigsawApp {
         this.dropTargetBoxId !== null &&
         !e.ctrlKey &&
         this.jigsaw.moveToBox(this.jigsaw.selected, this.dropTargetBoxId);
-      if (!movedToDropBox) {
-        this.jigsaw.checkMatch();
+      const matched = !movedToDropBox && this.jigsaw.checkMatch();
+      if (movedToDropBox || matched) {
+        this.dragDidMutate = true;
       }
       this.jigsaw.unselectTile();
     }
     if (this.jigsaw.selectedBox) {
       this.jigsaw.unselectBox();
     }
+    if (this.pendingDragSnapshot && this.dragDidMutate) {
+      this.pushUndoSnapshot(this.pendingDragSnapshot);
+    }
+    this.pendingDragSnapshot = null;
+    this.dragDidMutate = false;
     if (hadActiveEdit) {
       this.markDirty();
     }
@@ -1496,18 +1613,53 @@ class JigsawApp {
       return;
     }
 
+    if (this.jigsaw.selected && this.pendingDragSnapshot) {
+      this.dragDidMutate = true;
+    } else {
+      if (this.wheelUndoGroup !== selected) {
+        this.pushUndoSnapshot(this.jigsaw.captureState());
+        this.wheelUndoGroup = selected;
+      }
+      window.clearTimeout(this.wheelUndoTimer);
+      this.wheelUndoTimer = window.setTimeout(() => {
+        this.wheelUndoGroup = null;
+        this.wheelUndoTimer = undefined;
+      }, 500);
+    }
+
     selected.rotate(posWorld.x, posWorld.y, (delta / -120) * (360 / 32));
+    if (!this.jigsaw.selected) this.invalidateSceneCache();
     this.markDirty();
     this.draw();
   }
 
   private onKeyDown(e: KeyboardEvent): void {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-      if (this.jigsaw) {
-        e.preventDefault();
-        void this.saveCurrentPuzzleManual();
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const key = e.key.toLowerCase();
+      if (key === 's') {
+        if (this.jigsaw) {
+          e.preventDefault();
+          void this.saveCurrentPuzzleManual();
+        }
+        return;
       }
-      return;
+      const isTextTarget =
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLSelectElement ||
+        e.target instanceof HTMLTextAreaElement;
+      if (!isTextTarget && !this.isAnyModalOpen() && this.jigsaw) {
+        if (key === 'z') {
+          e.preventDefault();
+          if (e.shiftKey) this.performRedo();
+          else this.performUndo();
+          return;
+        }
+        if (key === 'y' && !e.shiftKey) {
+          e.preventDefault();
+          this.performRedo();
+          return;
+        }
+      }
     }
 
     if (e.key === 'F1') {
@@ -1557,10 +1709,14 @@ class JigsawApp {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
     if (e.key >= '0' && e.key <= '9') {
       const box = parseInt(e.key, 10);
-      this.jigsaw.moveToBoxAt(this.mousePosWorld, box);
-      this.invalidateSceneCache();
-      this.markDirty();
-      this.draw();
+      this.clearWheelUndoCoalescing();
+      const before = this.jigsaw.captureState();
+      if (this.jigsaw.moveToBoxAt(this.mousePosWorld, box)) {
+        this.pushUndoSnapshot(before);
+        this.invalidateSceneCache();
+        this.markDirty();
+        this.draw();
+      }
     }
   }
 
@@ -1571,8 +1727,10 @@ class JigsawApp {
     if (this.jigsaw?.selected && !ctrlKey) {
       if (this.jigsaw.selected.isSelected) this.jigsaw.moveSelectedTileGroups(-mtdx, -mtdy);
       else this.jigsaw.moveSelectedTileGroup(-mtdx, -mtdy);
+      if (tdx !== 0 || tdy !== 0) this.dragDidMutate = true;
     } else if (this.jigsaw?.selectedBox && !ctrlKey) {
       this.jigsaw.selectedBox.move(-mtdx, -mtdy);
+      if (tdx !== 0 || tdy !== 0) this.dragDidMutate = true;
     }
   }
 

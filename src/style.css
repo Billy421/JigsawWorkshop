@@ -177,6 +177,30 @@ html, body, #app {
   font-variant-numeric: tabular-nums;
 }
 
+.btn-segment .btn-history {
+  padding: 4px 8px;
+  gap: 0;
+}
+
+.btn-segment .btn-history::after {
+  content: '\200b';
+  width: 0;
+  overflow: hidden;
+}
+
+.btn-history:hover:not(:disabled) .btn-icon {
+  color: #b7d2ff;
+  transform: scale(1.08);
+}
+
+.btn-history:active:not(:disabled) .btn-icon {
+  transform: scale(0.95);
+}
+
+.btn-history:disabled .btn-icon {
+  color: currentColor;
+}
+
 .btn-icon {
   width: 13px;
   height: 13px;

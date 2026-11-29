@@ -66,7 +66,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     icon: '🖱️',
     title: 'Maus & Tastatur',
     subtitle: 'Alle Gesten, Ansichtsfunktionen und Tastenkürzel',
-    keywords: ['maus', 'tastatur', 'kürzel', 'shortcut', 'zoom', 'drehen', 'verschieben', 'auswahl', 'shift', 'strg', 'alt', 'scroll', 'klickton', 'lautstärke', 'sound', 'ton', 'stumm'],
+    keywords: ['maus', 'tastatur', 'kürzel', 'shortcut', 'zoom', 'drehen', 'verschieben', 'auswahl', 'shift', 'strg', 'alt', 'scroll', 'klickton', 'lautstärke', 'sound', 'ton', 'stumm', 'rückgängig', 'wiederholen', 'undo', 'redo', 'verlauf'],
     blocks: [
       {
         heading: 'Maussteuerung',
@@ -127,6 +127,16 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
             details: 'Legt das Teil unter dem Mauszeiger oder die Auswahl zurück auf die freie Spielfläche.',
           },
           {
+            keys: ['Strg', 'Z'],
+            action: 'Rückgängig',
+            details: 'Macht den letzten Schritt (Verschieben, Drehen, Einrasten, Box-Wechsel) rückgängig.',
+          },
+          {
+            keys: ['Strg', 'Y'],
+            action: 'Wiederholen',
+            details: 'Stellt einen rückgängig gemachten Schritt wieder her (alternativ: Strg + Umschalt + Z).',
+          },
+          {
             keys: ['Strg', 'S'],
             action: 'Sofort speichern',
             details: 'Speichert den aktuellen Spielstand sofort lokal im Browser.',
@@ -151,6 +161,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
       {
         heading: 'Ansicht in der Werkzeugleiste',
         bullets: [
+          'Rückgängig / Wiederholen: Über die beiden Pfeil-Buttons links in der Werkzeugleiste (oder Strg+Z / Strg+Y) kannst du bis zu 100 Schritte – inklusive Verschieben, Drehen, Einrasten und Sortieren in Boxen – rückgängig machen und wiederherstellen.',
           'Alles: Passt den Zoom so an, dass alle freien Teile und belegten Boxen vollständig sichtbar sind.',
           '1:1: Setzt den Zoom exakt auf die Originalgröße (100 %) rund um die Bildschirmmitte.',
           'Stanzkanten: Blendet die plastischen Licht- und Schattenkanten der Puzzleteile ein oder aus.',

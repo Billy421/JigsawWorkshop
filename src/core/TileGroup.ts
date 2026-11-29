@@ -174,8 +174,8 @@ export class TileGroup {
     this.applyPuzzleMatrixToTiles();
   }
 
-  public unrotate(): void {
-    if (this.tiles.length === 0) return;
+  public unrotate(): boolean {
+    if (this.tiles.length === 0) return false;
     let firstTile = this.tiles[0];
     while (firstTile.leftConnected || firstTile.topConnected) {
       if (firstTile.topConnected && firstTile.top) firstTile = firstTile.top;
@@ -184,6 +184,7 @@ export class TileGroup {
     }
 
     const rotation = Math.atan2(firstTile.matrix.m12, firstTile.matrix.m11);
+    if (Math.abs(rotation) <= 1e-6) return false;
     const bc = firstTile.boundingCircle;
     const center = bc ? firstTile.matrix.transformPoint(bc.m) : { x: 0, y: 0 };
 
@@ -195,12 +196,13 @@ export class TileGroup {
     if (this.tiles.length === 1) {
       this.tiles[0].rotate(m);
       this._puzzleMatrixDirty = true;
-      return;
+      return true;
     }
 
     const g = this.getPuzzleMatrix();
     g.multiply(m, 'append');
     this.applyPuzzleMatrixToTiles();
+    return true;
   }
 
   public toggleSelection(): void {
@@ -259,16 +261,17 @@ export class TileGroup {
     return bounds;
   }
 
-  public checkMatch(jigsaw: Jigsaw): void {
+  public checkMatch(jigsaw: Jigsaw): boolean {
     const d = ((jigsaw.width + jigsaw.height) / 2) * 0.6;
     for (const tile of this.tiles) {
       const tilePoints = tile.getCornerPoints();
 
-      if (!tile.leftConnected && this.checkMatchSide(jigsaw, tile, tilePoints, tile.left, 0, 3, 1, 2, d)) return;
-      if (!tile.topConnected && this.checkMatchSide(jigsaw, tile, tilePoints, tile.top, 1, 0, 2, 3, d)) return;
-      if (!tile.rightConnected && this.checkMatchSide(jigsaw, tile, tilePoints, tile.right, 2, 1, 3, 0, d)) return;
-      if (!tile.bottomConnected && this.checkMatchSide(jigsaw, tile, tilePoints, tile.bottom, 3, 2, 0, 1, d)) return;
+      if (!tile.leftConnected && this.checkMatchSide(jigsaw, tile, tilePoints, tile.left, 0, 3, 1, 2, d)) return true;
+      if (!tile.topConnected && this.checkMatchSide(jigsaw, tile, tilePoints, tile.top, 1, 0, 2, 3, d)) return true;
+      if (!tile.rightConnected && this.checkMatchSide(jigsaw, tile, tilePoints, tile.right, 2, 1, 3, 0, d)) return true;
+      if (!tile.bottomConnected && this.checkMatchSide(jigsaw, tile, tilePoints, tile.bottom, 3, 2, 0, 1, d)) return true;
     }
+    return false;
   }
 
   private checkMatchSide(
