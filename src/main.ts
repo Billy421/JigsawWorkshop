@@ -831,14 +831,19 @@ class JigsawApp {
     this.autoSaveDueAt = 0;
   }
 
-  private scheduleAutoSave(): void {
+  private scheduleAutoSave(delayMs = JigsawApp.AUTO_SAVE_INTERVAL_MS): void {
     if (!Settings.instance.autoSaveEnabled) return;
     if (this.autoSaveTimer !== undefined) return;
-    this.autoSaveDueAt = Date.now() + JigsawApp.AUTO_SAVE_INTERVAL_MS;
+    this.autoSaveDueAt = Date.now() + delayMs;
     this.autoSaveTimer = window.setTimeout(() => {
       this.clearAutoSaveTimers();
+      if (this.leftDown || this.rightDown || this.middleDown) {
+        // Defer auto-save briefly while the user is actively dragging/panning
+        this.scheduleAutoSave(500);
+        return;
+      }
       void this.flushAutoSave();
-    }, JigsawApp.AUTO_SAVE_INTERVAL_MS);
+    }, delayMs);
 
     this.updateDirtyCountdown();
     this.autoSaveCountdownInterval = window.setInterval(() => {
@@ -873,7 +878,10 @@ class JigsawApp {
   private buildCurrentSnapshot(): { meta: StoredPuzzleMeta; state: StoredPuzzleState } | null {
     if (!this.jigsaw || !this.currentPuzzleId || !this.currentPuzzleMeta) return null;
     const bytes = this.jigsaw.serialize();
-    const bufferCopy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const bufferCopy =
+      bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+        ? (bytes.buffer as ArrayBuffer)
+        : (bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
     const groupsLeft = this.jigsaw.getTileGroupsLeft();
     const updatedMeta: StoredPuzzleMeta = {
       ...this.currentPuzzleMeta,

@@ -2,59 +2,74 @@
  * Binary reader/writer compatible with .NET BinaryReader/BinaryWriter (little-endian + 7-bit encoded UTF-8 strings).
  */
 export class BinaryWriter {
-  private chunks: Uint8Array[] = [];
-  private totalLength = 0;
+  private static readonly textEncoder = new TextEncoder();
+  private buffer: ArrayBuffer;
+  private bytes: Uint8Array;
+  private view: DataView;
+  private offset = 0;
 
-  private push(bytes: Uint8Array): void {
-    this.chunks.push(bytes);
-    this.totalLength += bytes.length;
+  constructor(initialCapacity = 65536) {
+    const cap = Math.max(256, initialCapacity);
+    this.buffer = new ArrayBuffer(cap);
+    this.bytes = new Uint8Array(this.buffer);
+    this.view = new DataView(this.buffer);
+  }
+
+  private ensureCapacity(extra: number): void {
+    const required = this.offset + extra;
+    if (required <= this.bytes.length) return;
+    let newCapacity = Math.max(256, this.bytes.length * 2);
+    while (newCapacity < required) newCapacity *= 2;
+    const nextBuffer = new ArrayBuffer(newCapacity);
+    const nextBytes = new Uint8Array(nextBuffer);
+    nextBytes.set(this.bytes.subarray(0, this.offset));
+    this.buffer = nextBuffer;
+    this.bytes = nextBytes;
+    this.view = new DataView(nextBuffer);
   }
 
   public writeBool(v: boolean): void {
-    this.push(new Uint8Array([v ? 1 : 0]));
+    this.ensureCapacity(1);
+    this.bytes[this.offset++] = v ? 1 : 0;
   }
 
   public writeByte(v: number): void {
-    this.push(new Uint8Array([v & 0xff]));
+    this.ensureCapacity(1);
+    this.bytes[this.offset++] = v & 0xff;
   }
 
   public writeInt32(v: number): void {
-    const buf = new ArrayBuffer(4);
-    new DataView(buf).setInt32(0, v, true);
-    this.push(new Uint8Array(buf));
+    this.ensureCapacity(4);
+    this.view.setInt32(this.offset, v, true);
+    this.offset += 4;
   }
 
   public writeFloat32(v: number): void {
-    const buf = new ArrayBuffer(4);
-    new DataView(buf).setFloat32(0, v, true);
-    this.push(new Uint8Array(buf));
+    this.ensureCapacity(4);
+    this.view.setFloat32(this.offset, v, true);
+    this.offset += 4;
   }
 
   public writeString(str: string): void {
-    const encoded = new TextEncoder().encode(str);
+    const encoded = BinaryWriter.textEncoder.encode(str);
     let len = encoded.length;
-    const prefix: number[] = [];
+    this.ensureCapacity(5 + len);
     while (len >= 0x80) {
-      prefix.push((len & 0x7f) | 0x80);
+      this.bytes[this.offset++] = (len & 0x7f) | 0x80;
       len >>>= 7;
     }
-    prefix.push(len);
-    this.push(new Uint8Array(prefix));
-    this.push(encoded);
+    this.bytes[this.offset++] = len;
+    this.bytes.set(encoded, this.offset);
+    this.offset += encoded.length;
   }
 
   public toUint8Array(): Uint8Array {
-    const out = new Uint8Array(this.totalLength);
-    let offset = 0;
-    for (const c of this.chunks) {
-      out.set(c, offset);
-      offset += c.length;
-    }
-    return out;
+    return this.bytes.slice(0, this.offset);
   }
 }
 
 export class BinaryReader {
+  private static readonly textDecoder = new TextDecoder();
   private view: DataView;
   private bytes: Uint8Array;
   private offset = 0;
@@ -95,6 +110,6 @@ export class BinaryReader {
     }
     const slice = this.bytes.subarray(this.offset, this.offset + len);
     this.offset += len;
-    return new TextDecoder().decode(slice);
+    return BinaryReader.textDecoder.decode(slice);
   }
 }

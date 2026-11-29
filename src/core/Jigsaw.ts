@@ -1128,7 +1128,8 @@ export class Jigsaw {
     while (topLeft.top) topLeft = topLeft.top;
     while (topLeft.left) topLeft = topLeft.left;
 
-    const w = new BinaryWriter();
+    const estimatedBytes = Math.max(65536, this.nx * this.ny * 1024);
+    const w = new BinaryWriter(estimatedBytes);
     w.writeString('Version');
     w.writeInt32(1);
     w.writeString(this.pictureName);
