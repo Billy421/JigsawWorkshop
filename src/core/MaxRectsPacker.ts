@@ -34,6 +34,70 @@ function compareScore(a: CandidateScore, b: CandidateScore): number {
 }
 
 export class MaxRectsPacker {
+  public static computeFreeRectangles(
+    existingBounds: Bounds[],
+    margin: number,
+    targetWidth: number,
+    targetHeight: number,
+    minTileWidth: number = targetWidth,
+    minTileHeight: number = targetHeight,
+    contentBounds: Bounds | null = null
+  ): Bounds[] {
+    const existingList = existingBounds.filter((b) => b != null);
+    if (existingList.length === 0) return [];
+
+    const boxBounds = Bounds.fromBoundsList(existingList);
+
+    let originX = contentBounds ? contentBounds.xMin : boxBounds.xMin;
+    let originY = contentBounds ? contentBounds.yMin : boxBounds.yMin;
+    if (!contentBounds) {
+      if (originX < 0 && Math.abs(originX + margin) < 1.0) originX = 0;
+      if (originY < 0 && Math.abs(originY + margin) < 1.0) originY = 0;
+    }
+
+    const contentXMax = contentBounds ? contentBounds.xMax : boxBounds.xMax;
+    const contentYMax = contentBounds ? contentBounds.yMax : boxBounds.yMax;
+
+    const xMin = originX;
+    const yMin = originY;
+    const xMax = Math.max(boxBounds.xMax, contentXMax + margin) + targetWidth + margin;
+    const yMax = Math.max(boxBounds.yMax, contentYMax + margin) + targetHeight + margin;
+
+    let freeRectangles: Bounds[] = [new Bounds(xMin, yMin, xMax, yMax)];
+
+    for (const obstacle of existingList) {
+      const nextFree: Bounds[] = [];
+      for (const free of freeRectangles) {
+        if (!free.intersectsWith(obstacle)) {
+          nextFree.push(free);
+          continue;
+        }
+
+        if (obstacle.yMin > free.yMin && obstacle.yMin < free.yMax) {
+          const r = new Bounds(free.xMin, free.yMin, free.xMax, obstacle.yMin);
+          if (r.width >= minTileWidth - 0.5 && r.height >= minTileHeight - 0.5) nextFree.push(r);
+        }
+        if (obstacle.yMax < free.yMax && obstacle.yMax > free.yMin) {
+          const r = new Bounds(free.xMin, obstacle.yMax, free.xMax, free.yMax);
+          if (r.width >= minTileWidth - 0.5 && r.height >= minTileHeight - 0.5) nextFree.push(r);
+        }
+        if (obstacle.xMin > free.xMin && obstacle.xMin < free.xMax) {
+          const r = new Bounds(free.xMin, free.yMin, obstacle.xMin, free.yMax);
+          if (r.width >= minTileWidth - 0.5 && r.height >= minTileHeight - 0.5) nextFree.push(r);
+        }
+        if (obstacle.xMax < free.xMax && obstacle.xMax > free.xMin) {
+          const r = new Bounds(obstacle.xMax, free.yMin, free.xMax, free.yMax);
+          if (r.width >= minTileWidth - 0.5 && r.height >= minTileHeight - 0.5) nextFree.push(r);
+        }
+      }
+
+      MaxRectsPacker.pruneFreeRectangles(nextFree);
+      freeRectangles = nextFree;
+    }
+
+    return freeRectangles;
+  }
+
   public static findPosition(
     targetBounds: Bounds,
     existingBounds: Bounds[],
@@ -83,42 +147,15 @@ export class MaxRectsPacker {
     const contentXMax = contentBounds ? contentBounds.xMax : boxBounds.xMax;
     const contentYMax = contentBounds ? contentBounds.yMax : boxBounds.yMax;
 
-    const xMin = originX;
-    const yMin = originY;
-    const xMax = Math.max(boxBounds.xMax, contentXMax + margin) + targetWidth + margin;
-    const yMax = Math.max(boxBounds.yMax, contentYMax + margin) + targetHeight + margin;
-
-    let freeRectangles: Bounds[] = [new Bounds(xMin, yMin, xMax, yMax)];
-
-    for (const obstacle of existingList) {
-      const nextFree: Bounds[] = [];
-      for (const free of freeRectangles) {
-        if (!free.intersectsWith(obstacle)) {
-          nextFree.push(free);
-          continue;
-        }
-
-        if (obstacle.yMin > free.yMin && obstacle.yMin < free.yMax) {
-          const r = new Bounds(free.xMin, free.yMin, free.xMax, obstacle.yMin);
-          if (r.width >= minTileWidth - 0.5 && r.height >= minTileHeight - 0.5) nextFree.push(r);
-        }
-        if (obstacle.yMax < free.yMax && obstacle.yMax > free.yMin) {
-          const r = new Bounds(free.xMin, obstacle.yMax, free.xMax, free.yMax);
-          if (r.width >= minTileWidth - 0.5 && r.height >= minTileHeight - 0.5) nextFree.push(r);
-        }
-        if (obstacle.xMin > free.xMin && obstacle.xMin < free.xMax) {
-          const r = new Bounds(free.xMin, free.yMin, obstacle.xMin, free.yMax);
-          if (r.width >= minTileWidth - 0.5 && r.height >= minTileHeight - 0.5) nextFree.push(r);
-        }
-        if (obstacle.xMax < free.xMax && obstacle.xMax > free.xMin) {
-          const r = new Bounds(obstacle.xMax, free.yMin, free.xMax, free.yMax);
-          if (r.width >= minTileWidth - 0.5 && r.height >= minTileHeight - 0.5) nextFree.push(r);
-        }
-      }
-
-      MaxRectsPacker.pruneFreeRectangles(nextFree);
-      freeRectangles = nextFree;
-    }
+    const freeRectangles = MaxRectsPacker.computeFreeRectangles(
+      existingList,
+      margin,
+      targetWidth,
+      targetHeight,
+      minTileWidth,
+      minTileHeight,
+      contentBounds
+    );
 
     if (debugRectangles) {
       debugRectangles.push(...freeRectangles);

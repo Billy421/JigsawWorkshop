@@ -57,7 +57,6 @@ interface PersistedSettings {
   boxColors: Color[];
   moveTilesToGrid: boolean;
   rotateTiles: boolean;
-  drawBoundings: boolean;
   adjacentPiecesColor: Color;
 }
 
@@ -117,7 +116,6 @@ export class Settings {
       }
       if (typeof data.moveTilesToGrid === 'boolean') this._moveTilesToGrid = data.moveTilesToGrid;
       if (typeof data.rotateTiles === 'boolean') this._rotateTiles = data.rotateTiles;
-      if (typeof data.drawBoundings === 'boolean') this._drawBoundings = data.drawBoundings;
       if (data.adjacentPiecesColor) this._adjacentPiecesColor = data.adjacentPiecesColor;
     } catch {
       // ignore invalid storage
@@ -137,7 +135,6 @@ export class Settings {
         boxColors: this._boxColors,
         moveTilesToGrid: this._moveTilesToGrid,
         rotateTiles: this._rotateTiles,
-        drawBoundings: this._drawBoundings,
         adjacentPiecesColor: this._adjacentPiecesColor,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -206,7 +203,7 @@ export class Settings {
   public set rotateTiles(v: boolean) { this._rotateTiles = v; this.save(); }
 
   public get drawBoundings(): boolean { return this._drawBoundings; }
-  public set drawBoundings(v: boolean) { this._drawBoundings = v; this.save(); }
+  public set drawBoundings(v: boolean) { this._drawBoundings = v; }
 
   public get adjacentPiecesColor(): Color { return this._adjacentPiecesColor; }
   public set adjacentPiecesColor(v: Color) { this._adjacentPiecesColor = v; this.save(); }

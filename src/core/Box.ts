@@ -18,7 +18,10 @@ export class Box {
   public readonly index: number;
   private readonly _d: number;
   private _bounds: Bounds = new Bounds(0, 0);
-  private readonly _positionsForDrawDebug: Bounds[] = [];
+  private _cachedFreeRectangles: Bounds[] = [];
+  private _cachedFreeRectsKey = '';
+  private _cachedTargetFreeRectangles: Bounds[] = [];
+  private _cachedTargetFreeRectsKey = '';
 
   private static _numbersGl: WebGL2RenderingContext | null = null;
   private static _numbersTexture: WebGLTexture | null = null;
@@ -42,7 +45,8 @@ export class Box {
 
   public addTileGroup(tileGroup: TileGroup): void {
     if (tileGroup.box === this) return;
-    this._positionsForDrawDebug.length = 0;
+    this._cachedFreeRectsKey = '';
+    this._cachedTargetFreeRectsKey = '';
 
     if (tileGroup.box) tileGroup.box.removeTileGroup(tileGroup);
 
@@ -77,9 +81,19 @@ export class Box {
     this.recalculateBounds();
   }
 
-  private getPos(tileGroup: TileGroup, margin: number): Point {
-    const allObstacles: Bounds[] = [];
+  private collectPackingObstacles(margin: number): {
+    obstacles: Bounds[];
+    contentBounds: Bounds | null;
+    refWidth: number;
+    refHeight: number;
+    key: string;
+  } {
+    const obstacles: Bounds[] = [];
     let contentBounds: Bounds | null = null;
+    let refWidth = this._d;
+    let refHeight = this._d;
+    let hasRef = false;
+    let key = `${this.tileGroups.length}:`;
 
     for (const boxGroup of this.tileGroups) {
       const gb = boxGroup.calculateGridBounds();
@@ -89,21 +103,101 @@ export class Box {
 
       for (const tile of boxGroup.tiles) {
         const tb = tile.calculateGridBounds();
-        allObstacles.push(new Bounds(tb.xMin - margin, tb.yMin - margin, tb.xMax + margin, tb.yMax + margin));
+        if (!hasRef && tb.width > 0 && tb.height > 0) {
+          refWidth = tb.width;
+          refHeight = tb.height;
+          hasRef = true;
+        }
+        obstacles.push(new Bounds(tb.xMin - margin, tb.yMin - margin, tb.xMax + margin, tb.yMax + margin));
+        key += `${Math.round(tb.xMin * 10)},${Math.round(tb.yMin * 10)},${Math.round(tb.xMax * 10)},${Math.round(tb.yMax * 10)};`;
       }
     }
 
+    return { obstacles, contentBounds, refWidth, refHeight, key };
+  }
+
+  public calculateFreeRectangles(): Bounds[] {
+    if (this.tileGroups.length === 0) {
+      this._cachedFreeRectangles = [];
+      this._cachedFreeRectsKey = '';
+      return this._cachedFreeRectangles;
+    }
+
+    const margin = this._d / 2;
+    const { obstacles, contentBounds, refWidth, refHeight, key } = this.collectPackingObstacles(margin);
+    if (key === this._cachedFreeRectsKey) {
+      return this._cachedFreeRectangles;
+    }
+
+    this._cachedFreeRectangles = MaxRectsPacker.computeFreeRectangles(
+      obstacles,
+      margin,
+      refWidth,
+      refHeight,
+      refWidth,
+      refHeight,
+      contentBounds
+    );
+    this._cachedFreeRectsKey = key;
+    return this._cachedFreeRectangles;
+  }
+
+  public calculateFreeRectanglesFor(tileGroup: TileGroup): Bounds[] {
+    if (this.tileGroups.length === 0 || tileGroup.tiles.length === 0 || tileGroup.box === this) {
+      return [];
+    }
+
+    const targetBounds = tileGroup.calculateGridBounds();
+    if (!targetBounds) return [];
+
+    let minTileWidth = Infinity;
+    let minTileHeight = Infinity;
+    for (const tile of tileGroup.tiles) {
+      const tb = tile.calculateGridBounds();
+      if (tb.width < minTileWidth) minTileWidth = tb.width;
+      if (tb.height < minTileHeight) minTileHeight = tb.height;
+    }
+    if (!Number.isFinite(minTileWidth) || !Number.isFinite(minTileHeight)) {
+      minTileWidth = targetBounds.width;
+      minTileHeight = targetBounds.height;
+    }
+
+    const margin = this._d / 2;
+    const { obstacles, contentBounds, key: boxKey } = this.collectPackingObstacles(margin);
+    const targetKey =
+      `${boxKey}|${Math.round(targetBounds.width * 10)},${Math.round(targetBounds.height * 10)},` +
+      `${Math.round(minTileWidth * 10)},${Math.round(minTileHeight * 10)}`;
+    if (targetKey === this._cachedTargetFreeRectsKey) {
+      return this._cachedTargetFreeRectangles;
+    }
+
+    this._cachedTargetFreeRectangles = MaxRectsPacker.computeFreeRectangles(
+      obstacles,
+      margin,
+      targetBounds.width,
+      targetBounds.height,
+      minTileWidth,
+      minTileHeight,
+      contentBounds
+    );
+    this._cachedTargetFreeRectsKey = targetKey;
+    return this._cachedTargetFreeRectangles;
+  }
+
+  private getPos(tileGroup: TileGroup, margin: number): Point {
+    const { obstacles, contentBounds } = this.collectPackingObstacles(margin);
     const tileGroupBounds = tileGroup.calculateGridBounds()!;
     const targetTileBounds = tileGroup.tiles.map((t) => t.calculateGridBounds());
-    const debugList = Settings.instance.drawBoundings ? this._positionsForDrawDebug : null;
 
-    return MaxRectsPacker.findPosition(tileGroupBounds, allObstacles, margin, targetTileBounds, debugList, contentBounds);
+    return MaxRectsPacker.findPosition(tileGroupBounds, obstacles, margin, targetTileBounds, null, contentBounds);
   }
 
   public removeTileGroup(tileGroup: TileGroup): void {
     const idx = this.tileGroups.indexOf(tileGroup);
     if (idx >= 0) this.tileGroups.splice(idx, 1);
     tileGroup.box = null;
+    this._cachedFreeRectsKey = '';
+    this._cachedTargetFreeRectsKey = '';
     this.recalculateBounds();
   }
 
@@ -166,12 +260,16 @@ export class Box {
     return { cx, cy, radius };
   }
 
-  public drawBackground(context: RenderContext, showBoxBackground: boolean): void {
+  public drawBackground(
+    context: RenderContext,
+    showBoxBackground: boolean,
+    heldGroup: TileGroup | null = null
+  ): void {
     if (this.tileGroups.length === 0) return;
     this.recalculateBounds();
+    const viewScale = Math.max(Math.hypot(context.view[0], context.view[1]), 1e-4);
 
     if (showBoxBackground) {
-      const viewScale = Math.max(Math.hypot(context.view[0], context.view[1]), 1e-4);
       const radius = this.getCornerRadius();
       const shadowBlur = Math.min(Math.max(radius * 1.15, 10 / viewScale), 26 / viewScale);
       const shadowOffsetY = Math.min(Math.max(radius * 0.35, 3 / viewScale), 9 / viewScale);
@@ -192,16 +290,55 @@ export class Box {
     }
 
     if (Settings.instance.drawBoundings) {
-      for (const pos of this._positionsForDrawDebug) {
+      const c = this.color;
+      const fillColor = rgba(c.r, c.g, c.b, 48);
+      const borderColor = rgba(c.r, c.g, c.b, 220);
+      for (const pos of this.calculateFreeRectangles()) {
         PrimitiveRenderer.fillRectangle(
           context.gl,
           context.viewProjection,
-          this.color,
+          fillColor,
           pos.xMin,
           pos.yMin,
           pos.width,
           pos.height
         );
+        PrimitiveRenderer.drawRectangle(
+          context.gl,
+          context.viewProjection,
+          borderColor,
+          pos.xMin,
+          pos.yMin,
+          pos.width,
+          pos.height
+        );
+      }
+
+      if (heldGroup && heldGroup.box !== this) {
+        const heldFill = rgba(0, 220, 255, 36);
+        const heldBorder = rgba(0, 240, 255, 255);
+        const thickness = 2 / viewScale;
+        for (const pos of this.calculateFreeRectanglesFor(heldGroup)) {
+          PrimitiveRenderer.fillRectangle(
+            context.gl,
+            context.viewProjection,
+            heldFill,
+            pos.xMin,
+            pos.yMin,
+            pos.width,
+            pos.height
+          );
+          PrimitiveRenderer.drawThickRectangle(
+            context.gl,
+            context.viewProjection,
+            heldBorder,
+            pos.xMin,
+            pos.yMin,
+            pos.width,
+            pos.height,
+            thickness
+          );
+        }
       }
     }
   }

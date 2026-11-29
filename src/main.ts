@@ -164,6 +164,7 @@ class JigsawApp {
     PrimitiveRenderer.ensureInitialized(gl);
     if (hasUrlOption('perf')) this.initPerfOverlay();
     document.body.classList.toggle('cheat-mode', hasUrlOption('cheat'));
+    Settings.instance.drawBoundings = hasUrlOption('debug');
 
     this.newPuzzleModal = new NewPuzzleModal(
       this.repo,

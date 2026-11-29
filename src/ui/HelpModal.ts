@@ -253,7 +253,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     icon: '🧩',
     title: 'Stanzformen & Extras',
     subtitle: 'Form-Editor, .jpt-Vorlagen und erweiterte Optionen',
-    keywords: ['stanzform', 'stil', 'editor', 'jpt', 'classic', 'one point', 'experimental', 'cheat', 'hinweis', 'ränder', 'ausrichten', 'farben', 'perf', 'unterlage', 'hintergrund', 'filz', 'holz', 'leinen', 'vignette', 'kontrast'],
+    keywords: ['stanzform', 'stil', 'editor', 'jpt', 'classic', 'one point', 'experimental', 'cheat', 'hinweis', 'ränder', 'ausrichten', 'farben', 'perf', 'debug', 'bounds', 'unterlage', 'hintergrund', 'filz', 'holz', 'leinen', 'vignette', 'kontrast'],
     blocks: [
       {
         heading: 'Stanzform-Editor (.jpt)',
@@ -275,8 +275,9 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
         bullets: [
           '?cheat – Blendet zusätzliche Werkzeuge in der Leiste ein: „Hinweis“ (markiert ein passendes Paar), „Ränder → 9“ (sortiert alle Randteile in Box 9), „Ausrichten“ (dreht alle Teile gerade), „Form-Editor“, „Farben“ (Hintergrund- und Boxfarben inkl. Transparenz), „Bild“ (halbtransparente Vorlage im Hintergrund) und „Nachbarn“.',
           '?perf – Zeigt unten rechts ein kleines Leistungs-Overlay mit FPS, CPU-Zeit und Draw-Calls pro Frame.',
+          '?debug – Zeichnet die Bounds der Puzzleteile (Bounding-Kreis, Polygon-, Clip- und Raster-Bounds) sowie die freien Rechtecke (FreeRectangles) der Sortierboxen – beim Ziehen eines Teils zusätzlich in Cyan die tatsächlichen FreeRectangles für das gerade gehaltene Teil.',
         ],
-        tip: 'Beide Parameter lassen sich auch kombinieren, z. B. ?cheat&perf.',
+        tip: 'Die Parameter lassen sich auch kombinieren, z. B. ?cheat&perf&debug.',
       },
     ],
   },

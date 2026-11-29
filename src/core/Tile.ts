@@ -368,6 +368,8 @@ void main(void) {
     PrimitiveRenderer.drawRectangle(gl, context.viewProjection, rgba(0, 255, 0, 255), b.xMin, b.yMin, b.width, b.height);
     const cb = this.calculateClipBounds();
     PrimitiveRenderer.drawRectangle(gl, context.viewProjection, rgba(0, 0, 255, 255), cb.xMin, cb.yMin, cb.width, cb.height);
+    const gb = this.calculateGridBounds();
+    PrimitiveRenderer.drawRectangle(gl, context.viewProjection, rgba(255, 255, 0, 255), gb.xMin, gb.yMin, gb.width, gb.height);
   }
 
   public draw(context: RenderContext, texture: Texture, drawCutLines: boolean): void {

@@ -447,8 +447,9 @@ export class Jigsaw {
     }
 
     // All box backgrounds (including boxes containing a lifted group) are drawn behind all tiles
+    const heldGroup = Settings.instance.drawBoundings ? this._selected : null;
     for (const box of this._boxes) {
-      box.drawBackground(context, showBoxBackground);
+      box.drawBackground(context, showBoxBackground, heldGroup);
     }
   }
 

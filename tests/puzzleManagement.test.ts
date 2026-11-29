@@ -1094,3 +1094,65 @@ test('Jigsaw captureState and restoreState support undo/redo of moves, box trans
   assert.equal(rightTile.leftConnected, true);
   assert.equal(topLeftTile.tileGroup, rightTile.tileGroup);
 });
+
+test('Box.calculateFreeRectangles computes and tracks free rectangles dynamically', () => {
+  const box = new Box(1, 100);
+  assert.deepEqual(box.calculateFreeRectangles(), []);
+
+  const tg1 = makeStubGroup(100, 100, 200, 200);
+  box.addTileGroup(tg1);
+
+  const rects1 = box.calculateFreeRectangles();
+  assert.ok(rects1.length > 0, 'non-empty box should expose free rectangles');
+  // Calling again without mutations returns the cached array
+  assert.equal(box.calculateFreeRectangles(), rects1);
+
+  // Moving the box shifts all free rectangles accordingly
+  const beforeX = rects1.map((r) => r.xMin);
+  const beforeY = rects1.map((r) => r.yMin);
+  box.move(50, -25);
+  const rectsMoved = box.calculateFreeRectangles();
+  assert.equal(rectsMoved.length, rects1.length);
+  for (let i = 0; i < rectsMoved.length; i++) {
+    assert.ok(Math.abs(rectsMoved[i].xMin - (beforeX[i] + 50)) < 1e-6);
+    assert.ok(Math.abs(rectsMoved[i].yMin - (beforeY[i] - 25)) < 1e-6);
+  }
+
+  // Emptying the box clears free rectangles
+  box.removeTileGroup(tg1);
+  assert.deepEqual(box.calculateFreeRectangles(), []);
+});
+
+test('Box.calculateFreeRectanglesFor reflects the held group dimensions and skips own box', () => {
+  const box = new Box(1, 100);
+  const leftTile = makeStubGroup(0, 0, 100, 100);
+  // Second tile placed with a 110px gap between grid bounds (so 10px free gap after 50px margin on each side -> wait:
+  // with margin=50, obstacle 1 is [-50..150], obstacle 2 at x=360 is [310..510], leaving a 160px wide gap [150..310])
+  const rightTile = makeStubGroup(360, 0, 460, 100);
+  box.tileGroups.push(leftTile, rightTile);
+  leftTile.box = box;
+  rightTile.box = box;
+
+  // Group already in this box yields no target rectangles
+  assert.deepEqual(box.calculateFreeRectanglesFor(leftTile), []);
+
+  // A 100x100 held tile fits inside the 160px inner gap (xMin=150, xMax=310)
+  const smallHeld = makeStubGroup(0, 500, 100, 600);
+  const smallRects = box.calculateFreeRectanglesFor(smallHeld);
+  assert.ok(
+    smallRects.some((r) => Math.abs(r.xMin - 150) < 1 && Math.abs(r.xMax - 310) < 1),
+    'small held tile should see the 160px inner gap'
+  );
+  // Repeated call with identical dimensions returns cached array
+  assert.equal(box.calculateFreeRectanglesFor(smallHeld), smallRects);
+
+  // A wider (e.g. rotated/larger) 180x180 held tile does NOT fit in the 160px inner gap
+  const largeHeld = makeStubGroup(0, 500, 180, 680);
+  const largeRects = box.calculateFreeRectanglesFor(largeHeld);
+  assert.equal(
+    largeRects.some((r) => Math.abs(r.xMin - 150) < 1 && Math.abs(r.xMax - 310) < 1),
+    false,
+    'larger held tile should filter out inner gaps narrower than minTileWidth'
+  );
+  assert.ok(largeRects.length > 0, 'outer free rectangles should still remain');
+});
