@@ -9,6 +9,7 @@ import { Bounds } from './core/Bounds';
 import { Jigsaw, JigsawStateSnapshot, resizeImageIfTooBig } from './core/Jigsaw';
 import { Settings } from './core/Settings';
 import { Sound } from './core/Sound';
+import { Tile } from './core/Tile';
 import { TileGroup } from './core/TileGroup';
 import { UndoHistory } from './core/UndoHistory';
 import { hasUrlOption } from './core/UrlOptions';
@@ -90,6 +91,10 @@ class JigsawApp {
   private leftDown = false;
   private rightDown = false;
   private middleDown = false;
+  private suppressNextContextMenu = false;
+  private dragAnchorTile: Tile | null = null;
+  private dragAnchorLocal: Point | null = null;
+  private dragBoxGrabOffset: Point | null = null;
   private dropTargetBoxId: number | null = null;
   private lastPosDevice: Point = { x: 0, y: 0 };
   private mousePosWorld: Point = { x: 0, y: 0 };
@@ -1062,6 +1067,14 @@ class JigsawApp {
   private setJigsaw(jigsaw: Jigsaw, savedViewMatrix?: ViewMatrixTuple): void {
     if (this.jigsaw) this.jigsaw.dispose();
     this.jigsaw = jigsaw;
+    this.leftDown = false;
+    this.rightDown = false;
+    this.middleDown = false;
+    this.suppressNextContextMenu = false;
+    this.clearDragAnchor();
+    this.tdx = 0;
+    this.tdy = 0;
+    this.stopAutoScroll();
     this.dropTargetBoxId = null;
     this.clearUndoHistory();
     this.jigsaw.onTileGroupsLeftChanged = () => {
@@ -1315,10 +1328,24 @@ class JigsawApp {
     }).observe(this.canvas);
 
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('contextmenu', (e) => {
+      if (this.rightDown || this.suppressNextContextMenu) {
+        e.preventDefault();
+        this.suppressNextContextMenu = false;
+      }
+    });
 
     this.canvas.addEventListener('mousedown', (e) => this.onMouseDown(e));
     window.addEventListener('mousemove', (e) => this.onMouseMove(e));
     window.addEventListener('mouseup', (e) => this.onMouseUp(e));
+    document.addEventListener('mouseleave', (e) => this.onDocumentMouseLeave(e));
+    window.addEventListener('blur', () => {
+      this.tdx = 0;
+      this.tdy = 0;
+      this.stopAutoScroll();
+      this.rightDown = false;
+      this.suppressNextContextMenu = false;
+    });
     this.canvas.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
     window.addEventListener('keydown', (e) => this.onKeyDown(e));
 
@@ -1395,10 +1422,81 @@ class JigsawApp {
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   }
 
+  private clampToCanvas(p: Point): Point {
+    const maxX = Math.max(0, this.canvasCssWidth);
+    const maxY = Math.max(0, this.canvasCssHeight);
+    return {
+      x: Math.min(maxX, Math.max(0, p.x)),
+      y: Math.min(maxY, Math.max(0, p.y)),
+    };
+  }
+
   private deviceToWorld(p: Point): Point {
     const inv = this.viewMatrix.clone();
     inv.invert();
     return inv.transformPoint(p);
+  }
+
+  private captureDragAnchor(posWorld: Point): void {
+    this.clearDragAnchor();
+    if (!this.jigsaw) return;
+
+    if (this.jigsaw.selected) {
+      const anchorTile = this.jigsaw.selected.tiles[0] ?? null;
+      if (anchorTile) {
+        const inv = anchorTile.matrix.clone();
+        inv.invert();
+        this.dragAnchorTile = anchorTile;
+        this.dragAnchorLocal = inv.transformPoint(posWorld);
+      }
+    } else if (this.jigsaw.selectedBox) {
+      const bounds = this.jigsaw.selectedBox.calculateBounds();
+      this.dragBoxGrabOffset = {
+        x: posWorld.x - bounds.xMin,
+        y: posWorld.y - bounds.yMin,
+      };
+    }
+  }
+
+  private clearDragAnchor(): void {
+    this.dragAnchorTile = null;
+    this.dragAnchorLocal = null;
+    this.dragBoxGrabOffset = null;
+  }
+
+  private moveDraggedToWorld(targetWorld: Point, fallbackDx: number, fallbackDy: number): void {
+    if (!this.jigsaw) return;
+    const selected = this.jigsaw.selected;
+    if (selected) {
+      let dx = fallbackDx;
+      let dy = fallbackDy;
+      if (this.dragAnchorTile && this.dragAnchorLocal) {
+        const currentWorld = this.dragAnchorTile.matrix.transformPoint(this.dragAnchorLocal);
+        dx = targetWorld.x - currentWorld.x;
+        dy = targetWorld.y - currentWorld.y;
+      }
+      if (Math.abs(dx) > 1e-9 || Math.abs(dy) > 1e-9) {
+        if (selected.isSelected) this.jigsaw.moveSelectedTileGroups(dx, dy);
+        else this.jigsaw.moveSelectedTileGroup(dx, dy);
+        this.dragDidMutate = true;
+      }
+      return;
+    }
+
+    const selectedBox = this.jigsaw.selectedBox;
+    if (selectedBox) {
+      let dx = fallbackDx;
+      let dy = fallbackDy;
+      if (this.dragBoxGrabOffset) {
+        const bounds = selectedBox.calculateBounds();
+        dx = targetWorld.x - (bounds.xMin + this.dragBoxGrabOffset.x);
+        dy = targetWorld.y - (bounds.yMin + this.dragBoxGrabOffset.y);
+      }
+      if (Math.abs(dx) > 1e-9 || Math.abs(dy) > 1e-9) {
+        selectedBox.move(dx, dy);
+        this.dragDidMutate = true;
+      }
+    }
   }
 
   private onMouseDown(e: MouseEvent): void {
@@ -1410,6 +1508,7 @@ class JigsawApp {
     if (e.button === 0) {
       this.leftDown = true;
       this.jigsaw.unselectBox();
+      this.clearDragAnchor();
       this.pendingDragSnapshot = null;
       this.dragDidMutate = false;
       if (e.shiftKey) {
@@ -1422,6 +1521,7 @@ class JigsawApp {
           this.jigsaw.selectBox(posWorld);
         }
         if (this.jigsaw.selected || this.jigsaw.selectedBox) {
+          this.captureDragAnchor(posWorld);
           this.pendingDragSnapshot = before;
           this.clearWheelUndoCoalescing();
         }
@@ -1430,6 +1530,10 @@ class JigsawApp {
       this.selectEnd = { ...posDev };
     } else if (e.button === 2) {
       this.rightDown = true;
+      this.suppressNextContextMenu = true;
+      if (this.jigsaw.selected || this.jigsaw.selectedBox) {
+        this.moveDraggedToWorld(posWorld, 0, 0);
+      }
     } else if (e.button === 1) {
       e.preventDefault();
       const hitBadgeBoxId = this.jigsaw.hitBoxBadge(posWorld);
@@ -1452,6 +1556,19 @@ class JigsawApp {
   private onMouseMove(e: MouseEvent): void {
     if (!this.jigsaw) return;
     const posDev = this.getDevicePos(e);
+
+    // Sync button state with the browser's live bitmask in case a mouseup was missed
+    // while the pointer was outside the window.
+    if (this.rightDown && (e.buttons & 2) === 0) {
+      this.rightDown = false;
+      this.suppressNextContextMenu = false;
+    }
+    if ((this.leftDown && (e.buttons & 1) === 0) || (this.middleDown && (e.buttons & 4) === 0)) {
+      this.finishPointerDrag(e);
+      this.lastPosDevice = posDev;
+      return;
+    }
+
     const inv = this.viewMatrix.clone();
     inv.invert();
     this.mousePosWorld = inv.transformPoint(posDev);
@@ -1464,22 +1581,15 @@ class JigsawApp {
       this.tdx = 0;
       this.tdy = 0;
       this.stopAutoScroll();
-      this.moveAll(posDev.x - this.lastPosDevice.x, posDev.y - this.lastPosDevice.y, e.ctrlKey);
-      if (selected) {
-        const dx = this.mousePosWorld.x - lastWorld.x;
-        const dy = this.mousePosWorld.y - lastWorld.y;
-        if (dx !== 0 || dy !== 0) {
-          if (selected.isSelected) this.jigsaw.moveSelectedTileGroups(dx, dy);
-          else this.jigsaw.moveSelectedTileGroup(dx, dy);
-          this.dragDidMutate = true;
-        }
-      } else if (selectedBox) {
-        const dx = this.mousePosWorld.x - lastWorld.x;
-        const dy = this.mousePosWorld.y - lastWorld.y;
-        if (dx !== 0 || dy !== 0) {
-          selectedBox.move(dx, dy);
-          this.dragDidMutate = true;
-        }
+      const panDx = posDev.x - this.lastPosDevice.x;
+      const panDy = posDev.y - this.lastPosDevice.y;
+      if (panDx !== 0 || panDy !== 0) {
+        this.viewMatrix.translate(panDx, panDy, 'append');
+      }
+      this.mousePosWorld = this.deviceToWorld(posDev);
+      if (selected || selectedBox) {
+        const clampedDev = this.clampToCanvas(posDev);
+        this.moveDraggedToWorld(this.deviceToWorld(clampedDev), 0, 0);
       }
       this.lastPosDevice = posDev;
       this.draw();
@@ -1489,12 +1599,11 @@ class JigsawApp {
     if (!selected || e.ctrlKey) {
       if (this.leftDown && !e.shiftKey && !this.middleDown && selectedBox && !e.ctrlKey) {
         this.updateEdgeAutoScroll(posDev);
-        const dx = this.mousePosWorld.x - lastWorld.x;
-        const dy = this.mousePosWorld.y - lastWorld.y;
-        if (dx !== 0 || dy !== 0) {
-          selectedBox.move(dx, dy);
-          this.dragDidMutate = true;
-        }
+        const clampedDev = this.clampToCanvas(posDev);
+        const targetWorld = inv.transformPoint(clampedDev);
+        const dx = targetWorld.x - lastWorld.x;
+        const dy = targetWorld.y - lastWorld.y;
+        this.moveDraggedToWorld(targetWorld, dx, dy);
         this.lastPosDevice = posDev;
         this.draw();
         return;
@@ -1517,27 +1626,54 @@ class JigsawApp {
 
     this.updateEdgeAutoScroll(posDev);
 
-    const dx = this.mousePosWorld.x - lastWorld.x;
-    const dy = this.mousePosWorld.y - lastWorld.y;
-    if (dx !== 0 || dy !== 0) {
-      if (selected.isSelected) this.jigsaw.moveSelectedTileGroups(dx, dy);
-      else this.jigsaw.moveSelectedTileGroup(dx, dy);
-      this.dragDidMutate = true;
-    }
+    const clampedDev = this.clampToCanvas(posDev);
+    const targetWorld = inv.transformPoint(clampedDev);
+    const dx = targetWorld.x - lastWorld.x;
+    const dy = targetWorld.y - lastWorld.y;
+    this.moveDraggedToWorld(targetWorld, dx, dy);
 
     this.lastPosDevice = posDev;
+    this.draw();
+  }
+
+  private onDocumentMouseLeave(e: MouseEvent): void {
+    if (!this.jigsaw || this.rightDown || !this.leftDown) return;
+    if (!this.jigsaw.selected && !this.jigsaw.selectedBox) return;
+
+    const posDev = this.getDevicePos(e);
+    const margin = 15;
+    if (posDev.x <= margin) this.tdx = margin;
+    else if (posDev.x >= this.canvasCssWidth - margin) this.tdx = -margin;
+    else this.tdx = 0;
+
+    if (posDev.y <= margin) this.tdy = margin;
+    else if (posDev.y >= this.canvasCssHeight - margin) this.tdy = -margin;
+    else this.tdy = 0;
+
+    const clampedDev = this.clampToCanvas(posDev);
+    this.moveDraggedToWorld(this.deviceToWorld(clampedDev), 0, 0);
+    this.lastPosDevice = posDev;
+    this.updateAutoScroll();
     this.draw();
   }
 
   private onMouseUp(e: MouseEvent): void {
     if (e.button === 2) {
       this.rightDown = false;
+      window.setTimeout(() => {
+        this.suppressNextContextMenu = false;
+      }, 0);
       return;
     }
+    this.finishPointerDrag(e);
+  }
+
+  private finishPointerDrag(e: MouseEvent): void {
     this.tdx = 0;
     this.tdy = 0;
     this.stopAutoScroll();
     this.invalidateSceneCache();
+    this.clearDragAnchor();
     if (!this.jigsaw) return;
 
     const eps = 1e-6;
