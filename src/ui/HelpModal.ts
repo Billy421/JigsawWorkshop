@@ -57,7 +57,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
         paragraphs: [
           'Ziehe Teile mit gedrückter linker Maustaste aneinander. Passen zwei benachbarte Teile in Position und Drehung zusammen, rasten sie beim Loslassen mit einem Klick-Geräusch automatisch zu einer Gruppe zusammen.',
         ],
-        tip: 'Ziehst du ein Teil an den Rand des Browserfensters, scrollt die Spielfläche automatisch in diese Richtung mit.',
+        tip: 'Ziehst du ein Teil oder eine Box an den Rand des Browserfensters, scrollt die Spielfläche automatisch in diese Richtung mit.',
       },
     ],
   },

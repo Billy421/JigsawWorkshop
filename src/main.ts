@@ -1359,14 +1359,20 @@ class JigsawApp {
     const lastWorld = inv.transformPoint(this.lastPosDevice);
 
     const selected = this.jigsaw.selected;
+    const selectedBox = this.jigsaw.selectedBox;
 
     if (this.rightDown) {
+      this.tdx = 0;
+      this.tdy = 0;
+      this.stopAutoScroll();
       this.moveAll(posDev.x - this.lastPosDevice.x, posDev.y - this.lastPosDevice.y, e.ctrlKey);
       if (selected) {
         const dx = this.mousePosWorld.x - lastWorld.x;
         const dy = this.mousePosWorld.y - lastWorld.y;
         if (selected.isSelected) this.jigsaw.moveSelectedTileGroups(dx, dy);
         else this.jigsaw.moveSelectedTileGroup(dx, dy);
+      } else if (selectedBox) {
+        selectedBox.move(this.mousePosWorld.x - lastWorld.x, this.mousePosWorld.y - lastWorld.y);
       }
       this.lastPosDevice = posDev;
       this.draw();
@@ -1374,6 +1380,14 @@ class JigsawApp {
     }
 
     if (!selected || e.ctrlKey) {
+      if (this.leftDown && !e.shiftKey && !this.middleDown && selectedBox && !e.ctrlKey) {
+        this.updateEdgeAutoScroll(posDev);
+        selectedBox.move(this.mousePosWorld.x - lastWorld.x, this.mousePosWorld.y - lastWorld.y);
+        this.lastPosDevice = posDev;
+        this.draw();
+        return;
+      }
+
       this.tdx = 0;
       this.tdy = 0;
       this.stopAutoScroll();
@@ -1381,11 +1395,7 @@ class JigsawApp {
         if (e.shiftKey || this.middleDown) {
           this.selectEnd = posDev;
         } else {
-          if (!this.jigsaw.selectedBox || e.ctrlKey) {
-            this.moveAll(posDev.x - this.lastPosDevice.x, posDev.y - this.lastPosDevice.y, e.ctrlKey);
-          } else {
-            this.jigsaw.selectedBox.move(this.mousePosWorld.x - lastWorld.x, this.mousePosWorld.y - lastWorld.y);
-          }
+          this.moveAll(posDev.x - this.lastPosDevice.x, posDev.y - this.lastPosDevice.y, e.ctrlKey);
         }
         this.draw();
       }
@@ -1393,16 +1403,7 @@ class JigsawApp {
       return;
     }
 
-    // Edge auto-scroll
-    const margin = 15;
-    if (posDev.x < margin) this.tdx = Math.min(margin, margin - posDev.x);
-    else if (posDev.x > this.canvasCssWidth - margin) this.tdx = Math.max(-margin, this.canvasCssWidth - margin - posDev.x);
-    else this.tdx = 0;
-
-    if (posDev.y < margin) this.tdy = Math.min(margin, margin - posDev.y);
-    else if (posDev.y > this.canvasCssHeight - margin) this.tdy = Math.max(-margin, this.canvasCssHeight - margin - posDev.y);
-    else this.tdy = 0;
-    this.updateAutoScroll();
+    this.updateEdgeAutoScroll(posDev);
 
     const dx = this.mousePosWorld.x - lastWorld.x;
     const dy = this.mousePosWorld.y - lastWorld.y;
@@ -1566,7 +1567,21 @@ class JigsawApp {
     if (this.jigsaw?.selected && !ctrlKey) {
       if (this.jigsaw.selected.isSelected) this.jigsaw.moveSelectedTileGroups(-mtdx, -mtdy);
       else this.jigsaw.moveSelectedTileGroup(-mtdx, -mtdy);
+    } else if (this.jigsaw?.selectedBox && !ctrlKey) {
+      this.jigsaw.selectedBox.move(-mtdx, -mtdy);
     }
+  }
+
+  private updateEdgeAutoScroll(posDev: Point): void {
+    const margin = 15;
+    if (posDev.x < margin) this.tdx = Math.min(margin, margin - posDev.x);
+    else if (posDev.x > this.canvasCssWidth - margin) this.tdx = Math.max(-margin, this.canvasCssWidth - margin - posDev.x);
+    else this.tdx = 0;
+
+    if (posDev.y < margin) this.tdy = Math.min(margin, margin - posDev.y);
+    else if (posDev.y > this.canvasCssHeight - margin) this.tdy = Math.max(-margin, this.canvasCssHeight - margin - posDev.y);
+    else this.tdy = 0;
+    this.updateAutoScroll();
   }
 
   private updateAutoScroll(): void {
@@ -1588,7 +1603,7 @@ class JigsawApp {
 
   private onAutoScrollFrame(now: number): void {
     this.autoScrollRafId = null;
-    if (!this.jigsaw?.selected || (Math.abs(this.tdx) < 1e-6 && Math.abs(this.tdy) < 1e-6)) {
+    if ((!this.jigsaw?.selected && !this.jigsaw?.selectedBox) || (Math.abs(this.tdx) < 1e-6 && Math.abs(this.tdy) < 1e-6)) {
       return;
     }
     const dt = Math.min(now - this.autoScrollLastTime, 100);
