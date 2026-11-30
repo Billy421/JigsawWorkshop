@@ -265,6 +265,12 @@ export class BackgroundRenderer {
   private static _textures = new Map<BackgroundPresetId, WebGLTexture>();
   private static _dummyWhiteTex: WebGLTexture | null = null;
 
+  public static resetContext(): void {
+    this._gl = null;
+    this._textures.clear();
+    this._dummyWhiteTex = null;
+  }
+
   private static ensureInitialized(gl: WebGL2RenderingContext): void {
     if (this._gl === gl) return;
     this._gl = gl;

@@ -1,0 +1,173 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  BACKGROUND_PRESETS,
+  computeImageColorStats,
+  getBackgroundPreset,
+  isValidBackgroundPresetId,
+  recommendBackgroundPreset,
+} from '../src/core/Background';
+import { Settings } from '../src/core/Settings';
+import { Sound } from '../src/core/Sound';
+import { hasUrlOption } from '../src/core/UrlOptions';
+
+test('hasUrlOption parses boolean URL query flags accurately', () => {
+  assert.equal(hasUrlOption('cheat', ''), false);
+  assert.equal(hasUrlOption('cheat', '?perf'), false);
+  assert.equal(hasUrlOption('cheat', '?cheat'), true);
+  assert.equal(hasUrlOption('cheat', '?cheat='), true);
+  assert.equal(hasUrlOption('cheat', '?cheat=1'), true);
+  assert.equal(hasUrlOption('cheat', '?cheat=true'), true);
+  assert.equal(hasUrlOption('cheat', '?perf&cheat'), true);
+  assert.equal(hasUrlOption('cheat', '?cheat=0'), false);
+  assert.equal(hasUrlOption('cheat', '?cheat=false'), false);
+  assert.equal(hasUrlOption('cheat', '?cheat=off'), false);
+  assert.equal(hasUrlOption('cheat', '?cheat=no'), false);
+});
+
+test('Background presets and automatic contrast recommendations adapt to image brightness and hue', () => {
+  assert.equal(BACKGROUND_PRESETS.length, 15);
+  for (const preset of BACKGROUND_PRESETS) {
+    assert.equal(isValidBackgroundPresetId(preset.id), true);
+    assert.equal(getBackgroundPreset(preset.id).id, preset.id);
+  }
+  assert.equal(isValidBackgroundPresetId('non-existent'), false);
+
+  const makeSolidRgba = (r: number, g: number, b: number, count = 64): Uint8ClampedArray => {
+    const arr = new Uint8ClampedArray(count * 4);
+    for (let i = 0; i < count; i++) {
+      arr[i * 4] = r;
+      arr[i * 4 + 1] = g;
+      arr[i * 4 + 2] = b;
+      arr[i * 4 + 3] = 255;
+    }
+    return arr;
+  };
+
+  // Very dark cool night image -> light warm birch
+  const darkCoolStats = computeImageColorStats(makeSolidRgba(20, 26, 48));
+  assert.ok(darkCoolStats.meanLuminance < 0.2);
+  assert.equal(darkCoolStats.darkRatio, 1);
+  assert.equal(recommendBackgroundPreset(darkCoolStats), 'wood-birch');
+
+  // Very dark warm chiaroscuro painting -> neutral watercolor paper
+  const darkWarmStats = computeImageColorStats(makeSolidRgba(45, 28, 18));
+  assert.equal(recommendBackgroundPreset(darkWarmStats), 'paper-coldpress');
+
+  // Dark warm-toned image -> light travertine stone
+  const darkMidWarmStats = computeImageColorStats(makeSolidRgba(105, 85, 65));
+  assert.equal(recommendBackgroundPreset(darkMidWarmStats), 'stone-travertine');
+
+  // Bright neutral snowy image -> dark slate stone
+  const brightStats = computeImageColorStats(makeSolidRgba(232, 234, 236));
+  assert.ok(brightStats.meanLuminance > 0.85);
+  assert.equal(brightStats.brightRatio, 1);
+  assert.equal(recommendBackgroundPreset(brightStats), 'stone-slate');
+
+  // Bright warm sunset/sand image -> deep navy felt
+  const brightWarmStats = computeImageColorStats(makeSolidRgba(235, 195, 140));
+  assert.equal(recommendBackgroundPreset(brightWarmStats), 'felt-navy');
+
+  // Medium-dark cool blue image -> warm cork
+  const medDarkCoolStats = computeImageColorStats(makeSolidRgba(92, 112, 140));
+  assert.equal(recommendBackgroundPreset(medDarkCoolStats), 'cork-warm');
+
+  // Medium green forest/meadow -> burgundy felt (complementary contrast)
+  const mediumGreenStats = computeImageColorStats(makeSolidRgba(90, 155, 95));
+  assert.equal(recommendBackgroundPreset(mediumGreenStats), 'felt-burgundy');
+
+  // Medium blue lake/sky -> warm dark walnut
+  const mediumBlueStats = computeImageColorStats(makeSolidRgba(110, 138, 178));
+  assert.equal(recommendBackgroundPreset(mediumBlueStats), 'wood-walnut');
+
+  // Medium neutral image -> classic green felt
+  const mediumNeutralStats = computeImageColorStats(makeSolidRgba(136, 138, 142));
+  assert.equal(recommendBackgroundPreset(mediumNeutralStats), 'felt-green');
+});
+
+test('Settings autoSaveEnabled defaults to true and can be toggled', () => {
+  const s = Settings.instance;
+  const orig = s.autoSaveEnabled;
+  try {
+    assert.equal(typeof s.autoSaveEnabled, 'boolean');
+    s.autoSaveEnabled = false;
+    assert.equal(s.autoSaveEnabled, false);
+    s.autoSaveEnabled = true;
+    assert.equal(s.autoSaveEnabled, true);
+  } finally {
+    s.autoSaveEnabled = orig;
+  }
+});
+
+test('Settings clickVolume and clickMuted clamp values and drive Sound.click gain/mute', () => {
+  const s = Settings.instance;
+  const origVol = s.clickVolume;
+  const origMuted = s.clickMuted;
+
+  try {
+    s.clickVolume = 0.65;
+    s.clickMuted = false;
+    assert.equal(s.clickVolume, 0.65);
+    assert.equal(s.effectiveClickVolume, 0.65);
+
+    s.clickVolume = 2.5;
+    assert.equal(s.clickVolume, 1);
+    s.clickVolume = -0.3;
+    assert.equal(s.clickVolume, 0);
+    assert.equal(s.effectiveClickVolume, 0);
+
+    s.clickVolume = 0.4;
+    s.clickMuted = true;
+    assert.equal(s.clickVolume, 0.4);
+    assert.equal(s.effectiveClickVolume, 0);
+
+    const gainValues: number[] = [];
+    let bufferStarts = 0;
+    const fakeCtx = {
+      state: 'running',
+      currentTime: 0,
+      destination: {},
+      resume: async () => {},
+      createBufferSource: () => ({
+        buffer: null as unknown,
+        connect: () => {},
+        start: () => { bufferStarts++; },
+      }),
+      createGain: () => ({
+        gain: {
+          setValueAtTime: (v: number) => { gainValues.push(v); },
+          exponentialRampToValueAtTime: () => {},
+        },
+        connect: () => {},
+      }),
+    };
+
+    const soundInternals = Sound as unknown as { _ctx: unknown; _buffer: unknown };
+    const origCtx = soundInternals._ctx;
+    const origBuf = soundInternals._buffer;
+    try {
+      soundInternals._ctx = fakeCtx;
+      soundInternals._buffer = {};
+
+      Sound.click();
+      assert.equal(bufferStarts, 0);
+      assert.equal(gainValues.length, 0);
+
+      s.clickMuted = false;
+      Sound.click();
+      assert.equal(bufferStarts, 1);
+      assert.deepEqual(gainValues, [0.4]);
+
+      s.clickVolume = 0;
+      Sound.click();
+      assert.equal(bufferStarts, 1);
+      assert.deepEqual(gainValues, [0.4]);
+    } finally {
+      soundInternals._ctx = origCtx;
+      soundInternals._buffer = origBuf;
+    }
+  } finally {
+    s.clickVolume = origVol;
+    s.clickMuted = origMuted;
+  }
+});

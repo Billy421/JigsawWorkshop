@@ -6,6 +6,7 @@ import {
   recommendBackgroundPresetForImage,
 } from './core/Background';
 import { Bounds } from './core/Bounds';
+import { Box } from './core/Box';
 import { Jigsaw, JigsawStateSnapshot, resizeImageIfTooBig } from './core/Jigsaw';
 import { Settings } from './core/Settings';
 import { Sound } from './core/Sound';
@@ -52,6 +53,7 @@ class JigsawApp {
   private canvas: HTMLCanvasElement;
   private gl: WebGL2RenderingContext;
   private maxTextureSize = 2048;
+  private contextLost = false;
 
   private jigsaw: Jigsaw | null = null;
   private viewMatrix = new Matrix2D();
@@ -165,12 +167,7 @@ class JigsawApp {
       throw new Error('WebGL 2 not supported');
     }
     this.gl = gl;
-    this.maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 2048;
-
-    gl.enable(gl.BLEND);
-    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.disable(gl.DEPTH_TEST);
-    PrimitiveRenderer.ensureInitialized(gl);
+    this.initGlState();
     if (hasUrlOption('perf')) this.initPerfOverlay();
     document.body.classList.toggle('cheat-mode', hasUrlOption('cheat'));
     Settings.instance.drawBoundings = hasUrlOption('debug');
@@ -204,6 +201,34 @@ class JigsawApp {
     });
 
     void this.initStartupState();
+    this.draw();
+  }
+
+  private initGlState(): void {
+    const gl = this.gl;
+    this.maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 2048;
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.disable(gl.DEPTH_TEST);
+    PrimitiveRenderer.ensureInitialized(gl);
+  }
+
+  private onWebGLContextLost(e: Event): void {
+    e.preventDefault();
+    this.contextLost = true;
+    this.stopAutoScroll();
+    this.disposeSceneCache();
+    this.jigsaw?.dispose();
+    PrimitiveRenderer.resetContext();
+    BackgroundRenderer.resetContext();
+    Tile.resetContext();
+    Box.resetContext();
+  }
+
+  private onWebGLContextRestored(): void {
+    this.contextLost = false;
+    this.initGlState();
+    this.invalidateSceneCache();
     this.draw();
   }
 
@@ -1422,6 +1447,9 @@ class JigsawApp {
       if (rect.width !== this.canvasCssWidth || rect.height !== this.canvasCssHeight) onResize();
     }).observe(this.canvas);
 
+    this.canvas.addEventListener('webglcontextlost', (e) => this.onWebGLContextLost(e));
+    this.canvas.addEventListener('webglcontextrestored', () => this.onWebGLContextRestored());
+
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('contextmenu', (e) => {
       if (this.rightDown || this.suppressNextContextMenu) {
@@ -2187,6 +2215,7 @@ class JigsawApp {
   }
 
   private renderScene(): void {
+    if (this.contextLost || this.gl.isContextLost()) return;
     this.adjustBoxButtons();
     const gl = this.gl;
     const width = this.canvasCssWidth;

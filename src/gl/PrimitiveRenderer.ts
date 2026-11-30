@@ -120,6 +120,16 @@ export class PrimitiveRenderer {
   private static _shadowW = 0;
   private static _shadowH = 0;
 
+  public static resetContext(): void {
+    this._gl = null;
+    this._shadowFboA = null;
+    this._shadowTexA = null;
+    this._shadowFboB = null;
+    this._shadowTexB = null;
+    this._shadowW = 0;
+    this._shadowH = 0;
+  }
+
   public static ensureInitialized(gl: WebGL2RenderingContext): void {
     if (this._gl === gl) return;
     this._gl = gl;

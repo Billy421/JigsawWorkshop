@@ -68,6 +68,10 @@ export class Tile {
   private static _texSamplerLoc: WebGLUniformLocation | null = null;
   private static readonly _fallbackPuzzleMat = new Matrix2D();
 
+  public static resetContext(): void {
+    Tile._texGl = null;
+  }
+
   private static ensureTextureShader(gl: WebGL2RenderingContext): void {
     if (Tile._texGl === gl) return;
     Tile._texGl = gl;

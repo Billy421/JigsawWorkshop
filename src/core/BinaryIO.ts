@@ -80,10 +80,13 @@ export class BinaryReader {
   }
 
   public readBool(): boolean {
-    return this.bytes[this.offset++] !== 0;
+    return this.readByte() !== 0;
   }
 
   public readByte(): number {
+    if (this.offset >= this.bytes.length) {
+      throw new RangeError('Unexpected end of binary stream');
+    }
     return this.bytes[this.offset++];
   }
 
@@ -103,10 +106,16 @@ export class BinaryReader {
     let len = 0;
     let shift = 0;
     while (true) {
-      const b = this.bytes[this.offset++];
+      if (shift >= 35) {
+        throw new RangeError('Invalid 7-bit encoded string length');
+      }
+      const b = this.readByte();
       len |= (b & 0x7f) << shift;
       if ((b & 0x80) === 0) break;
       shift += 7;
+    }
+    if (len < 0 || this.offset + len > this.bytes.length) {
+      throw new RangeError('Unexpected end of binary stream while reading string');
     }
     const slice = this.bytes.subarray(this.offset, this.offset + len);
     this.offset += len;

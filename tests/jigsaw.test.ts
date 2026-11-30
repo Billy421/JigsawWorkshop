@@ -1,0 +1,359 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { BinaryReader, BinaryWriter } from '../src/core/BinaryIO';
+import { Bounds } from '../src/core/Bounds';
+import { Jigsaw } from '../src/core/Jigsaw';
+import { UndoHistory } from '../src/core/UndoHistory';
+import type { TileGroup } from '../src/core/TileGroup';
+import { TilePathMethod } from '../src/core/TilePathMethod';
+
+test('Jigsaw.peekPictureName reads v1 and v0 .jgw headers and handles corrupt buffers', () => {
+  const w1 = new BinaryWriter();
+  w1.writeString('Version');
+  w1.writeInt32(1);
+  w1.writeString('Tuscany.jpg');
+  const b1 = w1.toUint8Array();
+  assert.equal(Jigsaw.peekPictureName(b1.buffer as ArrayBuffer), 'Tuscany.jpg');
+
+  const w0 = new BinaryWriter();
+  w0.writeString('LegacyPhoto.png');
+  const b0 = w0.toUint8Array();
+  assert.equal(Jigsaw.peekPictureName(b0.buffer as ArrayBuffer), 'LegacyPhoto.png');
+
+  // Empty or truncated buffers must safely return null instead of throwing or looping
+  assert.equal(Jigsaw.peekPictureName(new ArrayBuffer(0)), null);
+  assert.equal(Jigsaw.peekPictureName(new Uint8Array([0x80, 0x80, 0x80, 0x80, 0x80, 0x80]).buffer), null);
+});
+
+test('BinaryReader and Jigsaw.deserialize reject truncated or malformed .jgw streams', () => {
+  assert.throws(() => new BinaryReader(new ArrayBuffer(0)).readByte(), RangeError);
+  assert.throws(() => new BinaryReader(new ArrayBuffer(0)).readString(), RangeError);
+  // String declares 50 bytes, but only 2 bytes follow
+  assert.throws(() => new BinaryReader(new Uint8Array([50, 65, 66]).buffer).readString(), RangeError);
+  // Malformed 7-bit length with too many continuation bytes
+  assert.throws(
+    () => new BinaryReader(new Uint8Array([0x80, 0x80, 0x80, 0x80, 0x80, 0x80]).buffer).readString(),
+    RangeError
+  );
+
+  const fakeCanvas = { width: 200, height: 200 } as unknown as HTMLCanvasElement;
+  const jigsaw = Jigsaw.createNew('corrupt-test.jpg', fakeCanvas, 2, 2, true, false, false);
+  const fullBytes = jigsaw.serialize();
+  // Truncating in the middle of the tile payload must throw cleanly
+  const truncated = fullBytes.slice(0, Math.floor(fullBytes.length / 2));
+  assert.throws(
+    () => Jigsaw.deserialize('corrupt-test.jgw', truncated.buffer as ArrayBuffer, fakeCanvas),
+    RangeError
+  );
+});
+
+test('Jigsaw.moveToBoxAt preserves position for pieces inside target box (including overlapping, dragged, and multi-selected)', () => {
+  TilePathMethod.seedRandom(1234);
+  const fakeImage = { width: 400, height: 400 } as HTMLCanvasElement;
+  const jigsaw = Jigsaw.createNew('test.jpg', fakeImage, 2, 2, true, false, false);
+
+  const groups: TileGroup[] = [];
+  const rawJigsaw = jigsaw as unknown as { _tileGroups: TileGroup[] };
+  for (const tg of rawJigsaw._tileGroups) groups.push(tg);
+  assert.equal(groups.length, 4);
+
+  const [g0, g1, g2, g3] = groups;
+
+  // Put g0 into box 1 as anchor
+  jigsaw.moveToBox(g0, 1);
+  assert.equal(g0.box?.index, 1);
+  const box1Bounds = g0.box!.calculateBounds();
+
+  // Place g1 completely inside box 1, overlapping g0, and select it as dragged (_selected)
+  const g1Start = g1.calculateBounds()!;
+  const targetX = box1Bounds.xMin + (box1Bounds.width - g1Start.width) * 0.5;
+  const targetY = box1Bounds.yMin + (box1Bounds.height - g1Start.height) * 0.5;
+  g1.move(targetX - g1Start.xMin, targetY - g1Start.yMin);
+  const g1Before = Bounds.fromBounds(g1.calculateBounds()!);
+  assert.equal(box1Bounds.containsBounds(g1Before), true);
+
+  const centerG1 = {
+    x: (g1Before.xMin + g1Before.xMax) * 0.5,
+    y: (g1Before.yMin + g1Before.yMax) * 0.5,
+  };
+  (jigsaw as unknown as { _selected: TileGroup | null })._selected = g1;
+  jigsaw.moveToBoxAt(centerG1, 1);
+  (jigsaw as unknown as { _selected: TileGroup | null })._selected = null;
+
+  assert.equal(g1.box?.index, 1);
+  const g1After = g1.calculateBounds()!;
+  assert.ok(Math.abs(g1After.xMin - g1Before.xMin) < 1e-6);
+  assert.ok(Math.abs(g1After.yMin - g1Before.yMin) < 1e-6);
+
+  // Multi-select g2 (completely inside box 1) and g3 (far outside box 1)
+  const g2Start = g2.calculateBounds()!;
+  g2.move(targetX - g2Start.xMin, targetY - g2Start.yMin);
+  const g2Before = Bounds.fromBounds(g2.calculateBounds()!);
+  assert.equal(g0.box!.containsTileGroup(g2), true);
+
+  const g3Start = g3.calculateBounds()!;
+  g3.move(5000 - g3Start.xMin, 5000 - g3Start.yMin);
+  const g3Before = Bounds.fromBounds(g3.calculateBounds()!);
+  assert.equal(g0.box!.containsTileGroup(g3), false);
+
+  g2.toggleSelection();
+  g3.toggleSelection();
+  jigsaw.moveToBox(g2, 1);
+
+  assert.equal(g2.box?.index, 1);
+  assert.equal(g3.box?.index, 1);
+  const g2After = g2.calculateBounds()!;
+  assert.ok(Math.abs(g2After.xMin - g2Before.xMin) < 1e-6, 'selected piece inside box must not move');
+  assert.ok(Math.abs(g2After.yMin - g2Before.yMin) < 1e-6, 'selected piece inside box must not move');
+  const g3After = g3.calculateBounds()!;
+  assert.ok(Math.abs(g3After.xMin - g3Before.xMin) > 100, 'selected piece outside box must move into box');
+});
+
+test('Jigsaw.moveToBox moves single and multi-selected groups and reports whether anything changed', () => {
+  const fakeCanvas = { width: 200, height: 200 } as unknown as HTMLCanvasElement;
+  const jigsaw = Jigsaw.createNew('test.jpg', fakeCanvas, 2, 2, true, false, false);
+  assert.equal(jigsaw.getTileGroupsCount(), 4);
+
+  const bounds = jigsaw.calculateBounds()!;
+  const foundGroups = new Set<TileGroup>();
+  for (let y = bounds.yMin; y <= bounds.yMax && foundGroups.size < 2; y += 20) {
+    for (let x = bounds.xMin; x <= bounds.xMax && foundGroups.size < 2; x += 20) {
+      const hit = jigsaw.hit({ x, y });
+      if (hit) foundGroups.add(hit.tileGroup);
+    }
+  }
+  const [g1, g2] = Array.from(foundGroups);
+  assert.ok(g1 && g2, 'expected to find at least two tile groups');
+
+  // Loose -> box 0 is a no-op
+  assert.equal(jigsaw.moveToBox(g1, 0), false);
+
+  // Loose -> box 2 moves it
+  assert.equal(jigsaw.moveToBox(g1, 2), true);
+  assert.equal(g1.box?.index, 2);
+  assert.equal(jigsaw.getBoxCounts()[1], 1);
+  assert.equal(jigsaw.getTileGroupsCount(), 3);
+
+  // Already in box 2 -> box 2 is a no-op
+  assert.equal(jigsaw.moveToBox(g1, 2), false);
+
+  // Box 2 -> box 0 releases it back to loose tiles
+  assert.equal(jigsaw.moveToBox(g1, 0), true);
+  assert.equal(g1.box, null);
+  assert.equal(jigsaw.getBoxCounts()[1], 0);
+  assert.equal(jigsaw.getTileGroupsCount(), 4);
+
+  // Multi-selection -> box 3 moves all selected groups
+  g1.toggleSelection();
+  g2.toggleSelection();
+  assert.equal(jigsaw.moveToBox(g1, 3), true);
+  assert.equal(g1.box?.index, 3);
+  assert.equal(g2.box?.index, 3);
+  assert.equal(jigsaw.getBoxCounts()[2], 2);
+
+  // Hitting the badge of box 3 returns 3, hitting outside returns null
+  const badge = g1.box!.getBadgeGeometry();
+  assert.ok(badge, 'expected box 3 to have a badge');
+  assert.equal(jigsaw.hitBoxBadge({ x: badge.cx, y: badge.cy }), 3);
+  assert.equal(jigsaw.hitBoxBadge({ x: badge.cx, y: badge.cy + badge.radius * 2 }), null);
+});
+
+test('Connected tiles share bitwise-identical puzzle-space seams and drift-free group matrices', () => {
+  const fakeCanvas = { width: 400, height: 300 } as unknown as HTMLCanvasElement;
+  const jigsaw = Jigsaw.createNew('seam-test.jpg', fakeCanvas, 3, 2, true, true, false);
+  const groups = (jigsaw as unknown as { _tileGroups: TileGroup[] })._tileGroups;
+  assert.equal(groups.length, 6);
+
+  const tileGrid = groups.map((g) => g.tiles[0]);
+  const topLeftTile = tileGrid.find((t) => !t.left && !t.top)!;
+  assert.ok(topLeftTile);
+
+  const visited = new Set([topLeftTile]);
+  const queue = [topLeftTile];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    const neighbors = [cur.right, cur.bottom, cur.left, cur.top].filter((n): n is NonNullable<typeof n> => Boolean(n));
+    for (const nb of neighbors) {
+      if (visited.has(nb)) continue;
+      visited.add(nb);
+      const gMat = cur.tileGroup.getPuzzleMatrix();
+      nb.setMatrixFromPuzzleMatrix(gMat);
+      nb.tileGroup.invalidatePuzzleMatrix();
+      nb.tileGroup.move(0.5, -0.5);
+      nb.tileGroup.checkMatch(jigsaw);
+      queue.push(nb);
+    }
+  }
+
+  assert.equal(jigsaw.getTileGroupsCount(), 1);
+  const merged = groups[0];
+  assert.equal(merged.tiles.length, 6);
+
+  for (let i = 0; i < 37; i++) {
+    merged.rotate(123.45, 678.9, 11.25);
+  }
+  merged.move(42.5, -19.25);
+
+  const checkBitwiseSeamsAndMatrices = (group: TileGroup) => {
+    const groupMat = group.getPuzzleMatrix();
+    for (const tile of group.tiles) {
+      const m = tile.matrix;
+      assert.equal(m.m11, groupMat.m11);
+      assert.equal(m.m12, groupMat.m12);
+      assert.equal(m.m21, groupMat.m21);
+      assert.equal(m.m22, groupMat.m22);
+
+      const tris = (tile as unknown as { _triangles: { points: { x: number; y: number }[] }[] })._triangles;
+      assert.ok(tris && tris.length > 0);
+      const vertSet = new Set<string>();
+      for (const tri of tris) {
+        for (const p of tri.points) {
+          vertSet.add(`${p.x},${p.y}`);
+        }
+      }
+
+      if (tile.right) {
+        const rightTris = (tile.right as unknown as { _triangles: { points: { x: number; y: number }[] }[] })._triangles;
+        const rightVerts = new Set<string>();
+        for (const tri of rightTris) {
+          for (const p of tri.points) rightVerts.add(`${p.x},${p.y}`);
+        }
+        for (const p of tile.rightPath) {
+          const key = `${Math.fround(p.x + tile.puzzleOffsetX)},${Math.fround(p.y + tile.puzzleOffsetY)}`;
+          assert.ok(vertSet.has(key), `left tile missing seam vertex ${key}`);
+          assert.ok(rightVerts.has(key), `right tile missing bitwise-identical seam vertex ${key}`);
+        }
+      }
+
+      if (tile.bottom) {
+        const bottomTris = (tile.bottom as unknown as { _triangles: { points: { x: number; y: number }[] }[] })._triangles;
+        const bottomVerts = new Set<string>();
+        for (const tri of bottomTris) {
+          for (const p of tri.points) bottomVerts.add(`${p.x},${p.y}`);
+        }
+        for (const p of tile.bottomPath) {
+          const key = `${Math.fround(p.x + tile.puzzleOffsetX)},${Math.fround(p.y + tile.puzzleOffsetY)}`;
+          assert.ok(vertSet.has(key), `top tile missing seam vertex ${key}`);
+          assert.ok(bottomVerts.has(key), `bottom tile missing bitwise-identical seam vertex ${key}`);
+        }
+      }
+    }
+  };
+
+  checkBitwiseSeamsAndMatrices(merged);
+
+  const bytes = jigsaw.serialize();
+  const { jigsaw: reloaded } = Jigsaw.deserialize('seam-test.jgw', bytes.buffer as ArrayBuffer, fakeCanvas);
+  const reloadedGroups = (reloaded as unknown as { _tileGroups: TileGroup[] })._tileGroups;
+  assert.equal(reloadedGroups.length, 1);
+  checkBitwiseSeamsAndMatrices(reloadedGroups[0]);
+});
+
+test('UndoHistory manages undo/redo stacks, redo invalidation, and capacity limit', () => {
+  const history = new UndoHistory<string>(3);
+  assert.equal(history.canUndo, false);
+  assert.equal(history.canRedo, false);
+  assert.equal(history.undo('cur'), null);
+  assert.equal(history.redo('cur'), null);
+
+  history.push('s0');
+  history.push('s1');
+  history.push('s2');
+  history.push('s3'); // trims 's0'
+  assert.equal(history.undoCount, 3);
+  assert.equal(history.canUndo, true);
+  assert.equal(history.canRedo, false);
+
+  assert.equal(history.undo('s4'), 's3');
+  assert.equal(history.undo('s3'), 's2');
+  assert.equal(history.canRedo, true);
+  assert.equal(history.redoCount, 2);
+
+  assert.equal(history.redo('s2'), 's3');
+  assert.equal(history.redoCount, 1);
+
+  history.push('s3');
+  assert.equal(history.canRedo, false);
+  assert.equal(history.redoCount, 0);
+
+  history.clear();
+  assert.equal(history.canUndo, false);
+  assert.equal(history.canRedo, false);
+});
+
+test('Jigsaw captureState and restoreState support undo/redo of moves, box transfers, and group merges', () => {
+  const fakeCanvas = { width: 300, height: 200 } as unknown as HTMLCanvasElement;
+  const jigsaw = Jigsaw.createNew('undo-test.jpg', fakeCanvas, 3, 2, true, false, false);
+  const history = new UndoHistory<ReturnType<Jigsaw['captureState']>>(50);
+
+  assert.equal(jigsaw.getTileGroupsLeft(), 6);
+  const groups = (jigsaw as unknown as { _tileGroups: TileGroup[] })._tileGroups;
+  const topLeftTile = groups.map((g) => g.tiles[0]).find((t) => !t.left && !t.top)!;
+  const rightTile = topLeftTile.right!;
+  assert.ok(topLeftTile && rightTile);
+
+  const origDx = topLeftTile.matrix.dx;
+  const origDy = topLeftTile.matrix.dy;
+
+  // 1. Move a tile group
+  history.push(jigsaw.captureState());
+  topLeftTile.tileGroup.move(75, -40);
+  assert.equal(topLeftTile.matrix.dx, origDx + 75);
+  assert.equal(topLeftTile.matrix.dy, origDy - 40);
+
+  // 2. Move rightTile into box 2
+  history.push(jigsaw.captureState());
+  assert.equal(jigsaw.moveToBox(rightTile.tileGroup, 2), true);
+  assert.equal(rightTile.tileGroup.box?.index, 2);
+  assert.equal(jigsaw.getBoxCounts()[1], 1);
+
+  // 3. Snap/merge rightTile with topLeftTile
+  history.push(jigsaw.captureState());
+  const gMat = topLeftTile.tileGroup.getPuzzleMatrix();
+  rightTile.setMatrixFromPuzzleMatrix(gMat);
+  rightTile.tileGroup.invalidatePuzzleMatrix();
+  rightTile.tileGroup.move(0.5, 0.5);
+  assert.equal(rightTile.tileGroup.checkMatch(jigsaw), true);
+  assert.equal(jigsaw.getTileGroupsLeft(), 5);
+  assert.equal(topLeftTile.rightConnected, true);
+  assert.equal(rightTile.leftConnected, true);
+  assert.equal(topLeftTile.tileGroup, rightTile.tileGroup);
+
+  // Undo step 3 (un-merge!)
+  const beforeMerge = history.undo(jigsaw.captureState())!;
+  assert.ok(beforeMerge);
+  jigsaw.restoreState(beforeMerge);
+  assert.equal(jigsaw.getTileGroupsLeft(), 6);
+  assert.equal(topLeftTile.rightConnected, false);
+  assert.equal(rightTile.leftConnected, false);
+  assert.notEqual(topLeftTile.tileGroup, rightTile.tileGroup);
+  assert.equal(rightTile.tileGroup.box?.index, 2);
+  assert.equal(jigsaw.getBoxCounts()[1], 1);
+
+  // Undo step 2 (remove from box 2)
+  const beforeBox = history.undo(jigsaw.captureState())!;
+  jigsaw.restoreState(beforeBox);
+  assert.equal(rightTile.tileGroup.box, null);
+  assert.equal(jigsaw.getBoxCounts()[1], 0);
+  assert.equal(jigsaw.getTileGroupsCount(), 6);
+
+  // Undo step 1 (restore original position)
+  const beforeMove = history.undo(jigsaw.captureState())!;
+  jigsaw.restoreState(beforeMove);
+  assert.equal(topLeftTile.matrix.dx, origDx);
+  assert.equal(topLeftTile.matrix.dy, origDy);
+
+  // Redo all 3 steps back to merged state
+  jigsaw.restoreState(history.redo(jigsaw.captureState())!);
+  assert.equal(topLeftTile.matrix.dx, origDx + 75);
+  assert.equal(topLeftTile.matrix.dy, origDy - 40);
+
+  jigsaw.restoreState(history.redo(jigsaw.captureState())!);
+  assert.equal(rightTile.tileGroup.box?.index, 2);
+
+  jigsaw.restoreState(history.redo(jigsaw.captureState())!);
+  assert.equal(jigsaw.getTileGroupsLeft(), 5);
+  assert.equal(topLeftTile.rightConnected, true);
+  assert.equal(rightTile.leftConnected, true);
+  assert.equal(topLeftTile.tileGroup, rightTile.tileGroup);
+});

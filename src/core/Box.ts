@@ -26,6 +26,11 @@ export class Box {
   private static _numbersGl: WebGL2RenderingContext | null = null;
   private static _numbersTexture: WebGLTexture | null = null;
 
+  public static resetContext(): void {
+    Box._numbersGl = null;
+    Box._numbersTexture = null;
+  }
+
   constructor(index: number, d: number) {
     this.index = index;
     this._d = d;
