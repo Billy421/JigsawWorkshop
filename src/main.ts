@@ -1,7 +1,6 @@
 import './style.css';
+import { AutoSaveController } from './app/AutoSaveController';
 import {
-  BACKGROUND_PRESETS,
-  getBackgroundPreset,
   isValidBackgroundPresetId,
   recommendBackgroundPresetForImage,
 } from './core/Background';
@@ -14,18 +13,11 @@ import { Tile } from './core/Tile';
 import { TileGroup } from './core/TileGroup';
 import { UndoHistory } from './core/UndoHistory';
 import { hasUrlOption } from './core/UrlOptions';
-import {
-  TilePathMethod,
-  TilePathMethodClassic,
-  TilePathMethodExperimental,
-  TilePathMethodOnePoint,
-} from './core/TilePathMethod';
+import { TilePathMethod } from './core/TilePathMethod';
 import {
   Color,
   Matrix2D,
   Point,
-  colorToHex,
-  hexToColor,
   isLightColor,
   mat4Multiply,
   mat4OrthoOffCenter,
@@ -35,6 +27,7 @@ import {
 import { BackgroundRenderer } from './gl/BackgroundRenderer';
 import { PrimitiveRenderer } from './gl/PrimitiveRenderer';
 import { RenderContext } from './gl/RenderContext';
+import { SceneCache } from './gl/SceneCache';
 import {
   blobToImage,
   calculateProgress,
@@ -44,10 +37,15 @@ import {
 } from './storage/ImageUtils';
 import { exportPuzzleBundle, importPuzzleBundle } from './storage/PuzzleBundle';
 import { IndexedDbPuzzleRepository } from './storage/PuzzleRepository';
-import { PuzzleBackgroundConfig, StoredImage, StoredPuzzleMeta, StoredPuzzleState, ViewMatrixTuple } from './storage/types';
+import { PuzzleBackgroundConfig, StoredImage, StoredPuzzleMeta, ViewMatrixTuple } from './storage/types';
+import { BackgroundPopover } from './ui/BackgroundPopover';
+import { ColorsModal } from './ui/ColorsModal';
 import { HelpModal } from './ui/HelpModal';
 import { LibraryModal } from './ui/LibraryModal';
 import { CreatePuzzleRequest, NewPuzzleModal } from './ui/NewPuzzleModal';
+import { PathEditorModal } from './ui/PathEditorModal';
+import { PerfOverlay } from './ui/PerfOverlay';
+import { SoundPopover } from './ui/SoundPopover';
 
 class JigsawApp {
   private canvas: HTMLCanvasElement;
@@ -60,24 +58,20 @@ class JigsawApp {
 
   // Storage & UI Modals
   private readonly repo = new IndexedDbPuzzleRepository();
+  private autoSave!: AutoSaveController;
   private newPuzzleModal!: NewPuzzleModal;
   private libraryModal!: LibraryModal;
   private helpModal!: HelpModal;
+  private pathEditorModal!: PathEditorModal;
+  private colorsModal!: ColorsModal;
+  private backgroundPopover!: BackgroundPopover;
+  private soundPopover!: SoundPopover;
   private currentPuzzleId: string | null = null;
   private currentPuzzleMeta: StoredPuzzleMeta | null = null;
   private currentStoredImage: StoredImage | null = null;
   private pendingJgwImport: { fileName: string; buffer: ArrayBuffer } | null = null;
   private jgwModalThumbUrls: string[] = [];
   private recentThumbUrls: string[] = [];
-
-  // Auto-save state
-  private static readonly AUTO_SAVE_INTERVAL_MS = 30_000;
-  private isDirty = false;
-  private isSaving = false;
-  private autoSaveTimer: number | undefined;
-  private autoSaveCountdownInterval: number | undefined;
-  private autoSaveDueAt = 0;
-  private saveFeedbackTimer: number | undefined;
   private dragCounter = 0;
 
   // Undo / Redo state
@@ -110,27 +104,13 @@ class JigsawApp {
   private canvasCssHeight = 0;
 
   // Offscreen FBO cache for static scene while dragging a piece
-  private cacheMsaaFbo: WebGLFramebuffer | null = null;
-  private cacheMsaaColorRb: WebGLRenderbuffer | null = null;
-  private cacheMsaaDepthRb: WebGLRenderbuffer | null = null;
-  private cacheResolveFbo: WebGLFramebuffer | null = null;
-  private cacheResolveColorTex: WebGLTexture | null = null;
-  private cacheResolveDepthRb: WebGLRenderbuffer | null = null;
-  private cacheWidth = 0;
-  private cacheHeight = 0;
-  private cacheValid = false;
-  private readonly cacheKey = new Float64Array(11);
-  private readonly cacheKeyCurrent = new Float64Array(11);
+  private readonly sceneCache = new SceneCache();
 
   // Frame scheduling (coalesces multiple input events into one draw per display frame)
   private drawRafId: number | null = null;
 
   // Optional performance overlay (enabled with ?perf)
-  private perfOverlay: HTMLDivElement | null = null;
-  private perfFrames = 0;
-  private perfCpuMs = 0;
-  private perfDrawCalls = 0;
-  private perfLastReport = 0;
+  private perfOverlay: PerfOverlay | null = null;
 
   // Display flags
   private showImage = false;
@@ -145,11 +125,6 @@ class JigsawApp {
   private statusTitleEl = document.getElementById('status-title')!;
   private statusPiecesEl = document.getElementById('status-pieces')!;
   private statusProgressEl = document.getElementById('status-progress')!;
-  private autosaveSegment = document.getElementById('autosave-segment')!;
-  private btnAutosaveToggle = document.getElementById('btn-autosave-toggle') as HTMLButtonElement;
-  private btnAutosaveSave = document.getElementById('btn-autosave-save') as HTMLButtonElement;
-  private autosaveStatusLabel = document.getElementById('autosave-status-label')!;
-  private saveStatusState: 'hidden' | 'dirty' | 'saving' | 'saved' = 'hidden';
   private dropOverlay = document.getElementById('drop-overlay')!;
   private boxButtonsContainer = document.getElementById('box-buttons')!;
   private lastBoxButtonsKey = '';
@@ -168,15 +143,50 @@ class JigsawApp {
     }
     this.gl = gl;
     this.initGlState();
-    if (hasUrlOption('perf')) this.initPerfOverlay();
+    if (hasUrlOption('perf')) this.perfOverlay = new PerfOverlay(gl);
     document.body.classList.toggle('cheat-mode', hasUrlOption('cheat'));
     Settings.instance.drawBoundings = hasUrlOption('debug');
+
+    this.autoSave = new AutoSaveController(this.repo, {
+      getJigsaw: () => this.jigsaw,
+      getCurrentPuzzleId: () => this.currentPuzzleId,
+      getCurrentPuzzleMeta: () => this.currentPuzzleMeta,
+      setCurrentPuzzleMeta: (meta) => {
+        this.currentPuzzleMeta = meta;
+      },
+      getViewMatrixTuple: () => this.getViewMatrixTuple(),
+      getCurrentBackgroundConfig: () => this.getCurrentBackgroundConfig(),
+      isPointerActive: () => this.leftDown || this.rightDown || this.middleDown,
+    });
+
+    this.pathEditorModal = new PathEditorModal({
+      onClosed: () => this.newPuzzleModal.refreshPiecesPreview(),
+      onDownload: (blob, fileName) => this.triggerDownload(blob, fileName),
+    });
+    this.colorsModal = new ColorsModal({
+      onChanged: () => this.draw(),
+      onBackgroundColorChanged: (rgbChanged) => {
+        if (rgbChanged) this.autoSave.markDirty();
+        this.backgroundPopover.refresh();
+      },
+    });
+    this.backgroundPopover = new BackgroundPopover({
+      onBeforeOpen: () => this.soundPopover.close(),
+      onChanged: (dirty) => {
+        if (dirty) this.autoSave.markDirty();
+        this.draw();
+      },
+      getActiveImage: () => this.jigsaw?.image ?? null,
+    });
+    this.soundPopover = new SoundPopover({
+      onBeforeOpen: () => this.backgroundPopover.close(),
+    });
 
     this.newPuzzleModal = new NewPuzzleModal(
       this.repo,
       this.maxTextureSize,
       (req) => this.createAndStorePuzzle(req),
-      () => this.openPathEditor()
+      () => this.pathEditorModal.open()
     );
     this.libraryModal = new LibraryModal(this.repo, {
       onOpenPuzzle: async (id) => {
@@ -246,41 +256,6 @@ class JigsawApp {
     await this.refreshEmptyRecentList();
   }
 
-  private initPerfOverlay(): void {
-    const el = document.createElement('div');
-    el.style.cssText =
-      'position:fixed;right:8px;bottom:8px;z-index:1000;padding:4px 8px;font:12px monospace;' +
-      'color:#fff;background:rgba(0,0,0,0.65);pointer-events:none;white-space:pre';
-    document.body.appendChild(el);
-    this.perfOverlay = el;
-
-    const gl = this.gl;
-    const origDrawArrays = gl.drawArrays.bind(gl);
-    gl.drawArrays = (mode: number, first: number, count: number) => {
-      this.perfDrawCalls++;
-      origDrawArrays(mode, first, count);
-    };
-  }
-
-  private updatePerfOverlay(cpuMs: number): void {
-    if (!this.perfOverlay) return;
-    this.perfFrames++;
-    this.perfCpuMs += cpuMs;
-    const now = performance.now();
-    if (this.perfLastReport === 0) this.perfLastReport = now;
-    const elapsed = now - this.perfLastReport;
-    if (elapsed < 500) return;
-    const frames = this.perfFrames;
-    this.perfOverlay.textContent =
-      `${(frames * 1000 / elapsed).toFixed(0)} fps drawn\n` +
-      `${(this.perfCpuMs / frames).toFixed(2)} ms CPU/frame\n` +
-      `${Math.round(this.perfDrawCalls / frames)} draw calls/frame`;
-    this.perfFrames = 0;
-    this.perfCpuMs = 0;
-    this.perfDrawCalls = 0;
-    this.perfLastReport = now;
-  }
-
   private initUI(): void {
     const chkImage = document.getElementById('chk-image') as HTMLInputElement;
     const chkCutLines = document.getElementById('chk-cutlines') as HTMLInputElement;
@@ -298,8 +273,6 @@ class JigsawApp {
     chkBoxBg.addEventListener('change', () => { this.showBoxBackground = chkBoxBg.checked; this.draw(); });
     chkConnections.addEventListener('change', () => { this.showConnections = chkConnections.checked; this.draw(); });
 
-    const fileJpt = document.getElementById('file-jpt') as HTMLInputElement;
-
     document.getElementById('btn-new')!.addEventListener('click', () => this.newPuzzleModal.open('local'));
     document.getElementById('btn-empty-new')!.addEventListener('click', () => this.newPuzzleModal.open('local'));
     document.getElementById('btn-empty-stock')!.addEventListener('click', () => this.newPuzzleModal.open('stock'));
@@ -308,7 +281,7 @@ class JigsawApp {
     });
 
     const openLibrary = () => {
-      void this.flushAutoSave().then(() => this.libraryModal.open('puzzles'));
+      void this.autoSave.flush().then(() => this.libraryModal.open('puzzles'));
     };
     document.getElementById('btn-library')!.addEventListener('click', openLibrary);
     document.getElementById('btn-empty-library')!.addEventListener('click', openLibrary);
@@ -316,39 +289,6 @@ class JigsawApp {
     const openHelp = () => this.helpModal.open();
     document.getElementById('btn-help')!.addEventListener('click', openHelp);
     document.getElementById('btn-empty-help')!.addEventListener('click', openHelp);
-
-    // Auto-save toggle & manual save segment
-    this.btnAutosaveToggle.addEventListener('click', () => {
-      const next = !Settings.instance.autoSaveEnabled;
-      Settings.instance.autoSaveEnabled = next;
-      if (!next) {
-        this.clearAutoSaveTimers();
-        if (!this.isSaving) {
-          this.setSaveStatus(this.jigsaw ? (this.isDirty ? 'dirty' : 'saved') : 'hidden');
-        } else {
-          this.refreshAutoSaveToggleUI();
-        }
-      } else {
-        if (this.jigsaw && this.isDirty && !this.isSaving) {
-          if (this.jigsaw.getTileGroupsLeft() <= 1) {
-            void this.flushAutoSave();
-          } else {
-            this.scheduleAutoSave();
-          }
-        } else if (!this.isSaving) {
-          this.setSaveStatus(this.jigsaw ? (this.isDirty ? 'dirty' : 'saved') : 'hidden');
-        } else {
-          this.refreshAutoSaveToggleUI();
-        }
-      }
-    });
-
-    this.btnAutosaveSave.addEventListener('click', () => {
-      if (this.jigsaw && !this.isSaving) {
-        void this.saveCurrentPuzzleManual();
-      }
-    });
-    this.setSaveStatus('hidden');
 
     this.btnUndo.addEventListener('click', () => this.performUndo());
     this.btnRedo.addEventListener('click', () => this.performRedo());
@@ -367,7 +307,7 @@ class JigsawApp {
       if (this.jigsaw.moveEdgeTilesToBox(9)) {
         this.pushUndoSnapshot(before);
         this.invalidateSceneCache();
-        this.markDirty();
+        this.autoSave.markDirty();
         this.draw();
       }
     });
@@ -378,20 +318,9 @@ class JigsawApp {
       if (this.jigsaw.unrotateTiles()) {
         this.pushUndoSnapshot(before);
         this.invalidateSceneCache();
-        this.markDirty();
+        this.autoSave.markDirty();
         this.draw();
       }
-    });
-
-    // Generic modals close buttons (Path, Colors)
-    document.querySelectorAll('#modal-path [data-close], #modal-colors [data-close]').forEach((el) => {
-      el.addEventListener('click', () => {
-        const id = (el as HTMLElement).dataset.close!;
-        document.getElementById(id)?.classList.add('hidden');
-        if (id === 'modal-path') {
-          this.newPuzzleModal.refreshPiecesPreview();
-        }
-      });
     });
 
     // JGW Missing Image Modal
@@ -432,53 +361,8 @@ class JigsawApp {
       el.addEventListener('click', () => this.closeJgwImageModal());
     });
 
-    // Path editor
-    document.getElementById('btn-path-editor')!.addEventListener('click', () => this.openPathEditor());
-    document.getElementById('path-method')!.addEventListener('change', (e) => {
-      const val = (e.target as HTMLSelectElement).value;
-      const found = TilePathMethod.methods.find((m) => m.name === val);
-      if (found) {
-        TilePathMethod.current = found;
-        this.renderPathControls();
-        this.drawPathPreview();
-      }
-    });
-    document.getElementById('btn-path-random')!.addEventListener('click', () => {
-      TilePathMethod.newRandom();
-      this.drawPathPreview();
-    });
-    document.getElementById('btn-path-default')!.addEventListener('click', () => {
-      TilePathMethod.current.setDefault();
-      this.renderPathControls();
-      this.drawPathPreview();
-    });
-    document.getElementById('btn-path-import')!.addEventListener('click', () => { fileJpt.value = ''; fileJpt.click(); });
-    fileJpt.addEventListener('change', async () => {
-      const file = fileJpt.files?.[0];
-      if (!file) return;
-      const xml = await file.text();
-      const method = TilePathMethod.deserializeXml(xml);
-      if (method) {
-        TilePathMethod.current = method;
-        (document.getElementById('path-method') as HTMLSelectElement).value = method.name;
-        this.renderPathControls();
-        this.drawPathPreview();
-      }
-    });
-    document.getElementById('btn-path-export')!.addEventListener('click', () => {
-      const xml = TilePathMethod.current.serializeXml();
-      const blob = new Blob([xml], { type: 'application/xml' });
-      this.triggerDownload(blob, `${TilePathMethod.current.name}.jpt`);
-    });
-
-    // Colors modal
-    document.getElementById('btn-colors')!.addEventListener('click', () => this.openColorsModal());
-
-    // Background surface popover
-    this.initBackgroundPopover();
-
-    // Click sound volume & mute popover
-    this.initSoundControl();
+    document.getElementById('btn-path-editor')!.addEventListener('click', () => this.pathEditorModal.open());
+    document.getElementById('btn-colors')!.addEventListener('click', () => this.colorsModal.open());
   }
 
   private getViewMatrixTuple(): ViewMatrixTuple {
@@ -506,17 +390,17 @@ class JigsawApp {
       const prevA = Settings.instance.backColor.a;
       Settings.instance.backColor = rgba(bg.solidColor.r, bg.solidColor.g, bg.solidColor.b, prevA);
     }
-    this.refreshBackgroundPopover();
+    this.backgroundPopover.refresh();
   }
 
   private async createAndStorePuzzle(req: CreatePuzzleRequest): Promise<void> {
-    await this.flushAutoSave();
+    await this.autoSave.flush();
 
     const canvasImg = resizeImageIfTooBig(req.imgElement, this.maxTextureSize);
     if (Settings.instance.autoContrastBackground) {
       const { presetId } = recommendBackgroundPresetForImage(canvasImg);
       Settings.instance.backgroundPreset = presetId;
-      this.refreshBackgroundPopover();
+      this.backgroundPopover.refresh();
     }
     const jgwName = `${sanitizeFileName(req.title, 'puzzle')}.jgw`;
     TilePathMethod.newRandom();
@@ -564,12 +448,11 @@ class JigsawApp {
       background: this.getCurrentBackgroundConfig(),
     });
     await this.repo.setLastOpenedPuzzleId(puzzleId);
-    this.isDirty = false;
-    this.setSaveStatus('saved');
+    this.autoSave.reset('saved');
   }
 
   private async openStoredPuzzle(puzzleId: string, alertOnFail = true): Promise<boolean> {
-    await this.flushAutoSave();
+    await this.autoSave.flush();
     const loaded = await this.repo.loadPuzzle(puzzleId);
     if (!loaded) {
       if (alertOnFail) alert('Puzzle konnte nicht aus der Bibliothek geladen werden.');
@@ -588,8 +471,7 @@ class JigsawApp {
       this.setJigsaw(jigsaw, loaded.state.viewMatrix);
 
       await this.repo.setLastOpenedPuzzleId(loaded.meta.id);
-      this.isDirty = false;
-      this.setSaveStatus('saved');
+      this.autoSave.reset('saved');
       return true;
     } catch (err) {
       if (alertOnFail) alert('Fehler beim Öffnen des Puzzles: ' + (err as Error).message);
@@ -633,7 +515,7 @@ class JigsawApp {
   }
 
   private async importJgwzFile(file: File): Promise<void> {
-    await this.flushAutoSave();
+    await this.autoSave.flush();
     try {
       const buffer = await file.arrayBuffer();
       const { manifest, jgwBytes, imageBlob } = await importPuzzleBundle(buffer);
@@ -681,8 +563,7 @@ class JigsawApp {
         background: manifest.background ?? this.getCurrentBackgroundConfig(),
       });
       await this.repo.setLastOpenedPuzzleId(puzzleId);
-      this.isDirty = false;
-      this.setSaveStatus('saved');
+      this.autoSave.reset('saved');
     } catch (err) {
       alert('Fehler beim Importieren der .jgwz-Datei: ' + (err as Error).message);
     }
@@ -803,7 +684,7 @@ class JigsawApp {
     buffer: ArrayBuffer,
     storedImage: StoredImage
   ): Promise<void> {
-    await this.flushAutoSave();
+    await this.autoSave.flush();
     try {
       const img = await blobToImage(storedImage.blob);
       const canvasImg = resizeImageIfTooBig(img, this.maxTextureSize);
@@ -840,237 +721,20 @@ class JigsawApp {
         background: this.getCurrentBackgroundConfig(),
       });
       await this.repo.setLastOpenedPuzzleId(puzzleId);
-      this.isDirty = false;
-      this.setSaveStatus('saved');
+      this.autoSave.reset('saved');
     } catch (err) {
       alert('Fehler beim Laden der .jgw-Datei: ' + (err as Error).message);
     }
   }
 
-  // --- Auto-Save & Manual Save ---
-  private clearAutoSaveTimers(): void {
-    window.clearTimeout(this.autoSaveTimer);
-    this.autoSaveTimer = undefined;
-    window.clearInterval(this.autoSaveCountdownInterval);
-    this.autoSaveCountdownInterval = undefined;
-    this.autoSaveDueAt = 0;
-  }
-
-  private scheduleAutoSave(delayMs = JigsawApp.AUTO_SAVE_INTERVAL_MS): void {
-    if (!Settings.instance.autoSaveEnabled) return;
-    if (this.autoSaveTimer !== undefined) return;
-    this.autoSaveDueAt = Date.now() + delayMs;
-    this.autoSaveTimer = window.setTimeout(() => {
-      this.clearAutoSaveTimers();
-      if (this.leftDown || this.rightDown || this.middleDown) {
-        // Defer auto-save briefly while the user is actively dragging/panning
-        this.scheduleAutoSave(500);
-        return;
-      }
-      void this.flushAutoSave();
-    }, delayMs);
-
-    this.updateDirtyCountdown();
-    this.autoSaveCountdownInterval = window.setInterval(() => {
-      this.updateDirtyCountdown();
-    }, 1000);
-  }
-
-  private updateDirtyCountdown(): void {
-    if (!this.isDirty || this.isSaving || !Settings.instance.autoSaveEnabled) return;
-    const remainingSec = Math.max(1, Math.ceil((this.autoSaveDueAt - Date.now()) / 1000));
-    this.setSaveStatus('dirty', `In ${remainingSec} s`);
-  }
-
   private markDirty(immediate = false): void {
-    if (!this.jigsaw || !this.currentPuzzleId) return;
-    this.isDirty = true;
-
-    if (!Settings.instance.autoSaveEnabled) {
-      this.setSaveStatus('dirty');
-      return;
-    }
-
-    if (immediate || this.jigsaw.getTileGroupsLeft() <= 1) {
-      void this.flushAutoSave();
-      return;
-    }
-
-    // Throttle-style periodic auto-save: save 30s after the first unsaved change
-    this.scheduleAutoSave();
-  }
-
-  private buildCurrentSnapshot(): { meta: StoredPuzzleMeta; state: StoredPuzzleState } | null {
-    if (!this.jigsaw || !this.currentPuzzleId || !this.currentPuzzleMeta) return null;
-    const bytes = this.jigsaw.serialize();
-    const bufferCopy =
-      bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
-        ? (bytes.buffer as ArrayBuffer)
-        : (bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
-    const groupsLeft = this.jigsaw.getTileGroupsLeft();
-    const updatedMeta: StoredPuzzleMeta = {
-      ...this.currentPuzzleMeta,
-      groupsLeft,
-      progress: calculateProgress(this.currentPuzzleMeta.totalTiles, groupsLeft),
-      updatedAt: Date.now(),
-    };
-    return {
-      meta: updatedMeta,
-      state: {
-        puzzleId: this.currentPuzzleId,
-        jgwBytes: bufferCopy,
-        viewMatrix: this.getViewMatrixTuple(),
-        background: this.getCurrentBackgroundConfig(),
-      },
-    };
-  }
-
-  private async flushAutoSave(force = false): Promise<void> {
-    if (!force && !Settings.instance.autoSaveEnabled) return;
-    this.clearAutoSaveTimers();
-    if (!this.isDirty || this.isSaving || !this.jigsaw || !this.currentPuzzleId) return;
-
-    this.isSaving = true;
-    this.isDirty = false;
-    this.setSaveStatus('saving');
-    try {
-      const snap = this.buildCurrentSnapshot();
-      if (snap) {
-        await this.repo.savePuzzle(snap.meta, snap.state);
-        this.currentPuzzleMeta = snap.meta;
-      } else {
-        const bytes = this.jigsaw.serialize();
-        const bufferCopy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-        const updated = await this.repo.updatePuzzleState(
-          this.currentPuzzleId,
-          bufferCopy,
-          this.jigsaw.getTileGroupsLeft(),
-          this.getViewMatrixTuple(),
-          this.getCurrentBackgroundConfig()
-        );
-        if (updated) this.currentPuzzleMeta = updated;
-      }
-
-      if (this.isDirty) {
-        if (Settings.instance.autoSaveEnabled) {
-          this.scheduleAutoSave();
-        } else {
-          this.setSaveStatus('dirty');
-        }
-      } else {
-        this.setSaveStatus('saved', force ? '✓ Gespeichert' : undefined);
-      }
-    } catch {
-      this.isDirty = true;
-      if (Settings.instance.autoSaveEnabled) {
-        this.scheduleAutoSave();
-      } else {
-        this.setSaveStatus('dirty');
-      }
-    } finally {
-      this.isSaving = false;
-    }
-  }
-
-  /**
-   * Synchronously starts the IndexedDB write on tab switch / page close without awaiting microtasks,
-   * maximizing reliability when the browser closes the tab or window.
-   */
-  private flushAutoSaveSync(): void {
-    if (!Settings.instance.autoSaveEnabled) return;
-    this.clearAutoSaveTimers();
-    if (!this.isDirty || !this.jigsaw || !this.currentPuzzleId) return;
-
-    const snap = this.buildCurrentSnapshot();
-    if (snap && this.repo.savePuzzleSnapshotSync(snap.meta, snap.state)) {
-      this.currentPuzzleMeta = snap.meta;
-      this.isDirty = false;
-      this.setSaveStatus('saved');
-      return;
-    }
-    void this.flushAutoSave();
-  }
-
-  private async saveCurrentPuzzleManual(): Promise<void> {
-    if (!this.jigsaw) return;
-    this.isDirty = true;
-    await this.flushAutoSave(true);
-  }
-
-  private refreshAutoSaveToggleUI(): void {
-    const enabled = Settings.instance.autoSaveEnabled;
-    this.autosaveSegment.classList.toggle('is-disabled', !enabled);
-    this.btnAutosaveToggle.setAttribute('aria-pressed', String(!enabled));
-    this.btnAutosaveToggle.title = enabled
-      ? 'Automatisches Speichern deaktivieren'
-      : 'Automatisches Speichern aktivieren';
-  }
-
-  private setSaveStatus(state: 'hidden' | 'dirty' | 'saving' | 'saved', customText?: string): void {
-    window.clearTimeout(this.saveFeedbackTimer);
-    this.saveStatusState = state;
-    const enabled = Settings.instance.autoSaveEnabled;
-    this.refreshAutoSaveToggleUI();
-    this.autosaveSegment.classList.remove('is-dirty', 'is-saving', 'is-saved');
-
-    if (state === 'hidden' || !this.jigsaw) {
-      this.autosaveStatusLabel.textContent = enabled ? 'Auto' : 'Aus';
-      this.btnAutosaveSave.disabled = true;
-      this.btnAutosaveSave.title = enabled
-        ? 'Automatisches Speichern aktiv (kein Puzzle geladen)'
-        : 'Automatisches Speichern deaktiviert (kein Puzzle geladen)';
-      return;
-    }
-
-    if (state === 'saving') {
-      this.autosaveSegment.classList.add('is-saving');
-      this.autosaveStatusLabel.textContent = customText ?? 'Speichert…';
-      this.btnAutosaveSave.disabled = true;
-      this.btnAutosaveSave.title = 'Spielstand wird gespeichert…';
-      return;
-    }
-
-    this.btnAutosaveSave.disabled = false;
-
-    if (state === 'dirty') {
-      this.autosaveSegment.classList.add('is-dirty');
-      if (enabled) {
-        this.autosaveStatusLabel.textContent = customText ?? 'Auto';
-        this.btnAutosaveSave.title = 'Wird automatisch gespeichert – klicken zum sofortigen Speichern (Strg+S)';
-      } else {
-        this.autosaveStatusLabel.textContent = customText ?? 'Speichern';
-        this.btnAutosaveSave.title = 'Ungespeicherte Änderungen (Auto-Save aus) – klicken zum Speichern (Strg+S)';
-      }
-      return;
-    }
-
-    // state === 'saved'
-    if (customText) {
-      this.autosaveSegment.classList.add('is-saved');
-      this.autosaveStatusLabel.textContent = customText;
-      this.btnAutosaveSave.title = 'Spielstand ist lokal im Browser gespeichert';
-      this.saveFeedbackTimer = window.setTimeout(() => {
-        if (!this.isDirty && !this.isSaving && this.jigsaw && this.saveStatusState === 'saved') {
-          this.setSaveStatus('saved');
-        }
-      }, 2000);
-      return;
-    }
-
-    if (enabled) {
-      this.autosaveSegment.classList.add('is-saved');
-      this.autosaveStatusLabel.textContent = '✓ Auto';
-      this.btnAutosaveSave.title = 'Spielstand ist lokal im Browser gespeichert – klicken zum erneuten Speichern (Strg+S)';
-    } else {
-      this.autosaveStatusLabel.textContent = 'Aus';
-      this.btnAutosaveSave.title = 'Auto-Save ist deaktiviert – klicken zum manuellen Speichern (Strg+S)';
-    }
+    this.autoSave.markDirty(immediate);
   }
 
   // --- Export (.jgwz) ---
   private async exportStoredPuzzleBundle(puzzleId: string): Promise<void> {
     if (puzzleId === this.currentPuzzleId && this.jigsaw && this.currentPuzzleMeta && this.currentStoredImage) {
-      await this.flushAutoSave();
+      await this.autoSave.flush();
       const bytes = this.jigsaw.serialize();
       const { bytes: zipBytes, downloadName } = await exportPuzzleBundle(
         this.currentPuzzleMeta,
@@ -1116,10 +780,8 @@ class JigsawApp {
         this.currentPuzzleId = null;
         this.currentPuzzleMeta = null;
         this.currentStoredImage = null;
-        this.clearAutoSaveTimers();
+        this.autoSave.reset('hidden');
         this.clearUndoHistory();
-        this.isDirty = false;
-        this.setSaveStatus('hidden');
         this.updateToolbarEnabled(false);
         this.updateStatus();
         this.emptyState.classList.remove('hidden');
@@ -1475,11 +1137,11 @@ class JigsawApp {
     // Auto-save flush synchronously started on tab switch or page close
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
-        this.flushAutoSaveSync();
+        this.autoSave.flushSync();
       }
     });
     window.addEventListener('pagehide', () => {
-      this.flushAutoSaveSync();
+      this.autoSave.flushSync();
     });
 
     // Global Drag & Drop for images, .jgwz and .jgw files
@@ -1899,7 +1561,7 @@ class JigsawApp {
       if (key === 's') {
         if (this.jigsaw) {
           e.preventDefault();
-          void this.saveCurrentPuzzleManual();
+          void this.autoSave.saveManual();
         }
         return;
       }
@@ -1942,23 +1604,21 @@ class JigsawApp {
     }
 
     if (e.key === 'Escape') {
-      const pathModal = document.getElementById('modal-path');
-      if (pathModal && !pathModal.classList.contains('hidden')) {
-        pathModal.classList.add('hidden');
-        this.newPuzzleModal.refreshPiecesPreview();
+      if (this.pathEditorModal.isOpen()) {
+        this.pathEditorModal.close();
         return;
       }
-      const hadOpenModal = ['#modal-new', '#modal-library', '#modal-jgw-image', '#modal-colors', '#modal-help', '#background-popover', '#sound-popover'].some((sel) => {
-        const el = document.querySelector(sel);
-        return Boolean(el && !el.classList.contains('hidden'));
-      });
+      const hadOpenModal =
+        this.isAnyModalOpen() ||
+        this.backgroundPopover.isOpen() ||
+        this.soundPopover.isOpen();
       this.newPuzzleModal.close();
       this.libraryModal.close();
       this.helpModal.close();
       this.closeJgwImageModal();
-      document.getElementById('modal-colors')?.classList.add('hidden');
-      this.closeBackgroundPopover();
-      this.closeSoundPopover();
+      this.colorsModal.close();
+      this.backgroundPopover.close();
+      this.soundPopover.close();
       if (!hadOpenModal && this.dropTargetBoxId !== null) {
         this.setDropTargetBox(null);
       }
@@ -2081,113 +1741,11 @@ class JigsawApp {
   }
 
   private invalidateSceneCache(): void {
-    this.cacheValid = false;
+    this.sceneCache.invalidate();
   }
 
   private disposeSceneCache(): void {
-    const gl = this.gl;
-    if (this.cacheMsaaFbo) gl.deleteFramebuffer(this.cacheMsaaFbo);
-    if (this.cacheMsaaColorRb) gl.deleteRenderbuffer(this.cacheMsaaColorRb);
-    if (this.cacheMsaaDepthRb) gl.deleteRenderbuffer(this.cacheMsaaDepthRb);
-    if (this.cacheResolveFbo) gl.deleteFramebuffer(this.cacheResolveFbo);
-    if (this.cacheResolveColorTex) gl.deleteTexture(this.cacheResolveColorTex);
-    if (this.cacheResolveDepthRb) gl.deleteRenderbuffer(this.cacheResolveDepthRb);
-    this.cacheMsaaFbo = null;
-    this.cacheMsaaColorRb = null;
-    this.cacheMsaaDepthRb = null;
-    this.cacheResolveFbo = null;
-    this.cacheResolveColorTex = null;
-    this.cacheResolveDepthRb = null;
-    this.cacheWidth = 0;
-    this.cacheHeight = 0;
-    this.invalidateSceneCache();
-  }
-
-  private ensureSceneCache(w: number, h: number): boolean {
-    if (w <= 0 || h <= 0) return false;
-    if (this.cacheResolveFbo && this.cacheWidth === w && this.cacheHeight === h) {
-      return true;
-    }
-    this.disposeSceneCache();
-
-    const gl = this.gl;
-    const maxSamples = gl.getParameter(gl.MAX_SAMPLES) || 0;
-    const samples = Math.min(4, maxSamples);
-
-    const resolveFbo = gl.createFramebuffer();
-    const resolveColor = gl.createTexture();
-    if (!resolveFbo || !resolveColor) {
-      if (resolveFbo) gl.deleteFramebuffer(resolveFbo);
-      if (resolveColor) gl.deleteTexture(resolveColor);
-      this.disposeSceneCache();
-      return false;
-    }
-
-    gl.bindTexture(gl.TEXTURE_2D, resolveColor);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.bindTexture(gl.TEXTURE_2D, null);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, resolveFbo);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, resolveColor, 0);
-
-    this.cacheResolveFbo = resolveFbo;
-    this.cacheResolveColorTex = resolveColor;
-
-    if (samples > 0) {
-      const msaaFbo = gl.createFramebuffer();
-      const msaaColor = gl.createRenderbuffer();
-      const msaaDepth = gl.createRenderbuffer();
-      if (msaaFbo && msaaColor && msaaDepth) {
-        gl.bindRenderbuffer(gl.RENDERBUFFER, msaaColor);
-        gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, w, h);
-        gl.bindRenderbuffer(gl.RENDERBUFFER, msaaDepth);
-        gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT16, w, h);
-
-        gl.bindFramebuffer(gl.FRAMEBUFFER, msaaFbo);
-        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, msaaColor);
-        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, msaaDepth);
-
-        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
-          this.cacheMsaaFbo = msaaFbo;
-          this.cacheMsaaColorRb = msaaColor;
-          this.cacheMsaaDepthRb = msaaDepth;
-        } else {
-          gl.deleteFramebuffer(msaaFbo);
-          gl.deleteRenderbuffer(msaaColor);
-          gl.deleteRenderbuffer(msaaDepth);
-        }
-      }
-    }
-
-    if (!this.cacheMsaaFbo) {
-      const resolveDepth = gl.createRenderbuffer();
-      if (!resolveDepth) {
-        this.disposeSceneCache();
-        return false;
-      }
-      gl.bindRenderbuffer(gl.RENDERBUFFER, resolveDepth);
-      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, resolveFbo);
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, resolveDepth);
-      this.cacheResolveDepthRb = resolveDepth;
-    }
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, resolveFbo);
-    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.bindRenderbuffer(gl.RENDERBUFFER, null);
-
-    if (!ok) {
-      this.disposeSceneCache();
-      return false;
-    }
-
-    this.cacheWidth = w;
-    this.cacheHeight = h;
-    return true;
+    this.sceneCache.dispose(this.gl);
   }
 
   /** Schedules a redraw for the next animation frame; repeated calls within a frame are coalesced. */
@@ -2211,7 +1769,7 @@ class JigsawApp {
   private renderFrame(): void {
     const perfStart = this.perfOverlay ? performance.now() : 0;
     this.renderScene();
-    if (this.perfOverlay) this.updatePerfOverlay(performance.now() - perfStart);
+    if (this.perfOverlay) this.perfOverlay.recordFrame(performance.now() - perfStart);
   }
 
   private renderScene(): void {
@@ -2243,40 +1801,22 @@ class JigsawApp {
       const isAutoScrolling = Math.abs(this.tdx) >= 1e-6 || Math.abs(this.tdy) >= 1e-6;
       const canUseCache = liftedGroups.size > 0 && !this.rightDown && !isAutoScrolling;
 
-      if (canUseCache && this.ensureSceneCache(this.canvas.width, this.canvas.height)) {
-        const k = this.cacheKeyCurrent;
-        const vm = this.viewMatrix;
-        k[0] = this.canvas.width; k[1] = this.canvas.height;
-        k[2] = vm.m11; k[3] = vm.m12; k[4] = vm.m21; k[5] = vm.m22; k[6] = vm.dx; k[7] = vm.dy;
-        k[8] = this.showCutLines ? 1 : 0;
-        k[9] = Settings.instance.drawBoundings ? 1 : 0;
-        k[10] = liftedGroups.size;
-        let keyMatches = this.cacheValid;
-        for (let i = 0; keyMatches && i < k.length; i++) keyMatches = k[i] === this.cacheKey[i];
-        if (!keyMatches) {
-          gl.bindFramebuffer(gl.FRAMEBUFFER, this.cacheMsaaFbo ?? this.cacheResolveFbo);
-          gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-          this.jigsaw.drawStaticForeground(context, this.showCutLines, liftedGroups, true);
-          if (this.cacheMsaaFbo) {
-            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.cacheMsaaFbo);
-            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.cacheResolveFbo);
-            gl.blitFramebuffer(
-              0, 0, this.canvas.width, this.canvas.height,
-              0, 0, this.canvas.width, this.canvas.height,
-              gl.COLOR_BUFFER_BIT, gl.NEAREST
-            );
-          }
-          this.cacheValid = true;
-          this.cacheKey.set(k);
-        }
-
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+      if (canUseCache && this.sceneCache.ensure(gl, this.canvas.width, this.canvas.height)) {
+        this.sceneCache.updateIfNeeded(
+          gl,
+          this.canvas.width,
+          this.canvas.height,
+          this.viewMatrix,
+          this.showCutLines,
+          Settings.instance.drawBoundings,
+          liftedGroups.size,
+          () => this.jigsaw!.drawStaticForeground(context, this.showCutLines, liftedGroups, true)
+        );
         this.jigsaw.drawBackgroundLayer(context, this.showImage, this.showBoxBackground);
-        PrimitiveRenderer.drawFullscreenTexture(gl, this.cacheResolveColorTex!, true);
+        PrimitiveRenderer.drawFullscreenTexture(gl, this.sceneCache.colorTexture!, true);
         this.jigsaw.drawDynamicOverlay(context, this.showCutLines, this.showConnections, liftedGroups);
       } else {
-        this.cacheValid = false;
+        this.sceneCache.invalidate();
         this.jigsaw.drawBackgroundLayer(context, this.showImage, this.showBoxBackground);
         this.jigsaw.drawStaticForeground(context, this.showCutLines, liftedGroups, false);
         this.jigsaw.drawDynamicOverlay(context, this.showCutLines, this.showConnections, liftedGroups);
@@ -2301,442 +1841,6 @@ class JigsawApp {
       PrimitiveRenderer.drawRectangle(gl, screenMVP, c2, x + 1, y + 1, w - 2, h - 2);
       PrimitiveRenderer.drawRectangle(gl, screenMVP, c3, x + 2, y + 2, w - 4, h - 4);
       PrimitiveRenderer.drawRectangle(gl, screenMVP, c2, x - 1, y - 1, w + 2, h + 2);
-    }
-  }
-
-  // --- Path Editor ---
-  private openPathEditor(): void {
-    (document.getElementById('path-method') as HTMLSelectElement).value = TilePathMethod.current.name;
-    this.renderPathControls();
-    this.drawPathPreview();
-    document.getElementById('modal-path')!.classList.remove('hidden');
-  }
-
-  private renderPathControls(): void {
-    const container = document.getElementById('path-controls')!;
-    container.innerHTML = '';
-    const m = TilePathMethod.current;
-
-    const addPct = (label: string, get: () => number, set: (v: number) => void) => {
-      const row = document.createElement('div');
-      row.className = 'param-row';
-      row.innerHTML = `<span>${label}</span>`;
-      const inp = document.createElement('input');
-      inp.type = 'number'; inp.min = '0'; inp.max = '100'; inp.step = '5';
-      inp.value = String(Math.round(get() * 100));
-      inp.addEventListener('input', () => {
-        set(Math.max(0, Math.min(100, Number(inp.value) || 0)) / 100);
-        this.drawPathPreview();
-      });
-      row.appendChild(inp);
-      container.appendChild(row);
-    };
-
-    const addInt = (label: string, get: () => number, set: (v: number) => void) => {
-      const row = document.createElement('div');
-      row.className = 'param-row';
-      row.innerHTML = `<span>${label}</span>`;
-      const inp = document.createElement('input');
-      inp.type = 'number'; inp.min = '0'; inp.max = '10'; inp.step = '1';
-      inp.value = String(get());
-      inp.addEventListener('input', () => {
-        set(Math.max(0, Math.min(10, parseInt(inp.value, 10) || 0)));
-        this.drawPathPreview();
-      });
-      row.appendChild(inp);
-      container.appendChild(row);
-    };
-
-    if (m instanceof TilePathMethodClassic) {
-      addPct('Excess', () => m._excess, (v) => (m._excess = v));
-      addPct('Variance', () => m._variance, (v) => (m._variance = v));
-      addPct('Middle', () => m._middle, (v) => (m._middle = v));
-      addPct('Height Min', () => m._heightMin, (v) => (m._heightMin = v));
-      addPct('Height Max', () => m._heightMax, (v) => (m._heightMax = v));
-      addPct('Base Min', () => m._baseMin, (v) => (m._baseMin = v));
-      addPct('Base Max', () => m._baseMax, (v) => (m._baseMax = v));
-      addPct('Waist Min', () => m._waistMin, (v) => (m._waistMin = v));
-      addPct('Waist Max', () => m._waistMax, (v) => (m._waistMax = v));
-      addPct('Breadth Min', () => m._breadthMin, (v) => (m._breadthMin = v));
-      addPct('Breadth Max', () => m._breadthMax, (v) => (m._breadthMax = v));
-      addPct('Wing Min', () => m._wingMin, (v) => (m._wingMin = v));
-      addPct('Wing Max', () => m._wingMax, (v) => (m._wingMax = v));
-      addPct('Flap Min', () => m._flapMin, (v) => (m._flapMin = v));
-      addPct('Flap Max', () => m._flapMax, (v) => (m._flapMax = v));
-      addInt('Interpolations', () => m._interpolations, (v) => (m._interpolations = v));
-    } else if (m instanceof TilePathMethodOnePoint) {
-      addPct('Excess', () => m._excess, (v) => (m._excess = v));
-      addPct('Variance', () => m._variance, (v) => (m._variance = v));
-      addPct('Middle', () => m._middle, (v) => (m._middle = v));
-      addPct('Height Min', () => m._heightMin, (v) => (m._heightMin = v));
-      addPct('Height Max', () => m._heightMax, (v) => (m._heightMax = v));
-      addInt('Interpolations', () => m._interpolations, (v) => (m._interpolations = v));
-    } else if (m instanceof TilePathMethodExperimental) {
-      addPct('Excess', () => m._excess, (v) => (m._excess = v));
-      addPct('Variance', () => m._variance, (v) => (m._variance = v));
-      addPct('Middle Min', () => m._middleMin, (v) => (m._middleMin = v));
-      addPct('Middle Max', () => m._middleMax, (v) => (m._middleMax = v));
-      addPct('Height Min', () => m._heightMin, (v) => (m._heightMin = v));
-      addPct('Height Max', () => m._heightMax, (v) => (m._heightMax = v));
-      addPct('Base Min', () => m._baseMin, (v) => (m._baseMin = v));
-      addPct('Base Max', () => m._baseMax, (v) => (m._baseMax = v));
-      addInt('Interpolations', () => m._interpolations, (v) => (m._interpolations = v));
-    }
-  }
-
-  private drawPathPreview(): void {
-    const canvas = document.getElementById('path-preview-canvas') as HTMLCanvasElement;
-    const ctx = canvas.getContext('2d')!;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    TilePathMethod.resetRandom();
-    const poly = TilePathMethod.current.getPolygon(canvas.width - 20, canvas.height - 20);
-    if (poly.length < 3) return;
-
-    ctx.save();
-    ctx.translate(10, 10);
-    ctx.beginPath();
-    ctx.moveTo(poly[0].x, poly[0].y);
-    for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
-    ctx.closePath();
-    ctx.fillStyle = 'rgba(76, 139, 245, 0.35)';
-    ctx.fill();
-    ctx.strokeStyle = '#e6e9ef';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // --- Colors Modal ---
-  private openColorsModal(): void {
-    const body = document.getElementById('colors-body')!;
-    body.innerHTML = '';
-
-    const addColorRow = (label: string, get: () => Color, set: (c: Color) => void) => {
-      const row = document.createElement('div');
-      row.className = 'color-row';
-      row.innerHTML = `<span>${label}</span>`;
-      const inputs = document.createElement('div');
-      inputs.className = 'color-inputs';
-
-      const colorInp = document.createElement('input');
-      colorInp.type = 'color';
-      colorInp.value = colorToHex(get());
-
-      const alphaInp = document.createElement('input');
-      alphaInp.type = 'range';
-      alphaInp.min = '0';
-      alphaInp.max = '255';
-      alphaInp.value = String(get().a);
-
-      const update = () => {
-        set(hexToColor(colorInp.value, parseInt(alphaInp.value, 10)));
-        this.draw();
-      };
-      colorInp.addEventListener('input', update);
-      alphaInp.addEventListener('input', update);
-
-      inputs.appendChild(colorInp);
-      inputs.appendChild(alphaInp);
-      row.appendChild(inputs);
-      body.appendChild(row);
-    };
-
-    addColorRow('Hintergrund / Bild-Deckkraft', () => Settings.instance.backColor, (c) => {
-      const prev = Settings.instance.backColor;
-      const rgbChanged = c.r !== prev.r || c.g !== prev.g || c.b !== prev.b;
-      Settings.instance.backColor = c;
-      if (rgbChanged && Settings.instance.backgroundPreset !== 'solid') {
-        Settings.instance.backgroundPreset = 'solid';
-      }
-      if (rgbChanged) this.markDirty();
-      this.refreshBackgroundPopover();
-    });
-    for (let i = 1; i <= 9; i++) {
-      const idx = i;
-      addColorRow(`Box ${idx}`, () => Settings.instance.getBoxColor(idx), (c) => Settings.instance.setBoxColor(idx, c));
-    }
-
-    const resetBtn = document.getElementById('btn-colors-reset');
-    if (resetBtn) {
-      resetBtn.onclick = () => {
-        Settings.instance.resetBoxColors();
-        this.openColorsModal();
-        this.draw();
-      };
-    }
-
-    document.getElementById('modal-colors')!.classList.remove('hidden');
-  }
-
-  // --- Background Surface Popover ---
-  private initBackgroundPopover(): void {
-    const btn = document.getElementById('btn-background')!;
-    const popover = document.getElementById('background-popover')!;
-    const closeBtn = document.getElementById('btn-bg-close')!;
-    const solidColorInp = document.getElementById('bg-solid-color') as HTMLInputElement;
-    const chkVignette = document.getElementById('chk-bg-vignette') as HTMLInputElement;
-    const chkAuto = document.getElementById('chk-bg-autocontrast') as HTMLInputElement;
-    const btnAutoNow = document.getElementById('btn-bg-auto-now') as HTMLButtonElement;
-
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (popover.classList.contains('hidden')) {
-        this.openBackgroundPopover();
-      } else {
-        this.closeBackgroundPopover();
-      }
-    });
-
-    closeBtn.addEventListener('click', () => this.closeBackgroundPopover());
-
-    document.addEventListener('pointerdown', (e) => {
-      if (popover.classList.contains('hidden')) return;
-      const target = e.target as Node | null;
-      if (target && (popover.contains(target) || btn.contains(target))) return;
-      this.closeBackgroundPopover();
-    });
-
-    solidColorInp.addEventListener('input', () => {
-      const prevA = Settings.instance.backColor.a;
-      Settings.instance.backColor = hexToColor(solidColorInp.value, prevA);
-      Settings.instance.backgroundPreset = 'solid';
-      this.markDirty();
-      this.refreshBackgroundPopover();
-      this.draw();
-    });
-
-    chkVignette.addEventListener('change', () => {
-      Settings.instance.backgroundVignette = chkVignette.checked;
-      this.draw();
-    });
-
-    chkAuto.addEventListener('change', () => {
-      Settings.instance.autoContrastBackground = chkAuto.checked;
-    });
-
-    btnAutoNow.addEventListener('click', () => {
-      if (!this.jigsaw) return;
-      const { presetId, stats } = recommendBackgroundPresetForImage(this.jigsaw.image);
-      Settings.instance.backgroundPreset = presetId;
-      const preset = getBackgroundPreset(presetId);
-      const hintEl = document.getElementById('bg-auto-hint');
-      if (hintEl) {
-        const lumaPct = Math.round(stats.meanLuminance * 100);
-        hintEl.textContent = `Bildhelligkeit ${lumaPct} % → ${preset.label} gewählt`;
-      }
-      this.markDirty();
-      this.refreshBackgroundPopover();
-      this.draw();
-    });
-
-    this.refreshBackgroundPopover();
-  }
-
-  private openBackgroundPopover(): void {
-    this.closeSoundPopover();
-    const hintEl = document.getElementById('bg-auto-hint');
-    if (hintEl) hintEl.textContent = '';
-    this.refreshBackgroundPopover();
-    document.getElementById('background-popover')?.classList.remove('hidden');
-  }
-
-  private closeBackgroundPopover(): void {
-    document.getElementById('background-popover')?.classList.add('hidden');
-  }
-
-  private refreshBackgroundPopover(): void {
-    const grid = document.getElementById('bg-preset-grid');
-    if (!grid) return;
-    const settings = Settings.instance;
-    const activeId = settings.backgroundPreset;
-
-    grid.innerHTML = '';
-    for (const preset of BACKGROUND_PRESETS) {
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = 'bg-preset-card' + (preset.id === activeId ? ' active' : '');
-      card.title = preset.description;
-
-      const swatch = document.createElement('span');
-      swatch.className = 'bg-preset-swatch';
-      swatch.style.background =
-        preset.id === 'solid' ? colorToHex(settings.backColor) : preset.swatchCss;
-
-      const label = document.createElement('span');
-      label.className = 'bg-preset-name';
-      label.textContent = preset.label;
-
-      card.appendChild(swatch);
-      card.appendChild(label);
-      card.addEventListener('click', () => {
-        settings.backgroundPreset = preset.id;
-        const hintEl = document.getElementById('bg-auto-hint');
-        if (hintEl) hintEl.textContent = '';
-        this.markDirty();
-        this.refreshBackgroundPopover();
-        this.draw();
-      });
-      grid.appendChild(card);
-    }
-
-    const solidRow = document.getElementById('bg-solid-row');
-    const solidColorInp = document.getElementById('bg-solid-color') as HTMLInputElement | null;
-    if (solidRow) solidRow.classList.toggle('hidden', activeId !== 'solid');
-    if (solidColorInp) solidColorInp.value = colorToHex(settings.backColor);
-
-    const chkVignette = document.getElementById('chk-bg-vignette') as HTMLInputElement | null;
-    const chkAuto = document.getElementById('chk-bg-autocontrast') as HTMLInputElement | null;
-    const btnAutoNow = document.getElementById('btn-bg-auto-now') as HTMLButtonElement | null;
-
-    if (chkVignette) chkVignette.checked = settings.backgroundVignette;
-    if (chkAuto) chkAuto.checked = settings.autoContrastBackground;
-    if (btnAutoNow) btnAutoNow.disabled = !this.jigsaw;
-  }
-
-  // --- Click Sound Control & Popover ---
-  private lastAudibleClickVolume = 1;
-
-  private initSoundControl(): void {
-    const segment = document.getElementById('sound-segment')!;
-    const btnMute = document.getElementById('btn-sound-mute') as HTMLButtonElement;
-    const btnVolume = document.getElementById('btn-sound-volume') as HTMLButtonElement;
-    const popover = document.getElementById('sound-popover')!;
-    const closeBtn = document.getElementById('btn-sound-close')!;
-    const chkEnabled = document.getElementById('chk-sound-enabled') as HTMLInputElement;
-    const slider = document.getElementById('sound-volume-slider') as HTMLInputElement;
-    const btnTest = document.getElementById('btn-sound-test') as HTMLButtonElement;
-
-    if (Settings.instance.clickVolume > 0) {
-      this.lastAudibleClickVolume = Settings.instance.clickVolume;
-    }
-
-    const setSoundEnabled = (enabled: boolean) => {
-      if (enabled) {
-        Settings.instance.clickMuted = false;
-        if (Settings.instance.clickVolume <= 0) {
-          Settings.instance.clickVolume = this.lastAudibleClickVolume > 0 ? this.lastAudibleClickVolume : 0.5;
-        }
-      } else {
-        if (Settings.instance.clickVolume > 0) {
-          this.lastAudibleClickVolume = Settings.instance.clickVolume;
-        }
-        Settings.instance.clickMuted = true;
-      }
-      this.refreshSoundUI();
-    };
-
-    btnMute.addEventListener('click', (e) => {
-      e.stopPropagation();
-      setSoundEnabled(Settings.instance.effectiveClickVolume <= 0);
-    });
-
-    btnVolume.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (popover.classList.contains('hidden')) {
-        this.openSoundPopover();
-      } else {
-        this.closeSoundPopover();
-      }
-    });
-
-    closeBtn.addEventListener('click', () => this.closeSoundPopover());
-
-    document.addEventListener('pointerdown', (e) => {
-      if (popover.classList.contains('hidden')) return;
-      const target = e.target as Node | null;
-      if (target && (popover.contains(target) || segment.contains(target))) return;
-      this.closeSoundPopover();
-    });
-
-    chkEnabled.addEventListener('change', () => {
-      setSoundEnabled(chkEnabled.checked);
-    });
-
-    slider.addEventListener('input', () => {
-      const val = Number(slider.value) / 100;
-      Settings.instance.clickVolume = val;
-      if (val > 0) {
-        this.lastAudibleClickVolume = val;
-        Settings.instance.clickMuted = false;
-      }
-      this.refreshSoundUI();
-    });
-
-    slider.addEventListener('change', () => {
-      if (Settings.instance.effectiveClickVolume > 0) {
-        Sound.click();
-      }
-    });
-
-    btnTest.addEventListener('click', () => {
-      Sound.click();
-    });
-
-    this.refreshSoundUI();
-  }
-
-  private openSoundPopover(): void {
-    this.closeBackgroundPopover();
-    this.refreshSoundUI();
-    const segment = document.getElementById('sound-segment');
-    const popover = document.getElementById('sound-popover');
-    const btnVolume = document.getElementById('btn-sound-volume');
-    if (segment && popover) {
-      const rect = segment.getBoundingClientRect();
-      const rightOffset = Math.max(12, Math.round(window.innerWidth - rect.right));
-      popover.style.right = `${rightOffset}px`;
-      popover.style.top = `${Math.round(rect.bottom + 6)}px`;
-    }
-    popover?.classList.remove('hidden');
-    btnVolume?.setAttribute('aria-expanded', 'true');
-  }
-
-  private closeSoundPopover(): void {
-    document.getElementById('sound-popover')?.classList.add('hidden');
-    document.getElementById('btn-sound-volume')?.setAttribute('aria-expanded', 'false');
-  }
-
-  private refreshSoundUI(): void {
-    const segment = document.getElementById('sound-segment');
-    const btnMute = document.getElementById('btn-sound-mute') as HTMLButtonElement | null;
-    const labelEl = document.getElementById('sound-volume-label');
-    const chkEnabled = document.getElementById('chk-sound-enabled') as HTMLInputElement | null;
-    const slider = document.getElementById('sound-volume-slider') as HTMLInputElement | null;
-    const pctEl = document.getElementById('sound-popover-pct');
-    const btnTest = document.getElementById('btn-sound-test') as HTMLButtonElement | null;
-
-    const settings = Settings.instance;
-    const eff = settings.effectiveClickVolume;
-    const isMuted = eff <= 0;
-    const effPct = Math.round(eff * 100);
-    const savedPct = Math.round(settings.clickVolume * 100);
-
-    if (segment) {
-      segment.classList.toggle('is-muted', isMuted);
-      segment.classList.toggle('is-low', !isMuted && eff < 0.5);
-    }
-    if (btnMute) {
-      btnMute.setAttribute('aria-pressed', String(isMuted));
-      btnMute.title = isMuted
-        ? 'Klickton beim Zusammenfügen einschalten'
-        : 'Klickton beim Zusammenfügen stummschalten';
-    }
-    if (labelEl) {
-      labelEl.textContent = isMuted ? 'Aus' : `${effPct} %`;
-    }
-    if (chkEnabled) {
-      chkEnabled.checked = !isMuted;
-    }
-    if (slider) {
-      slider.value = String(settings.clickMuted ? savedPct : effPct);
-      slider.classList.toggle('is-muted', isMuted);
-    }
-    if (pctEl) {
-      pctEl.textContent = isMuted ? 'Aus' : `${effPct} %`;
-    }
-    if (btnTest) {
-      btnTest.disabled = isMuted;
     }
   }
 }
