@@ -25,6 +25,7 @@ import {
   rgba,
 } from './core/types';
 import { BackgroundRenderer } from './gl/BackgroundRenderer';
+import { JigsawRenderer } from './gl/JigsawRenderer';
 import { PrimitiveRenderer } from './gl/PrimitiveRenderer';
 import { RenderContext } from './gl/RenderContext';
 import { SceneCache } from './gl/SceneCache';
@@ -54,6 +55,7 @@ class JigsawApp {
   private contextLost = false;
 
   private jigsaw: Jigsaw | null = null;
+  private jigsawRenderer: JigsawRenderer | null = null;
   private viewMatrix = new Matrix2D();
 
   // Storage & UI Modals
@@ -228,6 +230,7 @@ class JigsawApp {
     this.contextLost = true;
     this.stopAutoScroll();
     this.disposeSceneCache();
+    this.jigsawRenderer?.dispose();
     this.jigsaw?.dispose();
     PrimitiveRenderer.resetContext();
     BackgroundRenderer.resetContext();
@@ -773,6 +776,8 @@ class JigsawApp {
       const stillExists = await this.repo.loadPuzzle(puzzleId);
       if (!stillExists) {
         if (this.jigsaw) {
+          this.jigsawRenderer?.dispose();
+          this.jigsawRenderer = null;
           this.jigsaw.dispose();
           this.jigsaw = null;
         }
@@ -847,8 +852,10 @@ class JigsawApp {
   }
 
   private setJigsaw(jigsaw: Jigsaw, savedViewMatrix?: ViewMatrixTuple): void {
+    this.jigsawRenderer?.dispose();
     if (this.jigsaw) this.jigsaw.dispose();
     this.jigsaw = jigsaw;
+    this.jigsawRenderer = new JigsawRenderer(jigsaw);
     this.leftDown = false;
     this.rightDown = false;
     this.middleDown = false;
@@ -1780,7 +1787,8 @@ class JigsawApp {
     const height = this.canvasCssHeight;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
 
-    if (this.jigsaw) {
+    if (this.jigsaw && this.jigsawRenderer) {
+      const renderer = this.jigsawRenderer;
       const proj = mat4OrthoOffCenter(0, width, height, 0, -1, 1);
       const view = mat4Multiply(this.viewMatrix.toMat4(), mat4Translation(0.375, 0.375, 0));
       const inv = this.viewMatrix.clone();
@@ -1810,16 +1818,16 @@ class JigsawApp {
           this.showCutLines,
           Settings.instance.drawBoundings,
           liftedGroups.size,
-          () => this.jigsaw!.drawStaticForeground(context, this.showCutLines, liftedGroups, true)
+          () => renderer.drawStaticForeground(context, this.showCutLines, liftedGroups, true)
         );
-        this.jigsaw.drawBackgroundLayer(context, this.showImage, this.showBoxBackground);
+        renderer.drawBackgroundLayer(context, this.showImage, this.showBoxBackground);
         PrimitiveRenderer.drawFullscreenTexture(gl, this.sceneCache.colorTexture!, true);
-        this.jigsaw.drawDynamicOverlay(context, this.showCutLines, this.showConnections, liftedGroups);
+        renderer.drawDynamicOverlay(context, this.showCutLines, this.showConnections, liftedGroups);
       } else {
         this.sceneCache.invalidate();
-        this.jigsaw.drawBackgroundLayer(context, this.showImage, this.showBoxBackground);
-        this.jigsaw.drawStaticForeground(context, this.showCutLines, liftedGroups, false);
-        this.jigsaw.drawDynamicOverlay(context, this.showCutLines, this.showConnections, liftedGroups);
+        renderer.drawBackgroundLayer(context, this.showImage, this.showBoxBackground);
+        renderer.drawStaticForeground(context, this.showCutLines, liftedGroups, false);
+        renderer.drawDynamicOverlay(context, this.showCutLines, this.showConnections, liftedGroups);
       }
     } else {
       BackgroundRenderer.drawSurface(gl, width, height);

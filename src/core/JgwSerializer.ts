@@ -1,0 +1,145 @@
+import { BinaryReader, BinaryWriter } from './BinaryIO';
+import { Box } from './Box';
+import type { Jigsaw, JigsawInitData } from './Jigsaw';
+import { Tile } from './Tile';
+import { TileGroup } from './TileGroup';
+import { Matrix2D } from './types';
+
+export function serializeJgw(jigsaw: Jigsaw): Uint8Array {
+  const tileMap = new Map<Tile, { group: number; box: number }>();
+  let groupIndex = 0;
+  for (const tg of jigsaw.tileGroups) {
+    for (const tile of tg.tiles) tileMap.set(tile, { group: groupIndex, box: -1 });
+    groupIndex++;
+  }
+  let boxIndex = 0;
+  for (const box of jigsaw.boxesOrdered) {
+    for (const tg of box.tileGroups) {
+      for (const tile of tg.tiles) tileMap.set(tile, { group: groupIndex, box: boxIndex });
+      groupIndex++;
+    }
+    boxIndex++;
+  }
+
+  let topLeft = tileMap.keys().next().value as Tile;
+  while (topLeft.top) topLeft = topLeft.top;
+  while (topLeft.left) topLeft = topLeft.left;
+
+  const estimatedBytes = Math.max(65536, jigsaw.nx * jigsaw.ny * 1024);
+  const w = new BinaryWriter(estimatedBytes);
+  w.writeString('Version');
+  w.writeInt32(1);
+  w.writeString(jigsaw.pictureName);
+  w.writeInt32(jigsaw.nx);
+  w.writeInt32(jigsaw.ny);
+  w.writeInt32(jigsaw.width);
+  w.writeInt32(jigsaw.height);
+
+  const m = jigsaw.matrix;
+  w.writeFloat32(m.m11);
+  w.writeFloat32(m.m12);
+  w.writeFloat32(m.m21);
+  w.writeFloat32(m.m22);
+  w.writeFloat32(m.dx);
+  w.writeFloat32(m.dy);
+
+  let firstInRow: Tile | null = topLeft;
+  while (firstInRow) {
+    let cur: Tile | null = firstInRow;
+    while (cur) {
+      const info = tileMap.get(cur)!;
+      cur.serialize(w, info.group, info.box);
+      cur = cur.right;
+    }
+    firstInRow = firstInRow.bottom;
+  }
+
+  return w.toUint8Array();
+}
+
+export function peekJgwPictureName(buffer: ArrayBuffer): string | null {
+  try {
+    const r = new BinaryReader(buffer);
+    const versionString = r.readString();
+    if (versionString === 'Version') {
+      r.readInt32();
+      return r.readString() || null;
+    }
+    return versionString || null;
+  } catch {
+    return null;
+  }
+}
+
+export function deserializeJgwData(
+  filename: string,
+  buffer: ArrayBuffer,
+  image: HTMLCanvasElement
+): { data: JigsawInitData; expectedPictureName: string } {
+  const r = new BinaryReader(buffer);
+  let version = 0;
+  const versionString = r.readString();
+  if (versionString === 'Version') {
+    version = r.readInt32();
+  }
+  const pictureName = version === 0 ? versionString : r.readString();
+  const nx = r.readInt32();
+  const ny = r.readInt32();
+  const width = r.readInt32();
+  const height = r.readInt32();
+  if (version === 0) {
+    r.readByte();
+    r.readByte();
+    r.readByte();
+  }
+
+  const groups = new Map<number, TileGroup>();
+  const boxes = new Map<number, Box>();
+  const d = (width + height) / 2;
+  for (let i = 0; i < 9; i++) boxes.set(i, new Box(i + 1, d));
+
+  const m11 = r.readFloat32();
+  const m12 = r.readFloat32();
+  const m21 = r.readFloat32();
+  const m22 = r.readFloat32();
+  const dx = r.readFloat32();
+  const dy = r.readFloat32();
+  const matrix = new Matrix2D(m11, m12, m21, m22, dx, dy);
+
+  const tiles: Tile[] = [];
+  for (let i = 0; i < nx * ny; i++) {
+    tiles.push(Tile.deserialize(r, groups, boxes, () => new TileGroup()));
+  }
+
+  for (let t = 0; t < tiles.length; t++) {
+    const tile = tiles[t];
+    if (t >= nx) tile.top = tiles[t - nx];
+    if (t < tiles.length - nx) tile.bottom = tiles[t + nx];
+    if (t % nx !== 0) tile.left = tiles[t - 1];
+    if (t % nx !== nx - 1) tile.right = tiles[t + 1];
+    tile.triangulate();
+  }
+
+  const groupList: TileGroup[] = [];
+  for (const g of groups.values()) {
+    g.syncTileMatrices();
+    if (!g.box) groupList.push(g);
+  }
+  const boxList = Array.from(boxes.values());
+
+  return {
+    data: {
+      filename,
+      pictureName,
+      nx,
+      ny,
+      width,
+      height,
+      matrix,
+      tileGroups: groupList,
+      boxes: boxList,
+      image,
+    },
+    expectedPictureName: pictureName,
+  };
+}

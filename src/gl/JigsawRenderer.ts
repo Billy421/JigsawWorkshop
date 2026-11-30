@@ -1,0 +1,280 @@
+import { Box } from '../core/Box';
+import { Jigsaw } from '../core/Jigsaw';
+import { Settings } from '../core/Settings';
+import { Tile } from '../core/Tile';
+import { TileGroup } from '../core/TileGroup';
+import { rgba } from '../core/types';
+import { BackgroundRenderer } from './BackgroundRenderer';
+import { PrimitiveRenderer } from './PrimitiveRenderer';
+import { RenderContext } from './RenderContext';
+import { Texture } from './Texture';
+
+/**
+ * WebGL2 rendering pipeline for a Jigsaw puzzle instance.
+ */
+export class JigsawRenderer {
+  private _imageTexture: Texture | null = null;
+  private readonly _batchTiles: Tile[] = [];
+  private readonly _batchDepths: number[] = [];
+  private readonly _batchSelectedGroups: TileGroup[] = [];
+  private readonly _batchSelectedDepths: number[] = [];
+  private readonly _liftedGroupsArray: TileGroup[] = [];
+  private readonly _emptyGroups: ReadonlySet<TileGroup> = new Set<TileGroup>();
+
+  constructor(private readonly jigsaw: Jigsaw) {}
+
+  public getImageTexture(gl: WebGL2RenderingContext): Texture {
+    if (!this._imageTexture || this._imageTexture.gl !== gl) {
+      this._imageTexture = new Texture(gl, this.jigsaw.image);
+    }
+    return this._imageTexture;
+  }
+
+  public dispose(): void {
+    if (this._imageTexture) {
+      this._imageTexture.dispose();
+      this._imageTexture = null;
+    }
+  }
+
+  public drawBackgroundLayer(
+    context: RenderContext,
+    showImage: boolean,
+    showBoxBackground: boolean
+  ): void {
+    const gl = context.gl;
+    BackgroundRenderer.drawSurface(
+      gl,
+      context.viewportWidth,
+      context.viewportHeight,
+      context.invViewMatrix ?? undefined
+    );
+
+    if (showImage) {
+      const texture = this.getImageTexture(gl);
+      const w = this.jigsaw.nx * this.jigsaw.width;
+      const h = this.jigsaw.ny * this.jigsaw.height;
+      const alpha = Settings.instance.backColor.a / 255;
+      texture.draw(context, 0, 0, w, h, 0, w / this.jigsaw.image.width, 0, h / this.jigsaw.image.height, alpha);
+    }
+
+    // All box backgrounds (including boxes containing a lifted group) are drawn behind all tiles
+    const heldGroup = Settings.instance.drawBoundings ? this.jigsaw.selected : null;
+    for (const box of this.jigsaw.boxes) {
+      box.drawBackground(context, showBoxBackground, heldGroup);
+    }
+  }
+
+  public drawStaticForeground(
+    context: RenderContext,
+    drawCutLines: boolean,
+    liftedGroups: Set<TileGroup>,
+    clearTransparent = false
+  ): void {
+    const gl = context.gl;
+    if (clearTransparent) {
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+    const texture = this.getImageTexture(gl);
+
+    // 1. Resting tile groups on table (2-pass depth-batched)
+    this.drawGroupsDepthBatched(context, this.jigsaw.tileGroups, liftedGroups, texture, drawCutLines, true);
+
+    // 2. Non-lifted boxes' borders and resting tiles (2-pass depth-batched per box)
+    for (const box of this.jigsaw.boxes) {
+      if (JigsawRenderer.boxHasLifted(box, liftedGroups)) continue;
+      box.recalculateBounds();
+      box.drawBorder(context, box === this.jigsaw.selectedBox, box.index === this.jigsaw.dropTargetBoxId);
+      if (box.tileGroups.length > 0) {
+        this.drawGroupsDepthBatched(context, box.tileGroups, liftedGroups, texture, drawCutLines, false);
+      }
+    }
+  }
+
+  public drawDynamicOverlay(
+    context: RenderContext,
+    drawCutLines: boolean,
+    drawConnections: boolean,
+    liftedGroups: Set<TileGroup>
+  ): void {
+    const gl = context.gl;
+    const texture = this.getImageTexture(gl);
+
+    // Boxes containing a lifted group: border and resting tiles
+    if (liftedGroups.size > 0) {
+      for (const box of this.jigsaw.boxes) {
+        if (!JigsawRenderer.boxHasLifted(box, liftedGroups)) continue;
+        box.drawBorder(context, box === this.jigsaw.selectedBox, box.index === this.jigsaw.dropTargetBoxId);
+        this.drawGroupsDepthBatched(context, box.tileGroups, liftedGroups, texture, drawCutLines, false);
+      }
+    }
+
+    // Lifted groups on top
+    if (liftedGroups.size > 0) {
+      this.drawLiftedShadows(context, liftedGroups);
+      if (liftedGroups.size === 1) {
+        Tile.beginTextureBatch(gl, texture);
+        for (const g of liftedGroups) {
+          for (const t of g.tiles) {
+            if (context.isVisible(t.calculateBounds())) t.drawTextureOnly(context, texture, 0);
+          }
+        }
+        if (drawCutLines) {
+          PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071);
+          for (const g of liftedGroups) {
+            for (const t of g.tiles) {
+              if (context.isVisible(t.calculateBounds())) t.drawDieCutOnly(context, 0);
+            }
+          }
+        }
+        if (Settings.instance.drawBoundings) {
+          for (const g of liftedGroups) {
+            for (const t of g.tiles) {
+              if (context.isVisible(t.calculateBounds())) t.drawBoundings(context);
+            }
+          }
+        }
+        for (const g of liftedGroups) {
+          if (g.isSelected) g.drawSelectionOutline(context);
+        }
+      } else {
+        const lifted = this._liftedGroupsArray;
+        lifted.length = 0;
+        for (const g of liftedGroups) lifted.push(g);
+        this.drawGroupsDepthBatched(context, lifted, this._emptyGroups, texture, drawCutLines, false);
+      }
+    }
+
+    const selectedTile = this.jigsaw.selectedTile;
+    if (drawConnections && selectedTile) {
+      selectedTile.drawConnections(context);
+      if (selectedTile.top) selectedTile.top.draw(context, texture, drawCutLines);
+      if (selectedTile.right) selectedTile.right.draw(context, texture, drawCutLines);
+      if (selectedTile.bottom) selectedTile.bottom.draw(context, texture, drawCutLines);
+      if (selectedTile.left) selectedTile.left.draw(context, texture, drawCutLines);
+      selectedTile.draw(context, texture, drawCutLines);
+    }
+  }
+
+  private static boxHasLifted(box: Box, liftedGroups: ReadonlySet<TileGroup>): boolean {
+    if (liftedGroups.size === 0) return false;
+    for (const tg of box.tileGroups) {
+      if (liftedGroups.has(tg)) return true;
+    }
+    return false;
+  }
+
+  private drawGroupsDepthBatched(
+    context: RenderContext,
+    groups: readonly TileGroup[],
+    liftedGroups: ReadonlySet<TileGroup>,
+    texture: Texture,
+    drawCutLines: boolean,
+    excludeBoxed: boolean
+  ): void {
+    const tiles = this._batchTiles;
+    const depths = this._batchDepths;
+    const selectedGroups = this._batchSelectedGroups;
+    const selectedDepths = this._batchSelectedDepths;
+    tiles.length = 0;
+    depths.length = 0;
+    selectedGroups.length = 0;
+    selectedDepths.length = 0;
+
+    const total = groups.length;
+    const invTotal = total > 0 ? 1.8 / total : 0;
+
+    for (let gi = 0; gi < total; gi++) {
+      const tg = groups[gi];
+      if ((excludeBoxed && tg.box) || liftedGroups.has(tg)) continue;
+      const depth = 0.9 - gi * invTotal;
+      let groupHasVisible = false;
+      for (const tile of tg.tiles) {
+        if (context.isVisible(tile.calculateBounds())) {
+          tiles.push(tile);
+          depths.push(depth);
+          groupHasVisible = true;
+        }
+      }
+      if (groupHasVisible && tg.isSelected) {
+        selectedGroups.push(tg);
+        selectedDepths.push(depth);
+      }
+    }
+
+    const count = tiles.length;
+    if (count === 0) return;
+
+    const gl = context.gl;
+    gl.clearDepth(1.0);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(true);
+
+    // Pass 1: Opaque tile textures (front-to-back for Early-Z)
+    Tile.beginTextureBatch(gl, texture);
+    for (let i = count - 1; i >= 0; i--) {
+      tiles[i].drawTextureOnly(context, texture, depths[i]);
+    }
+
+    // Pass 2: Semi-transparent die-cut bevels clipped by upper tiles' depth
+    if (drawCutLines) {
+      gl.depthMask(false);
+      PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071);
+      for (let i = 0; i < count; i++) {
+        tiles[i].drawDieCutOnly(context, depths[i]);
+      }
+    }
+
+    // Pass 3: Selection outlines clipped by upper tiles' depth
+    if (selectedGroups.length > 0) {
+      gl.depthMask(false);
+      for (let i = 0; i < selectedGroups.length; i++) {
+        selectedGroups[i].drawSelectionOutline(context, selectedDepths[i]);
+      }
+    }
+
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+
+    if (Settings.instance.drawBoundings) {
+      for (let i = 0; i < count; i++) {
+        tiles[i].drawBoundings(context);
+      }
+    }
+  }
+
+  private drawLiftedShadows(context: RenderContext, liftedGroups: ReadonlySet<TileGroup>): void {
+    const gl = context.gl;
+    const tileSize = (this.jigsaw.width + this.jigsaw.height) * 0.5;
+    const viewScale = Math.max(Math.hypot(context.view[0], context.view[1]), 1e-4);
+    const offsetX = Math.min(Math.max(tileSize * 0.045, 4 / viewScale), 12 / viewScale);
+    const offsetY = Math.min(Math.max(tileSize * 0.065, 6 / viewScale), 16 / viewScale);
+    const blurCssPx = Math.min(Math.max(tileSize * 0.075 * viewScale, 5), 16);
+
+    if (PrimitiveRenderer.beginSoftShadowPass(gl, context.viewportWidth, context.viewportHeight)) {
+      for (const g of liftedGroups) {
+        for (const t of g.tiles) {
+          if (context.isVisible(t.calculateBounds())) {
+            t.drawShadowMaskBatched(context, offsetX, offsetY);
+          }
+        }
+      }
+      PrimitiveRenderer.endSoftShadowPass(
+        gl,
+        gl.drawingBufferWidth,
+        gl.drawingBufferHeight,
+        blurCssPx,
+        rgba(0, 0, 0, 96)
+      );
+      return;
+    }
+
+    for (const g of liftedGroups) g.drawShadow(context);
+  }
+}
