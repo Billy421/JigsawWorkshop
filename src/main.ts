@@ -41,6 +41,7 @@ import { IndexedDbPuzzleRepository } from './storage/PuzzleRepository';
 import { PuzzleBackgroundConfig, StoredImage, StoredPuzzleMeta, ViewMatrixTuple } from './storage/types';
 import { BackgroundPopover } from './ui/BackgroundPopover';
 import { ColorsModal } from './ui/ColorsModal';
+import { buildDropTargetCursorCss } from './ui/DropTargetCursor';
 import { HelpModal } from './ui/HelpModal';
 import { LibraryModal } from './ui/LibraryModal';
 import { CreatePuzzleRequest, NewPuzzleModal } from './ui/NewPuzzleModal';
@@ -130,6 +131,7 @@ class JigsawApp {
   private dropOverlay = document.getElementById('drop-overlay')!;
   private boxButtonsContainer = document.getElementById('box-buttons')!;
   private lastBoxButtonsKey = '';
+  private lastDropTargetCursorKey = '';
 
   constructor() {
     this.canvas = document.getElementById('gl-canvas') as HTMLCanvasElement;
@@ -984,6 +986,24 @@ class JigsawApp {
     this.draw();
   }
 
+  private updateDropTargetCursor(): void {
+    if (!this.jigsaw || this.dropTargetBoxId === null) {
+      if (this.lastDropTargetCursorKey !== '') {
+        this.lastDropTargetCursorKey = '';
+        this.canvas.style.cursor = '';
+      }
+      return;
+    }
+    const color =
+      this.dropTargetBoxId === 0
+        ? Settings.instance.getEffectiveBackColor()
+        : this.jigsaw.getBoxColor(this.dropTargetBoxId);
+    const key = `${this.dropTargetBoxId}:${color.r},${color.g},${color.b}`;
+    if (key === this.lastDropTargetCursorKey) return;
+    this.lastDropTargetCursorKey = key;
+    this.canvas.style.cursor = buildDropTargetCursorCss(this.dropTargetBoxId, color);
+  }
+
   private toggleDropTargetBox(boxId: number): void {
     this.setDropTargetBox(this.dropTargetBoxId === boxId ? null : boxId);
   }
@@ -1032,12 +1052,14 @@ class JigsawApp {
   private adjustBoxButtons(): void {
     if (!this.jigsaw) {
       this.dropTargetBoxId = null;
+      this.updateDropTargetCursor();
       if (this.lastBoxButtonsKey !== '') {
         this.boxButtonsContainer.innerHTML = '';
         this.lastBoxButtonsKey = '';
       }
       return;
     }
+    this.updateDropTargetCursor();
     const looseCount = this.jigsaw.getTileGroupsCount();
     const backColor = Settings.instance.getEffectiveBackColor();
     const counts = this.jigsaw.getBoxCounts();

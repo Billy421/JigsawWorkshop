@@ -10,6 +10,7 @@ import {
 import { Settings } from '../src/core/Settings';
 import { Sound } from '../src/core/Sound';
 import { hasUrlOption } from '../src/core/UrlOptions';
+import { buildDropTargetCursorCss, buildDropTargetCursorSvg } from '../src/ui/DropTargetCursor';
 
 test('hasUrlOption parses boolean URL query flags accurately', () => {
   assert.equal(hasUrlOption('cheat', ''), false);
@@ -170,4 +171,20 @@ test('Settings clickVolume and clickMuted clamp values and drive Sound.click gai
     s.clickVolume = origVol;
     s.clickMuted = origMuted;
   }
+});
+
+test('DropTargetCursor builds a valid SVG cursor with box color, label, and contrast text', () => {
+  const darkSvg = buildDropTargetCursorSvg(3, { r: 30, g: 60, b: 180, a: 255 });
+  assert.ok(darkSvg.includes('width="32" height="32"'));
+  assert.ok(darkSvg.includes('fill="rgb(30,60,180)"'));
+  assert.ok(darkSvg.includes('stroke="#ffd54f"'));
+  assert.ok(darkSvg.includes('fill="#ffffff">3</text>'));
+
+  const lightSvg = buildDropTargetCursorSvg(0, { r: 245, g: 240, b: 210, a: 255 });
+  assert.ok(lightSvg.includes('fill="rgb(245,240,210)"'));
+  assert.ok(lightSvg.includes('fill="#181c24">0</text>'));
+
+  const css = buildDropTargetCursorCss(9, { r: 200, g: 50, b: 50, a: 255 });
+  assert.ok(css.startsWith('url("data:image/svg+xml,'));
+  assert.ok(css.endsWith('") 2 2, default'));
 });

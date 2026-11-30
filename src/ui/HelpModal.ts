@@ -199,7 +199,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
         ],
         bullets: [
           'Aktivieren: Klicke mit der mittleren Maustaste auf einen Box-Button (0–9, auch auf leere Boxen) in der Werkzeugleiste oder direkt auf das farbige Nummern-Badge einer Box auf der Spielfläche.',
-          'Anwenden: Der aktive Button und die Zielbox leuchten mit gelbem Rahmen. Jedes Teil, das du jetzt anklickst oder verschiebst, landet beim Loslassen automatisch in dieser Box (bei „0“ wird es aus seiner Box gelöst).',
+          'Anwenden: Der aktive Button und die Zielbox leuchten mit gelbem Rahmen, und der Mauszeiger auf der Spielfläche zeigt ein farbiges Nummern-Badge der Zielbox. Jedes Teil, das du jetzt anklickst oder verschiebst, landet beim Loslassen automatisch in dieser Box (bei „0“ wird es aus seiner Box gelöst).',
           'Einmal überspringen: Halte beim Loslassen Strg gedrückt, um ein Teil normal abzulegen, ohne den Modus zu verlassen.',
           'Beenden: Erneuter Mittelklick auf den aktiven Button/das Badge oder Drücken von Esc beendet den Modus.',
         ],
