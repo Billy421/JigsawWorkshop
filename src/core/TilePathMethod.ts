@@ -99,8 +99,7 @@ export abstract class TilePathMethod {
   private static initDefaults(): void {
     const onePoint = TilePathMethodOnePoint.instance();
     const classic = TilePathMethodClassic.instance();
-    const experimental = TilePathMethodExperimental.instance();
-    TilePathMethod._methods = [onePoint, classic, experimental];
+    TilePathMethod._methods = [onePoint, classic];
     TilePathMethod._current = classic;
     TilePathMethod._styles = [{ name: 'Classic (Default)', method: classic }];
   }
@@ -154,7 +153,6 @@ export abstract class TilePathMethod {
 
     if (root.tagName === 'Classic') return TilePathMethodClassic.fromElement(root);
     if (root.tagName === 'OnePoint') return TilePathMethodOnePoint.fromElement(root);
-    if (root.tagName === 'Experimental') return TilePathMethodExperimental.fromElement(root);
     return null;
   }
 
@@ -162,8 +160,13 @@ export abstract class TilePathMethod {
   public abstract get excess(): number;
   public abstract get variance(): number;
   public abstract setDefault(): void;
+  public abstract clone(): TilePathMethod;
   public abstract getPath(s: Point, e: Point, w: number, h: number, dw: number, dh: number, direction: boolean): Point[];
   public abstract serializeXml(): string;
+
+  public equals(other: TilePathMethod): boolean {
+    return this.name === other.name && this.serializeXml() === other.serializeXml();
+  }
 
   public getPolygon(width: number, height: number): Point[] {
     const w = Math.trunc(width / (1 + this.excess));
@@ -291,6 +294,32 @@ export class TilePathMethodClassic extends TilePathMethod {
     this._flapMax = 0.5;
     this._interpolations = 4;
     this._interpolationDistance = 1 / 3;
+  }
+
+  public clone(): TilePathMethodClassic {
+    const m = new TilePathMethodClassic();
+    m._excess = this._excess;
+    m._variance = this._variance;
+    m._middle = this._middle;
+    m._heightMin = this._heightMin;
+    m._heightMax = this._heightMax;
+    m._breadthMin = this._breadthMin;
+    m._breadthMax = this._breadthMax;
+    m._breadthHeightMin = this._breadthHeightMin;
+    m._breadthHeightMax = this._breadthHeightMax;
+    m._waistMin = this._waistMin;
+    m._waistMax = this._waistMax;
+    m._waistHeightMin = this._waistHeightMin;
+    m._waistHeightMax = this._waistHeightMax;
+    m._baseMin = this._baseMin;
+    m._baseMax = this._baseMax;
+    m._wingMin = this._wingMin;
+    m._wingMax = this._wingMax;
+    m._flapMin = this._flapMin;
+    m._flapMax = this._flapMax;
+    m._interpolations = this._interpolations;
+    m._interpolationDistance = this._interpolationDistance;
+    return m;
   }
 
   public getPath(s: Point, e: Point, w: number, h: number, dw: number, dh: number, direction: boolean): Point[] {
@@ -473,6 +502,18 @@ export class TilePathMethodOnePoint extends TilePathMethod {
     this._interpolationDistance = 1 / 3;
   }
 
+  public clone(): TilePathMethodOnePoint {
+    const m = new TilePathMethodOnePoint();
+    m._variance = this._variance;
+    m._excess = this._excess;
+    m._middle = this._middle;
+    m._heightMin = this._heightMin;
+    m._heightMax = this._heightMax;
+    m._interpolations = this._interpolations;
+    m._interpolationDistance = this._interpolationDistance;
+    return m;
+  }
+
   public getPath(s: Point, e: Point, w: number, h: number, dw: number, dh: number, direction: boolean): Point[] {
     const vx = e.x - s.x;
     const vy = e.y - s.y;
@@ -534,177 +575,6 @@ export class TilePathMethodOnePoint extends TilePathMethod {
     const curved = el.getAttribute('curved');
     if (curved != null) {
       m._interpolations = curved.toLowerCase() === 'true' ? 3 : 0;
-    }
-    m._interpolations = parseAttrInt(el, 'interpolations', m._interpolations);
-    m._interpolationDistance = parseAttrFloat(el, 'interpolationDistance', m._interpolationDistance);
-    return m;
-  }
-}
-
-export class TilePathMethodExperimental extends TilePathMethod {
-  private static _inst: TilePathMethodExperimental | null = null;
-
-  public _excess = 0.8;
-  public _variance = 0.25;
-  public _middleMin = 0.0;
-  public _middleMax = 0.7;
-  public _heightMin = 0.3;
-  public _heightMax = 0.8;
-  public _breadthMin = 0.2;
-  public _breadthMax = 0.75;
-  public _breadthHeightMin = 0.55;
-  public _breadthHeightMax = 0.85;
-  public _waistMin = 0.1;
-  public _waistMax = 0.5;
-  public _waistHeightMin = 0.35;
-  public _waistHeightMax = 0.55;
-  public _baseMin = 0.25;
-  public _baseMax = 0.5;
-  public _wingMin = 0.4;
-  public _wingMax = 0.6;
-  public _flapMin = 0.0;
-  public _flapMax = 0.5;
-  public _interpolations = 4;
-  public _interpolationDistance = 1 / 3;
-
-  public static instance(): TilePathMethodExperimental {
-    if (!TilePathMethodExperimental._inst) {
-      TilePathMethodExperimental._inst = new TilePathMethodExperimental();
-      TilePathMethodExperimental._inst.setDefault();
-    }
-    return TilePathMethodExperimental._inst;
-  }
-
-  public get name(): string { return 'Experimental'; }
-  public get excess(): number { return 0.8 * this._excess; }
-  public get variance(): number { return 0.8 * this._variance; }
-
-  public setDefault(): void {
-    this._excess = 0.8;
-    this._variance = 0.25;
-    this._middleMin = 0.0;
-    this._middleMax = 0.7;
-    this._heightMin = 0.3;
-    this._heightMax = 0.8;
-    this._breadthMin = 0.2;
-    this._breadthMax = 0.75;
-    this._breadthHeightMin = 0.55;
-    this._breadthHeightMax = 0.85;
-    this._waistMin = 0.1;
-    this._waistMax = 0.5;
-    this._waistHeightMin = 0.35;
-    this._waistHeightMax = 0.55;
-    this._baseMin = 0.25;
-    this._baseMax = 0.5;
-    this._wingMin = 0.4;
-    this._wingMax = 0.6;
-    this._flapMin = 0.0;
-    this._flapMax = 0.5;
-    this._interpolations = 4;
-    this._interpolationDistance = 1 / 3;
-  }
-
-  private static almost(p1: Point, p2: Point): boolean {
-    return Math.abs(p1.x - p2.x) < 0.0001 && Math.abs(p1.y - p2.y) < 0.0001;
-  }
-
-  public getPath(s: Point, e: Point, w: number, h: number, dw: number, dh: number, direction: boolean): Point[] {
-    const sex = e.x - s.x;
-    const sey = e.y - s.y;
-    const sel = Math.sqrt(sex * sex + sey * sey) || 1;
-    const senx = sey / sel;
-    const seny = sex / -sel;
-
-    const maxMiddle = 0.5 * this._middleMax;
-    const middle = 0.5 - TilePathMethod.rpmNorm(0, 0.5, this._middleMin, this._middleMax);
-    const bx = s.x + sex * middle;
-    const by = s.y + sey * middle;
-
-    const ns: number[] = [];
-    if (Math.abs(senx) > 0.1) {
-      ns.push((0 - bx) / senx);
-      if (direction) ns.push((dw + dw - bx) / senx);
-      if (direction) ns.push((w - bx) / senx);
-      ns.push((dw + w + dw - bx) / senx);
-    }
-    if (Math.abs(seny) > 0.1) {
-      ns.push((0 - by) / seny);
-      if (!direction) ns.push((dh + dh - by) / seny);
-      if (!direction) ns.push((h - by) / seny);
-      ns.push((dh + h + dh - by) / seny);
-    }
-
-    let n5Min = -Infinity;
-    let n5Max = Infinity;
-    for (const eachN of ns) {
-      if (eachN <= 0 && eachN > n5Min) n5Min = eachN;
-      if (eachN >= 0 && eachN < n5Max) n5Max = eachN;
-    }
-
-    const height = TilePathMethod.rb()
-      ? n5Min * TilePathMethod.r(this._heightMin, this._heightMax)
-      : n5Max * TilePathMethod.r(this._heightMin, this._heightMax);
-
-    const pHeight: Point = { x: bx + senx * height, y: by + seny * height };
-
-    const maxBase = 0.5 - maxMiddle;
-    const bases = TilePathMethod.r(this._baseMin, this._baseMax);
-    const base1: Point = { x: bx + sex * maxBase * -bases, y: by + sey * maxBase * -bases };
-    const base2: Point = { x: bx + sex * maxBase * bases, y: by + sey * maxBase * bases };
-    const useBases =
-      !TilePathMethodExperimental.almost(base1, base2) &&
-      !TilePathMethodExperimental.almost(base1, s) &&
-      !TilePathMethodExperimental.almost(base2, e);
-
-    const breadthHeight = TilePathMethod.r(this._breadthHeightMin, this._breadthHeightMax) * height;
-    const breadth1: Point = { x: base1.x + senx * breadthHeight, y: base1.y + seny * breadthHeight };
-    const breadth2: Point = { x: base2.x + senx * breadthHeight, y: base2.y + seny * breadthHeight };
-    const useBreadths = useBases && Math.abs(breadthHeight) > 0.0001;
-
-    const points: Point[] = [s];
-    if (useBases) points.push(base1);
-    if (useBreadths) points.push(breadth1);
-    points.push(pHeight);
-    if (useBreadths) points.push(breadth2);
-    if (useBases) points.push(base2);
-    points.push(e);
-
-    if (this._interpolations === 0) return points;
-    return interpolateBezier(points, this._interpolations, this._interpolationDistance);
-  }
-
-  public serializeXml(): string {
-    return `<Experimental variance="${this._variance}" excess="${this._excess}" middleMin="${this._middleMin}" middleMax="${this._middleMax}" heightMin="${this._heightMin}" heightMax="${this._heightMax}" breadthMin="${this._breadthMin}" breadthMax="${this._breadthMax}" breadthHeightMin="${this._breadthHeightMin}" breadthHeightMax="${this._breadthHeightMax}" waistMin="${this._waistMin}" waistMax="${this._waistMax}" waistHeightMin="${this._waistHeightMin}" waistHeightMax="${this._waistHeightMax}" baseMin="${this._baseMin}" baseMax="${this._baseMax}" wingMin="${this._wingMin}" wingMax="${this._wingMax}" flapMin="${this._flapMin}" flapMax="${this._flapMax}" interpolations="${this._interpolations}" interpolationDistance="${this._interpolationDistance}" />`;
-  }
-
-  public static fromElement(el: Element): TilePathMethodExperimental {
-    const m = new TilePathMethodExperimental();
-    m.setDefault();
-    m._variance = parseAttrFloat(el, 'variance', m._variance);
-    m._excess = parseAttrFloat(el, 'excess', m._excess);
-    m._middleMax = parseAttrFloat(el, 'middle', m._middleMax);
-    m._middleMin = parseAttrFloat(el, 'middleMin', m._middleMin);
-    m._middleMax = parseAttrFloat(el, 'middleMax', m._middleMax);
-    m._heightMin = parseAttrFloat(el, 'heightMin', m._heightMin);
-    m._heightMax = parseAttrFloat(el, 'heightMax', m._heightMax);
-    m._breadthMin = parseAttrFloat(el, 'breadthMin', m._breadthMin);
-    m._breadthMax = parseAttrFloat(el, 'breadthMax', m._breadthMax);
-    m._breadthHeightMin = parseAttrFloat(el, 'breadthHeightMin', m._breadthHeightMin);
-    m._breadthHeightMax = parseAttrFloat(el, 'breadthHeightMax', m._breadthHeightMax);
-    m._waistMin = parseAttrFloat(el, 'waistMin', m._waistMin);
-    m._waistMax = parseAttrFloat(el, 'waistMax', m._waistMax);
-    m._waistHeightMin = parseAttrFloat(el, 'waistHeightMin', m._waistHeightMin);
-    m._waistHeightMax = parseAttrFloat(el, 'waistHeightMax', m._waistHeightMax);
-    m._baseMin = parseAttrFloat(el, 'baseMin', m._baseMin);
-    m._baseMax = parseAttrFloat(el, 'baseMax', m._baseMax);
-    m._wingMin = parseAttrFloat(el, 'wingMin', m._wingMin);
-    m._wingMax = parseAttrFloat(el, 'wingMax', m._wingMax);
-    m._flapMin = parseAttrFloat(el, 'flapMin', m._flapMin);
-    m._flapMax = parseAttrFloat(el, 'flapMax', m._flapMax);
-    const curved = el.getAttribute('curved');
-    if (curved != null) {
-      m._interpolations = curved.toLowerCase() === 'true' ? 4 : 0;
-      m._interpolationDistance = 1 / 3;
     }
     m._interpolations = parseAttrInt(el, 'interpolations', m._interpolations);
     m._interpolationDistance = parseAttrFloat(el, 'interpolationDistance', m._interpolationDistance);

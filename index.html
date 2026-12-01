@@ -393,35 +393,46 @@
 
     <!-- Path Editor Modal -->
     <div id="modal-path" class="modal hidden">
-      <div class="modal-card modal-wide">
+      <div class="modal-card modal-path-card">
         <div class="modal-header">
           <h2>Stanzform-Editor</h2>
-          <button class="modal-close" data-close="modal-path">×</button>
+          <button type="button" id="btn-path-close" class="modal-close" aria-label="Schließen">×</button>
         </div>
         <div class="modal-body path-editor-grid">
-          <div class="preview-box">
-            <canvas id="path-preview-canvas" width="280" height="280"></canvas>
+          <div class="preview-box path-preview-col">
+            <div class="path-segmented" role="group" aria-label="Vorschau-Ansicht">
+              <button type="button" id="btn-path-view-grid" class="path-seg-btn active" aria-pressed="true">2×2 Verbund</button>
+              <button type="button" id="btn-path-view-single" class="path-seg-btn" aria-pressed="false">Einzelteil</button>
+            </div>
+            <canvas id="path-preview-canvas" width="320" height="320"></canvas>
+            <div id="path-hover-hint" class="path-hover-hint">Fahre über einen Regler, um den Bereich in der Vorschau hervorzuheben.</div>
             <div class="preview-actions">
-              <button id="btn-path-random" class="btn">Neu würfeln</button>
-              <button id="btn-path-default" class="btn">Standard</button>
-              <button id="btn-path-import" class="btn">Import .jpt</button>
-              <button id="btn-path-export" class="btn">Export .jpt</button>
+              <button type="button" id="btn-path-random" class="btn">↻ Neu würfeln</button>
+              <button type="button" id="btn-path-default" class="btn">Standard</button>
+              <button type="button" id="btn-path-import" class="btn">Import .jpt</button>
+              <button type="button" id="btn-path-export" class="btn">Export .jpt</button>
             </div>
           </div>
-          <div class="form-col">
-            <label class="field">
-              <span>Methode</span>
-              <select id="path-method">
-                <option value="Classic">Classic</option>
-                <option value="One Point">One Point</option>
-                <option value="Experimental">Experimental</option>
-              </select>
-            </label>
+          <div class="form-col path-controls-col">
+            <div class="path-topbar">
+              <label class="field path-preset-field">
+                <span>Vorlage</span>
+                <select id="path-preset"></select>
+              </label>
+              <div class="field path-mode-field">
+                <span>Ansicht</span>
+                <div class="path-segmented" role="group" aria-label="Editor-Modus">
+                  <button type="button" id="btn-path-mode-simple" class="path-seg-btn active" aria-pressed="true">Einfach</button>
+                  <button type="button" id="btn-path-mode-advanced" class="path-seg-btn" aria-pressed="false">Erweitert</button>
+                </div>
+              </div>
+            </div>
             <div id="path-controls" class="path-controls"></div>
           </div>
         </div>
         <div class="modal-footer">
-          <button class="btn btn-primary" data-close="modal-path">Übernehmen</button>
+          <button type="button" id="btn-path-cancel" class="btn">Abbrechen</button>
+          <button type="button" id="btn-path-apply" class="btn btn-primary">Übernehmen</button>
         </div>
       </div>
     </div>

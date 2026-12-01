@@ -4,7 +4,6 @@ import { buildDieCutBevelMesh } from '../src/core/DieCutBevel';
 import {
   TilePathMethod,
   TilePathMethodClassic,
-  TilePathMethodExperimental,
   TilePathMethodOnePoint,
 } from '../src/core/TilePathMethod';
 import { Point } from '../src/core/types';
@@ -15,6 +14,7 @@ import {
   computePreviewPlacements,
   generatePreviewShapes,
 } from '../src/ui/PiecesPreview';
+import { buildPreviewGrid2x2 } from '../src/ui/PathEditorModal';
 
 function pointInPolygon(p: Point, poly: readonly Point[]): boolean {
   let inside = false;
@@ -190,11 +190,10 @@ test('DieCutBevel handles tight convex curves, narrow necks, and sharp corners w
   ];
   assertValidNonOverlappingBevel(arrowBarb, 6.3, 'sharp-arrow-barb');
 
-  // 5. Generated puzzle tile polygons across Classic, OnePoint, Experimental
+  // 5. Generated puzzle tile polygons across Classic and OnePoint
   const methods = [
     TilePathMethodClassic.instance(),
     TilePathMethodOnePoint.instance(),
-    TilePathMethodExperimental.instance(),
   ];
   for (const method of methods) {
     TilePathMethod.seedRandom(42);
@@ -209,7 +208,6 @@ test('PiecesPreview generates valid shapes, preserves global PRNG, and lays out 
   const methods = [
     TilePathMethodClassic.instance(),
     TilePathMethodOnePoint.instance(),
-    TilePathMethodExperimental.instance(),
   ];
 
   // Global PRNG state must remain untouched by generatePreviewShapes
@@ -286,5 +284,40 @@ test('PiecesPreview generates valid shapes, preserves global PRNG, and lays out 
     const scaledR = p.shape.boundingCircle.r * p.scale;
     assert.ok(p.cx - scaledR >= 0 && p.cx + scaledR <= width, 'rerolled piece exceeds horizontal canvas bounds');
     assert.ok(p.cy - scaledR >= 0 && p.cy + scaledR <= height, 'rerolled piece exceeds vertical canvas bounds');
+  }
+});
+
+test('TilePathMethod clone/equals and PathEditor 2x2 interlocking preview grid', () => {
+  const classic = TilePathMethodClassic.instance();
+  const classicCopy = classic.clone();
+  assert.notEqual(classicCopy, classic);
+  assert.ok(classic.equals(classicCopy), 'cloned Classic must equal original');
+  classicCopy._waistMax = 0.22;
+  assert.ok(!classic.equals(classicCopy), 'mutating clone must not match original');
+  assert.notEqual(classic._waistMax, 0.22, 'mutating clone must not affect original');
+
+  const onePoint = TilePathMethodOnePoint.instance();
+  const onePointCopy = onePoint.clone();
+  assert.ok(onePoint.equals(onePointCopy), 'cloned OnePoint must equal original');
+  assert.ok(!classic.equals(onePointCopy), 'different methods must not be equal');
+  onePointCopy._interpolations = 0;
+  assert.ok(!onePoint.equals(onePointCopy), 'mutating OnePoint clone must not match original');
+
+  for (const method of [classic, onePoint]) {
+    TilePathMethod.seedRandom(7777);
+    const expectedNext = TilePathMethod.r(0, 1);
+    TilePathMethod.seedRandom(7777);
+    const gridA = buildPreviewGrid2x2(method, 320, 12345);
+    const actualNext = TilePathMethod.r(0, 1);
+    assert.equal(actualNext, expectedNext, 'buildPreviewGrid2x2 must preserve global PRNG state');
+
+    const gridB = buildPreviewGrid2x2(method, 320, 12345);
+    assert.deepEqual(gridA.tiles, gridB.tiles, 'buildPreviewGrid2x2 must be deterministic for same seed');
+    assert.equal(gridA.tiles.length, 4);
+    assert.equal(gridA.seams.length, 4);
+    assert.equal(gridA.corners.length, 5);
+    for (const tile of gridA.tiles) {
+      assert.ok(tile.length >= 4, `${method.name} 2x2 preview tile must have a closed polygon`);
+    }
   }
 });
