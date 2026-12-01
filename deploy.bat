@@ -4,7 +4,16 @@ setlocal
 cd /d "%~dp0"
 
 set "TARGET=%~1"
-if "%TARGET%"=="" set "TARGET=D:\JigsawWeb"
+if "%TARGET%"=="" (
+  if exist "D:\" (
+    set "TARGET=D:\JigsawWeb"
+  ) else if exist "G:\Meine Ablage\" (
+    set "TARGET=G:\Meine Ablage\JigsawWeb"
+  ) else (
+    echo FEHLER: Weder "D:\" noch "G:\Meine Ablage" gefunden.
+    exit /b 1
+  )
+)
 
 echo [1/2] Baue JigsawWeb...
 call npm.cmd run build
