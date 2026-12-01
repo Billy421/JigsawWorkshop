@@ -265,4 +265,26 @@ test('PiecesPreview generates valid shapes, preserves global PRNG, and lays out 
   const gridSpanX = Math.max(...gridUpright.map((p) => p.cx)) - Math.min(...gridUpright.map((p) => p.cx));
   const pileSpanX = Math.max(...pileUpright.map((p) => p.cx)) - Math.min(...pileUpright.map((p) => p.cx));
   assert.ok(pileSpanX < gridSpanX * 0.75, `expected scattered pile (${pileSpanX}) to cluster tighter than grid (${gridSpanX})`);
+
+  const rerolledPile = computePreviewPlacements(shapes, {
+    width,
+    height,
+    moveToGrid: false,
+    rotate: true,
+    positionSeed: 424242,
+    rotationSeed: 989898,
+  });
+  assert.ok(
+    rerolledPile.some((p, i) => p.cx !== pileRotated[i].cx || p.cy !== pileRotated[i].cy),
+    'different positionSeed must change scattered positions'
+  );
+  assert.ok(
+    rerolledPile.some((p, i) => p.angleDeg !== pileRotated[i].angleDeg),
+    'different rotationSeed must change rotation angles'
+  );
+  for (const p of rerolledPile) {
+    const scaledR = p.shape.boundingCircle.r * p.scale;
+    assert.ok(p.cx - scaledR >= 0 && p.cx + scaledR <= width, 'rerolled piece exceeds horizontal canvas bounds');
+    assert.ok(p.cy - scaledR >= 0 && p.cy + scaledR <= height, 'rerolled piece exceeds vertical canvas bounds');
+  }
 });

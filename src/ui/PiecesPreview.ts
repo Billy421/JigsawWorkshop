@@ -7,8 +7,8 @@ export const PREVIEW_COLS = 6;
 export const PREVIEW_PIECE_COUNT = PREVIEW_ROWS * PREVIEW_COLS;
 export const PREVIEW_VIRTUAL_SIZE = 120;
 
-const POSITION_SEED = 777;
-const ROTATION_SEED = 759;
+export const DEFAULT_POSITION_SEED = 777;
+export const DEFAULT_ROTATION_SEED = 759;
 const ROTATION_STEPS = 32;
 
 function mulberry32(seed: number): () => number {
@@ -43,6 +43,8 @@ export interface PiecesPreviewLayoutOptions {
   cols?: number;
   rows?: number;
   padding?: number;
+  positionSeed?: number;
+  rotationSeed?: number;
 }
 
 /**
@@ -84,8 +86,8 @@ export function computePreviewPlacements(
   const originY = (options.height - gridH) / 2;
   const targetRadius = (cellSize * 0.82) / 2;
 
-  const posRand = mulberry32(POSITION_SEED);
-  const rotRand = mulberry32(ROTATION_SEED);
+  const posRand = mulberry32(options.positionSeed ?? DEFAULT_POSITION_SEED);
+  const rotRand = mulberry32(options.rotationSeed ?? DEFAULT_ROTATION_SEED);
 
   // Scattered pile spans the central area so pieces clearly overlap while staying inside bounds.
   const minCx = Math.max(padding + targetRadius, originX + gridW * 0.27);
@@ -136,7 +138,9 @@ export function renderPiecesPreview(
   canvas: HTMLCanvasElement,
   shapes: readonly PreviewPieceShape[],
   moveToGrid: boolean,
-  rotate: boolean
+  rotate: boolean,
+  positionSeed: number = DEFAULT_POSITION_SEED,
+  rotationSeed: number = DEFAULT_ROTATION_SEED
 ): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -164,6 +168,8 @@ export function renderPiecesPreview(
     height: cssHeight,
     moveToGrid,
     rotate,
+    positionSeed,
+    rotationSeed,
   });
 
   // Subtle grid guide dots when grid arrangement is enabled

@@ -16,6 +16,8 @@ import {
 import { PuzzleRepository } from '../storage/PuzzleRepository';
 import { ImageAttribution, StoredImage } from '../storage/types';
 import {
+  DEFAULT_POSITION_SEED,
+  DEFAULT_ROTATION_SEED,
   PREVIEW_PIECE_COUNT,
   PreviewPieceShape,
   generatePreviewShapes,
@@ -93,6 +95,8 @@ export class NewPuzzleModal {
   private pendingWidthGreaterHeight = true;
   private previewShapes: PreviewPieceShape[] = [];
   private previewShapeSeed = 12345;
+  private previewPositionSeed = DEFAULT_POSITION_SEED;
+  private previewRotationSeed = DEFAULT_ROTATION_SEED;
 
   constructor(
     private readonly repo: PuzzleRepository,
@@ -345,6 +349,8 @@ export class NewPuzzleModal {
     });
     this.rerollBtn.addEventListener('click', () => {
       this.previewShapeSeed = Math.floor(Math.random() * 0x7fffffff);
+      this.previewPositionSeed = Math.floor(Math.random() * 0x7fffffff);
+      this.previewRotationSeed = Math.floor(Math.random() * 0x7fffffff);
       this.regeneratePreviewShapes();
       this.drawPiecesPreview();
     });
@@ -790,7 +796,9 @@ export class NewPuzzleModal {
       this.piecesPreviewCanvas,
       this.previewShapes,
       this.gridInput.checked,
-      this.rotInput.checked
+      this.rotInput.checked,
+      this.previewPositionSeed,
+      this.previewRotationSeed
     );
   }
 
