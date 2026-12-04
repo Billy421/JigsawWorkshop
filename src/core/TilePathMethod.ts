@@ -99,7 +99,8 @@ export abstract class TilePathMethod {
   private static initDefaults(): void {
     const onePoint = TilePathMethodOnePoint.instance();
     const classic = TilePathMethodClassic.instance();
-    TilePathMethod._methods = [onePoint, classic];
+    const woodcut = TilePathMethodWoodcut.instance();
+    TilePathMethod._methods = [onePoint, classic, woodcut];
     TilePathMethod._current = classic;
     TilePathMethod._styles = [{ name: 'Classic (Default)', method: classic }];
   }
@@ -113,6 +114,8 @@ export abstract class TilePathMethod {
       'Educa.jpt',
       'Jumbo.jpt',
       'Billy.jpt',
+      'Wentworth.jpt',
+      'Liberty.jpt',
       'Arrows.jpt',
       'Blocks.jpt',
       'Crumpled.jpt',
@@ -164,6 +167,7 @@ export abstract class TilePathMethod {
     if (!root) return null;
 
     if (root.tagName === 'Classic') return TilePathMethodClassic.fromElement(root);
+    if (root.tagName === 'Woodcut') return TilePathMethodWoodcut.fromElement(root);
     if (root.tagName === 'OnePoint') return TilePathMethodOnePoint.fromElement(root);
     return null;
   }
@@ -588,6 +592,269 @@ export class TilePathMethodOnePoint extends TilePathMethod {
     if (curved != null) {
       m._interpolations = curved.toLowerCase() === 'true' ? 3 : 0;
     }
+    m._interpolations = parseAttrInt(el, 'interpolations', m._interpolations);
+    m._interpolationDistance = parseAttrFloat(el, 'interpolationDistance', m._interpolationDistance);
+    return m;
+  }
+}
+
+function segmentsIntersect(a: Point, b: Point, c: Point, d: Point): boolean {
+  if ((a.x === c.x && a.y === c.y) || (a.x === d.x && a.y === d.y) || (b.x === c.x && b.y === c.y) || (b.x === d.x && b.y === d.y)) {
+    return false;
+  }
+  const ccw = (p1: Point, p2: Point, p3: Point) => (p3.y - p1.y) * (p2.x - p1.x) > (p2.y - p1.y) * (p3.x - p1.x);
+  return ccw(a, c, d) !== ccw(b, c, d) && ccw(a, b, c) !== ccw(a, b, d);
+}
+
+function pathSelfIntersects(points: Point[]): boolean {
+  for (let i = 0; i < points.length - 1; i++) {
+    for (let j = i + 2; j < points.length - 1; j++) {
+      if (segmentsIntersect(points[i], points[i + 1], points[j], points[j + 1])) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Woodcut / laser-cut style puzzle edge generator producing curled asymmetric tabs,
+ * S-wave shoulders, and double opposing/crown earlets inspired by Wentworth & Liberty puzzles.
+ */
+export class TilePathMethodWoodcut extends TilePathMethod {
+  private static _inst: TilePathMethodWoodcut | null = null;
+
+  public _excess = 0.72;
+  public _variance = 0.35;
+  public _middle = 0.45;
+  public _heightMin = 0.55;
+  public _heightMax = 0.88;
+  public _breadthMin = 0.45;
+  public _breadthMax = 0.8;
+  public _waistMin = 0.45;
+  public _waistMax = 0.75;
+  public _curl = 0.55;
+  public _doubleChance = 0.5;
+  public _wave = 0.45;
+  public _interpolations = 5;
+  public _interpolationDistance = 1 / 3;
+
+  public static instance(): TilePathMethodWoodcut {
+    if (!TilePathMethodWoodcut._inst) {
+      TilePathMethodWoodcut._inst = new TilePathMethodWoodcut();
+      TilePathMethodWoodcut._inst.setDefault();
+    }
+    return TilePathMethodWoodcut._inst;
+  }
+
+  public get name(): string { return 'Woodcut'; }
+  public get excess(): number { return 0.8 * this._excess; }
+  public get variance(): number { return 0.8 * this._variance; }
+
+  public setDefault(): void {
+    this._excess = 0.72;
+    this._variance = 0.35;
+    this._middle = 0.45;
+    this._heightMin = 0.55;
+    this._heightMax = 0.88;
+    this._breadthMin = 0.45;
+    this._breadthMax = 0.8;
+    this._waistMin = 0.45;
+    this._waistMax = 0.75;
+    this._curl = 0.55;
+    this._doubleChance = 0.5;
+    this._wave = 0.45;
+    this._interpolations = 5;
+    this._interpolationDistance = 1 / 3;
+  }
+
+  public clone(): TilePathMethodWoodcut {
+    const m = new TilePathMethodWoodcut();
+    m._excess = this._excess;
+    m._variance = this._variance;
+    m._middle = this._middle;
+    m._heightMin = this._heightMin;
+    m._heightMax = this._heightMax;
+    m._breadthMin = this._breadthMin;
+    m._breadthMax = this._breadthMax;
+    m._waistMin = this._waistMin;
+    m._waistMax = this._waistMax;
+    m._curl = this._curl;
+    m._doubleChance = this._doubleChance;
+    m._wave = this._wave;
+    m._interpolations = this._interpolations;
+    m._interpolationDistance = this._interpolationDistance;
+    return m;
+  }
+
+  private static boundAt(
+    bx: number,
+    by: number,
+    nx: number,
+    ny: number,
+    w: number,
+    h: number,
+    dw: number,
+    dh: number,
+    direction: boolean
+  ): [number, number] {
+    const ns: number[] = [];
+    if (Math.abs(nx) > 0.1) {
+      ns.push((0 - bx) / nx);
+      if (direction) ns.push((dw + dw - bx) / nx);
+      if (direction) ns.push((w - bx) / nx);
+      ns.push((dw + w + dw - bx) / nx);
+    }
+    if (Math.abs(ny) > 0.1) {
+      ns.push((0 - by) / ny);
+      if (!direction) ns.push((dh + dh - by) / ny);
+      if (!direction) ns.push((h - by) / ny);
+      ns.push((dh + h + dh - by) / ny);
+    }
+    let nMin = -Infinity;
+    let nMax = Infinity;
+    for (const eachN of ns) {
+      if (eachN <= 0 && eachN > nMin) nMin = eachN;
+      if (eachN >= 0 && eachN < nMax) nMax = eachN;
+    }
+    return [nMin, nMax];
+  }
+
+  public getPath(s: Point, e: Point, w: number, h: number, dw: number, dh: number, direction: boolean): Point[] {
+    let newPoints: Point[] = [];
+    let guard = 0;
+    do {
+      guard++;
+      const d = dw < dh ? dw : dh;
+      const vx = e.x - s.x;
+      const vy = e.y - s.y;
+      const l = Math.sqrt(vx * vx + vy * vy) || 1;
+      const nx = vy / l;
+      const ny = vx / -l;
+      const pt = (v: number, n: number): Point => ({
+        x: s.x + vx * v + nx * n,
+        y: s.y + vy * v + ny * n,
+      });
+
+      let ctrl: Point[];
+      if (TilePathMethod.r(0, 1) < this._doubleChance) {
+        const c1 = 0.30 + TilePathMethod.rpm(0, 0.04 * this._middle);
+        const c2 = 0.70 + TilePathMethod.rpm(0, 0.04 * this._middle);
+        const side1 = TilePathMethod.rb() ? -1 : 1;
+        const side2 = TilePathMethod.r(0, 1) < 0.75 ? -side1 : side1;
+        const [min1, max1] = TilePathMethodWoodcut.boundAt(s.x + vx * c1, s.y + vy * c1, nx, ny, w, h, dw, dh, direction);
+        const [min2, max2] = TilePathMethodWoodcut.boundAt(s.x + vx * c2, s.y + vy * c2, nx, ny, w, h, dw, dh, direction);
+        const h1 = (side1 < 0 ? min1 : max1) * TilePathMethod.r(this._heightMin, this._heightMax) * 0.76;
+        const h2 = (side2 < 0 ? min2 : max2) * TilePathMethod.r(this._heightMin, this._heightMax) * 0.76;
+        const hw1 = TilePathMethod.rNorm(0.055, 0.09, this._breadthMin, this._breadthMax);
+        const hw2 = TilePathMethod.rNorm(0.055, 0.09, this._breadthMin, this._breadthMax);
+        const neck1 = Math.max(0.028, hw1 * (1 - TilePathMethod.r(this._waistMin, this._waistMax) * 0.52));
+        const neck2 = Math.max(0.028, hw2 * (1 - TilePathMethod.r(this._waistMin, this._waistMax) * 0.52));
+        const tilt1 = -hw1 * 0.42 * this._curl;
+        const tilt2 = hw2 * 0.42 * this._curl;
+        const midWave = d * 0.16 * this._wave * (side1 === side2 ? -side1 : (TilePathMethod.rb() ? 1 : -1));
+        ctrl = [
+          pt(0, 0),
+          pt(Math.max(0.08, c1 - neck1 - hw1 * 0.35), 0),
+          pt(c1 - neck1, h1 * 0.30),
+          pt(c1 + tilt1 - hw1, h1 * 0.72),
+          pt(c1 + tilt1, h1),
+          pt(c1 + tilt1 + hw1, h1 * 0.72),
+          pt(c1 + neck1, h1 * 0.30),
+          pt(c1 + neck1 + hw1 * 0.32, 0),
+          pt((c1 + c2) * 0.5, midWave),
+          pt(c2 - neck2 - hw2 * 0.32, 0),
+          pt(c2 - neck2, h2 * 0.30),
+          pt(c2 + tilt2 - hw2, h2 * 0.72),
+          pt(c2 + tilt2, h2),
+          pt(c2 + tilt2 + hw2, h2 * 0.72),
+          pt(c2 + neck2, h2 * 0.30),
+          pt(Math.min(0.92, c2 + neck2 + hw2 * 0.35), 0),
+          pt(1, 0),
+        ];
+      } else {
+        const v5 = 0.5 - TilePathMethod.rpm(0, 0.22 * this._middle);
+        const [nMin, nMax] = TilePathMethodWoodcut.boundAt(s.x + vx * v5, s.y + vy * v5, nx, ny, w, h, dw, dh, direction);
+        const n5 = (TilePathMethod.rb() ? nMin : nMax) * TilePathMethod.r(this._heightMin, this._heightMax);
+        const waveAmp = d * 0.22 * this._wave * (TilePathMethod.rb() ? 1 : -1);
+        const waveAt = (v: number) => waveAmp * Math.sin(Math.PI * 2 * v);
+        const curlDir = TilePathMethod.rb() ? 1 : -1;
+        const hw = TilePathMethod.rNorm(0.08, 0.155, this._breadthMin, this._breadthMax);
+        const tilt = curlDir * hw * TilePathMethod.r(0.3, 0.75) * this._curl;
+        const neckHalf = Math.max(0.034, hw * (1 - TilePathMethod.r(this._waistMin, this._waistMax) * 0.58));
+        const v3 = v5 - neckHalf;
+        const v7 = v5 + neckHalf;
+        const v2 = Math.max(0.12, v3 - hw * 0.55);
+        const v8 = Math.min(0.88, v7 + hw * 0.55);
+        const v1 = v2 * 0.5;
+        const v9 = 1 - (1 - v8) * 0.5;
+        const v5Top = v5 + tilt;
+        const v4 = v5Top - hw * (1 - 0.12 * this._curl * curlDir);
+        const v6 = v5Top + hw * (1 + 0.12 * this._curl * curlDir);
+        const n4 = n5 * (curlDir > 0 ? 0.66 : 0.78);
+        const n6 = n5 * (curlDir > 0 ? 0.78 : 0.66);
+        ctrl = [
+          pt(0, 0),
+          pt(v1, waveAt(v1)),
+          pt(v2, waveAt(v2)),
+          pt(v3, n5 * 0.28 + waveAt(v3) * 0.35),
+          pt(v4, n4),
+          pt(v5Top, n5),
+          pt(v6, n6),
+          pt(v7, n5 * 0.28 + waveAt(v7) * 0.35),
+          pt(v8, waveAt(v8)),
+          pt(v9, waveAt(v9)),
+          pt(1, 0),
+        ];
+      }
+
+      newPoints = this._interpolations === 0
+        ? ctrl
+        : interpolateBezier(ctrl, this._interpolations, this._interpolationDistance);
+    } while (!TilePathMethodWoodcut.checkPath(newPoints) && guard < 100);
+
+    return newPoints;
+  }
+
+  private static checkPath(points: Point[]): boolean {
+    const len = points.length;
+    const lowerX = Math.min(points[0].x, points[len - 1].x);
+    const upperX = Math.max(points[0].x, points[len - 1].x);
+    const dX = upperX - lowerX;
+
+    const lowerY = Math.min(points[0].y, points[len - 1].y);
+    const upperY = Math.max(points[0].y, points[len - 1].y);
+    const dY = upperY - lowerY;
+
+    if (dX > dY) {
+      for (let i = 1; i < len - 1; i++) {
+        if (points[i].x < lowerX || points[i].x > upperX) return false;
+      }
+    } else {
+      for (let i = 1; i < len - 1; i++) {
+        if (points[i].y < lowerY || points[i].y > upperY) return false;
+      }
+    }
+    return !pathSelfIntersects(points);
+  }
+
+  public serializeXml(): string {
+    return `<Woodcut variance="${this._variance}" excess="${this._excess}" middle="${this._middle}" heightMin="${this._heightMin}" heightMax="${this._heightMax}" breadthMin="${this._breadthMin}" breadthMax="${this._breadthMax}" waistMin="${this._waistMin}" waistMax="${this._waistMax}" curl="${this._curl}" doubleChance="${this._doubleChance}" wave="${this._wave}" interpolations="${this._interpolations}" interpolationDistance="${this._interpolationDistance}" />`;
+  }
+
+  public static fromElement(el: Element): TilePathMethodWoodcut {
+    const m = new TilePathMethodWoodcut();
+    m.setDefault();
+    m._variance = parseAttrFloat(el, 'variance', m._variance);
+    m._excess = parseAttrFloat(el, 'excess', m._excess);
+    m._middle = parseAttrFloat(el, 'middle', m._middle);
+    m._heightMin = parseAttrFloat(el, 'heightMin', m._heightMin);
+    m._heightMax = parseAttrFloat(el, 'heightMax', m._heightMax);
+    m._breadthMin = parseAttrFloat(el, 'breadthMin', m._breadthMin);
+    m._breadthMax = parseAttrFloat(el, 'breadthMax', m._breadthMax);
+    m._waistMin = parseAttrFloat(el, 'waistMin', m._waistMin);
+    m._waistMax = parseAttrFloat(el, 'waistMax', m._waistMax);
+    m._curl = parseAttrFloat(el, 'curl', m._curl);
+    m._doubleChance = parseAttrFloat(el, 'doubleChance', m._doubleChance);
+    m._wave = parseAttrFloat(el, 'wave', m._wave);
     m._interpolations = parseAttrInt(el, 'interpolations', m._interpolations);
     m._interpolationDistance = parseAttrFloat(el, 'interpolationDistance', m._interpolationDistance);
     return m;

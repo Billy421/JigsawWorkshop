@@ -7,6 +7,7 @@ import {
   TilePathMethod,
   TilePathMethodClassic,
   TilePathMethodOnePoint,
+  TilePathMethodWoodcut,
 } from '../src/core/TilePathMethod';
 import { Point } from '../src/core/types';
 import {
@@ -192,9 +193,10 @@ test('DieCutBevel handles tight convex curves, narrow necks, and sharp corners w
   ];
   assertValidNonOverlappingBevel(arrowBarb, 6.3, 'sharp-arrow-barb');
 
-  // 5. Generated puzzle tile polygons across Classic and OnePoint
+  // 5. Generated puzzle tile polygons across Classic, Woodcut, and OnePoint
   const methods = [
     TilePathMethodClassic.instance(),
+    TilePathMethodWoodcut.instance(),
     TilePathMethodOnePoint.instance(),
   ];
   for (const method of methods) {
@@ -209,6 +211,7 @@ test('DieCutBevel handles tight convex curves, narrow necks, and sharp corners w
 test('PiecesPreview generates valid shapes, preserves global PRNG, and lays out grid vs. scattered & rotation', () => {
   const methods = [
     TilePathMethodClassic.instance(),
+    TilePathMethodWoodcut.instance(),
     TilePathMethodOnePoint.instance(),
   ];
 
@@ -305,7 +308,15 @@ test('TilePathMethod clone/equals and PathEditor 2x2/3x3 interlocking preview gr
   onePointCopy._interpolations = 0;
   assert.ok(!onePoint.equals(onePointCopy), 'mutating OnePoint clone must not match original');
 
-  for (const method of [classic, onePoint]) {
+  const woodcut = TilePathMethodWoodcut.instance();
+  const woodcutCopy = woodcut.clone();
+  assert.notEqual(woodcutCopy, woodcut);
+  assert.ok(woodcut.equals(woodcutCopy), 'cloned Woodcut must equal original');
+  assert.ok(!classic.equals(woodcutCopy), 'Woodcut must not equal Classic');
+  woodcutCopy._curl = 0.99;
+  assert.ok(!woodcut.equals(woodcutCopy), 'mutating Woodcut clone must not match original');
+
+  for (const method of [classic, woodcut, onePoint]) {
     TilePathMethod.seedRandom(7777);
     const expectedNext = TilePathMethod.r(0, 1);
     TilePathMethod.seedRandom(7777);
@@ -344,7 +355,7 @@ test('Manufacturer .jpt presets are registered and define valid bevel/preview ge
   const tilePathSource = readFileSync(resolve(process.cwd(), 'src/core/TilePathMethod.ts'), 'utf8');
   assert.ok(!tilePathSource.includes("'Classic.jpt'"), 'Classic.jpt must be removed from TilePathMethod.loadBuiltInStyles');
   assert.ok(!tilePathSource.includes("'NewDefault.jpt'"), 'NewDefault.jpt must be removed from TilePathMethod.loadBuiltInStyles');
-  const presets = ['Ravensburger.jpt', 'Schmidt.jpt', 'Clementoni.jpt', 'Educa.jpt', 'Jumbo.jpt', 'Billy.jpt'];
+  const presets = ['Ravensburger.jpt', 'Schmidt.jpt', 'Clementoni.jpt', 'Educa.jpt', 'Jumbo.jpt', 'Billy.jpt', 'Wentworth.jpt', 'Liberty.jpt'];
 
   for (const file of presets) {
     assert.ok(tilePathSource.includes(`'${file}'`), `${file} must be registered in TilePathMethod.loadBuiltInStyles`);
@@ -362,40 +373,61 @@ test('Manufacturer .jpt presets are registered and define valid bevel/preview ge
       return v;
     };
 
-    const method = new TilePathMethodClassic();
-    method._variance = num('variance');
-    method._excess = num('excess');
-    method._middle = num('middle');
-    method._heightMin = num('heightMin');
-    method._heightMax = num('heightMax');
-    method._breadthMin = num('breadthMin');
-    method._breadthMax = num('breadthMax');
-    method._breadthHeightMin = num('breadthHeightMin');
-    method._breadthHeightMax = num('breadthHeightMax');
-    method._waistMin = num('waistMin');
-    method._waistMax = num('waistMax');
-    method._waistHeightMin = num('waistHeightMin');
-    method._waistHeightMax = num('waistHeightMax');
-    method._baseMin = num('baseMin');
-    method._baseMax = num('baseMax');
-    method._wingMin = num('wingMin');
-    method._wingMax = num('wingMax');
-    method._flapMin = num('flapMin');
-    method._flapMax = num('flapMax');
-    method._interpolations = Math.trunc(num('interpolations'));
-    method._interpolationDistance = num('interpolationDistance');
+    let method: TilePathMethod;
+    if (xml.startsWith('<Woodcut')) {
+      const w = new TilePathMethodWoodcut();
+      w._variance = num('variance');
+      w._excess = num('excess');
+      w._middle = num('middle');
+      w._heightMin = num('heightMin');
+      w._heightMax = num('heightMax');
+      w._breadthMin = num('breadthMin');
+      w._breadthMax = num('breadthMax');
+      w._waistMin = num('waistMin');
+      w._waistMax = num('waistMax');
+      w._curl = num('curl');
+      w._doubleChance = num('doubleChance');
+      w._wave = num('wave');
+      w._interpolations = Math.trunc(num('interpolations'));
+      w._interpolationDistance = num('interpolationDistance');
+      method = w;
+    } else {
+      const c = new TilePathMethodClassic();
+      c._variance = num('variance');
+      c._excess = num('excess');
+      c._middle = num('middle');
+      c._heightMin = num('heightMin');
+      c._heightMax = num('heightMax');
+      c._breadthMin = num('breadthMin');
+      c._breadthMax = num('breadthMax');
+      c._breadthHeightMin = num('breadthHeightMin');
+      c._breadthHeightMax = num('breadthHeightMax');
+      c._waistMin = num('waistMin');
+      c._waistMax = num('waistMax');
+      c._waistHeightMin = num('waistHeightMin');
+      c._waistHeightMax = num('waistHeightMax');
+      c._baseMin = num('baseMin');
+      c._baseMax = num('baseMax');
+      c._wingMin = num('wingMin');
+      c._wingMax = num('wingMax');
+      c._flapMin = num('flapMin');
+      c._flapMax = num('flapMax');
+      c._interpolations = Math.trunc(num('interpolations'));
+      c._interpolationDistance = num('interpolationDistance');
+      if (file === 'Ravensburger.jpt') {
+        assert.equal(c._excess, 0.75);
+        assert.equal(c._breadthMin, 0.6);
+        assert.equal(c._breadthMax, 0.9);
+        assert.equal(c._waistMin, 0.45);
+        assert.equal(c._waistMax, 0.7);
+      }
+      if (file === 'Billy.jpt') {
+        assert.ok(c.equals(TilePathMethodClassic.instance()), 'Billy.jpt must match TilePathMethodClassic.setDefault()');
+      }
+      method = c;
+    }
 
     assert.equal(method.serializeXml(), xml, `${file} round-trip XML mismatch`);
-    if (file === 'Ravensburger.jpt') {
-      assert.equal(method._excess, 0.75);
-      assert.equal(method._breadthMin, 0.6);
-      assert.equal(method._breadthMax, 0.9);
-      assert.equal(method._waistMin, 0.45);
-      assert.equal(method._waistMax, 0.7);
-    }
-    if (file === 'Billy.jpt') {
-      assert.ok(method.equals(TilePathMethodClassic.instance()), 'Billy.jpt must match TilePathMethodClassic.setDefault()');
-    }
 
     const grid3 = buildPreviewGrid(method, 320, 12345, 3);
     assert.equal(grid3.tiles.length, 9);

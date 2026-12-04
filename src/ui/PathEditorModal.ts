@@ -3,6 +3,7 @@ import {
   TilePathMethod,
   TilePathMethodClassic,
   TilePathMethodOnePoint,
+  TilePathMethodWoodcut,
 } from '../core/TilePathMethod';
 import { Point } from '../core/types';
 
@@ -26,6 +27,9 @@ type HighlightFeature =
   | 'wing'
   | 'flap'
   | 'interpolations'
+  | 'curl'
+  | 'doubleChance'
+  | 'wave'
   | 'variation'
   | null;
 
@@ -44,6 +48,9 @@ const FEATURE_HINTS: Record<Exclude<HighlightFeature, null>, string> = {
   wing: 'Kantenwelle (Position): Wo sich die leichte Welle zwischen Ecke und Nase befindet.',
   flap: 'Kantenwelle (Auslenkung): Wie stark sich die Kante neben der Nase wölbt.',
   interpolations: 'Kanten-Abrundung: 0 = eckige Linien, höhere Werte = glatte Kurven.',
+  curl: 'Haken-Schwung: Wie stark sich die Nasen im Holzpuzzle-Stil zur Seite neigen.',
+  doubleChance: 'Doppel-Öhrchen: Anteil der Kanten mit zwei gegenläufigen oder doppelten Öhrchen.',
+  wave: 'Kanten-Schwung: Wie stark die S-Welle entlang der Grundkante verläuft.',
   variation: 'Form-Variation: Wie stark sich einzelne Nasen voneinander unterscheiden.',
 };
 
@@ -683,7 +690,8 @@ export class PathEditorModal {
     const m = this.draft;
     const isClassic = m instanceof TilePathMethodClassic;
     const isOnePoint = m instanceof TilePathMethodOnePoint;
-    if (!isClassic && !isOnePoint) return;
+    const isWoodcut = m instanceof TilePathMethodWoodcut;
+    if (!isClassic && !isOnePoint && !isWoodcut) return;
 
     const group = this.createGroup('Schnelleinstellung');
 
@@ -781,23 +789,28 @@ export class PathEditorModal {
       rightEnd: 'Versetzt',
     });
 
-    // 5. Einschnürung (Classic macro slider)
-    if (isClassic) {
+    // 5. Einschnürung (Classic & Woodcut macro slider)
+    if (isClassic || isWoodcut) {
       const getNeck = () => {
         const waistAvg = (m._waistMin + m._waistMax) * 0.5;
-        const baseAvg = (m._baseMin + m._baseMax) * 0.5;
-        return Math.round(clamp01(waistAvg * 0.65 + baseAvg * 0.35) * 100);
+        if (isClassic) {
+          const baseAvg = (m._baseMin + m._baseMax) * 0.5;
+          return Math.round(clamp01(waistAvg * 0.65 + baseAvg * 0.35) * 100);
+        }
+        return Math.round(clamp01(waistAvg) * 100);
       };
       const setNeck = (pct: number) => {
         const pinch = clamp01(pct / 100);
         const waistSpan = Math.max(0.05, m._waistMax - m._waistMin);
-        const baseSpan = Math.max(0.05, m._baseMax - m._baseMin);
         const waistCenter = pinch * 0.95;
-        const baseCenter = clamp01(0.1 + pinch * 0.85);
         m._waistMin = clamp01(waistCenter - waistSpan * 0.5);
         m._waistMax = clamp01(waistCenter + waistSpan * 0.5);
-        m._baseMin = clamp01(baseCenter - baseSpan * 0.5);
-        m._baseMax = clamp01(baseCenter + baseSpan * 0.5);
+        if (isClassic) {
+          const baseSpan = Math.max(0.05, m._baseMax - m._baseMin);
+          const baseCenter = clamp01(0.1 + pinch * 0.85);
+          m._baseMin = clamp01(baseCenter - baseSpan * 0.5);
+          m._baseMax = clamp01(baseCenter + baseSpan * 0.5);
+        }
       };
 
       this.addSingleSlider(group, {
@@ -813,6 +826,32 @@ export class PathEditorModal {
       });
     }
 
+    if (isWoodcut) {
+      this.addSingleSlider(group, {
+        label: 'Doppel-Öhrchen',
+        feature: 'doubleChance',
+        min: 0,
+        max: 100,
+        step: 1,
+        get: () => Math.round(m._doubleChance * 100),
+        set: (v) => (m._doubleChance = v / 100),
+        leftEnd: 'Einzeln',
+        rightEnd: 'Doppelt',
+      });
+
+      this.addSingleSlider(group, {
+        label: 'Haken-Schwung',
+        feature: 'curl',
+        min: 0,
+        max: 100,
+        step: 1,
+        get: () => Math.round(m._curl * 100),
+        set: (v) => (m._curl = v / 100),
+        leftEnd: 'Gerade',
+        rightEnd: 'Geschwungen',
+      });
+    }
+
     // 6. Form-Variation (coupled spread of min/max pairs)
     const getVariation = () => {
       if (isClassic) {
@@ -824,6 +863,14 @@ export class PathEditorModal {
           4;
         return Math.round(clamp01(avgSpread / 0.7) * 100);
       }
+      if (isWoodcut) {
+        const avgSpread =
+          ((m._heightMax - m._heightMin) +
+            (m._breadthMax - m._breadthMin) +
+            (m._waistMax - m._waistMin)) /
+          3;
+        return Math.round(clamp01(avgSpread / 0.7) * 100);
+      }
       return Math.round(clamp01((m._heightMax - m._heightMin) / 0.8) * 100);
     };
     const setVariation = (pct: number) => {
@@ -833,9 +880,11 @@ export class PathEditorModal {
         return [clamp01(mid - half), clamp01(mid + half)];
       };
       [m._heightMin, m._heightMax] = adjustPair(m._heightMin, m._heightMax, 0.8);
-      if (isClassic) {
+      if (isClassic || isWoodcut) {
         [m._breadthMin, m._breadthMax] = adjustPair(m._breadthMin, m._breadthMax, 0.75);
         [m._waistMin, m._waistMax] = adjustPair(m._waistMin, m._waistMax, 0.6);
+      }
+      if (isClassic) {
         [m._baseMin, m._baseMax] = adjustPair(m._baseMin, m._baseMax, 0.5);
       }
     };
@@ -875,7 +924,8 @@ export class PathEditorModal {
     const m = this.draft;
     const isClassic = m instanceof TilePathMethodClassic;
     const isOnePoint = m instanceof TilePathMethodOnePoint;
-    if (!isClassic && !isOnePoint) return;
+    const isWoodcut = m instanceof TilePathMethodWoodcut;
+    if (!isClassic && !isOnePoint && !isWoodcut) return;
 
     // Group 1: Grundform & Kanten
     const baseGroup = document.createElement('div');
@@ -974,7 +1024,7 @@ export class PathEditorModal {
       setMax: (v) => (m._heightMax = v),
     });
 
-    if (isClassic) {
+    if (isClassic || isWoodcut) {
       this.addDualRangeSlider(tabGrid, {
         label: 'Kopfbreite',
         feature: 'breadth',
@@ -992,7 +1042,9 @@ export class PathEditorModal {
         getMax: () => m._waistMax,
         setMax: (v) => (m._waistMax = v),
       });
+    }
 
+    if (isClassic) {
       this.addDualRangeSlider(tabGrid, {
         label: 'Fußbreite (Basis)',
         feature: 'base',
@@ -1004,6 +1056,46 @@ export class PathEditorModal {
     }
     tabGroup.appendChild(tabGrid);
     this.controlsContainer.appendChild(tabGroup);
+
+    // Group 3: Holzschnitt-Details (Woodcut only)
+    if (isWoodcut) {
+      const woodGroup = this.createGroup('Holzschnitt-Details');
+      const woodGrid = document.createElement('div');
+      woodGrid.className = 'path-slider-grid';
+
+      this.addSingleSlider(woodGrid, {
+        label: 'Haken-Schwung',
+        feature: 'curl',
+        min: 0,
+        max: 100,
+        step: 1,
+        get: () => Math.round(m._curl * 100),
+        set: (v) => (m._curl = v / 100),
+      });
+
+      this.addSingleSlider(woodGrid, {
+        label: 'Doppel-Öhrchen',
+        feature: 'doubleChance',
+        min: 0,
+        max: 100,
+        step: 1,
+        get: () => Math.round(m._doubleChance * 100),
+        set: (v) => (m._doubleChance = v / 100),
+      });
+
+      this.addSingleSlider(woodGrid, {
+        label: 'Kanten-Schwung',
+        feature: 'wave',
+        min: 0,
+        max: 100,
+        step: 1,
+        get: () => Math.round(m._wave * 100),
+        set: (v) => (m._wave = v / 100),
+      });
+
+      woodGroup.appendChild(woodGrid);
+      this.controlsContainer.appendChild(woodGroup);
+    }
 
     // Group 3: Feinjustierung (Classic only, always expanded)
     if (isClassic) {
@@ -1335,7 +1427,19 @@ export class PathEditorModal {
     const m = this.draft;
     const isClassic = m instanceof TilePathMethodClassic;
     const isOnePoint = m instanceof TilePathMethodOnePoint;
-    if (!isClassic && !isOnePoint) return;
+    const isWoodcut = m instanceof TilePathMethodWoodcut;
+    if (!isClassic && !isOnePoint && !isWoodcut) return;
+
+    if (isWoodcut && (feature === 'curl' || feature === 'doubleChance' || feature === 'wave' || feature === 'breadth' || feature === 'waist')) {
+      drawSeamStroke(seam, 2.75);
+      if (feature === 'doubleChance') {
+        drawDot(seam.points[Math.round((seam.points.length - 1) * 0.30)], 4);
+        drawDot(seam.points[Math.round((seam.points.length - 1) * 0.70)], 4);
+      } else {
+        drawDot(apex, 4.5);
+      }
+      return;
+    }
 
     if (feature === 'middle') {
       const halfSpan = 0.25 * m._middle;
