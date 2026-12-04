@@ -786,14 +786,14 @@ export class PathEditorModal {
       const getNeck = () => {
         const waistAvg = (m._waistMin + m._waistMax) * 0.5;
         const baseAvg = (m._baseMin + m._baseMax) * 0.5;
-        return Math.round(clamp01(1 - (waistAvg * 0.65 + baseAvg * 0.35)) * 100);
+        return Math.round(clamp01(waistAvg * 0.65 + baseAvg * 0.35) * 100);
       };
       const setNeck = (pct: number) => {
-        const openness = clamp01(1 - pct / 100);
+        const pinch = clamp01(pct / 100);
         const waistSpan = Math.max(0.05, m._waistMax - m._waistMin);
         const baseSpan = Math.max(0.05, m._baseMax - m._baseMin);
-        const waistCenter = openness * 0.85;
-        const baseCenter = clamp01(openness * 0.75 + 0.1);
+        const waistCenter = pinch * 0.95;
+        const baseCenter = clamp01(0.1 + pinch * 0.85);
         m._waistMin = clamp01(waistCenter - waistSpan * 0.5);
         m._waistMax = clamp01(waistCenter + waistSpan * 0.5);
         m._baseMin = clamp01(baseCenter - baseSpan * 0.5);
