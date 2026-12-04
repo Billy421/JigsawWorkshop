@@ -109,6 +109,10 @@ export abstract class TilePathMethod {
     const styleFiles = [
       'Classic.jpt',
       'Ravensburger.jpt',
+      'Schmidt.jpt',
+      'Clementoni.jpt',
+      'Educa.jpt',
+      'Jumbo.jpt',
       'NewDefault.jpt',
       'Arrows.jpt',
       'Blocks.jpt',

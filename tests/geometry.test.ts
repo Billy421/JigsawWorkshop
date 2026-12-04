@@ -340,60 +340,69 @@ test('TilePathMethod clone/equals and PathEditor 2x2/3x3 interlocking preview gr
   }
 });
 
-test('Ravensburger.jpt preset defines realistic parameters and valid bevel/preview geometry', () => {
-  const xml = readFileSync(resolve(process.cwd(), 'public/styles/Ravensburger.jpt'), 'utf8').trim();
-  const attrs = new Map<string, string>();
-  for (const match of xml.matchAll(/(\w+)="([^"]*)"/g)) {
-    attrs.set(match[1], match[2]);
-  }
-  const num = (key: string): number => {
-    const raw = attrs.get(key);
-    assert.ok(raw !== undefined, `Ravensburger.jpt missing attribute "${key}"`);
-    const v = Number(raw);
-    assert.ok(Number.isFinite(v), `Ravensburger.jpt invalid numeric attribute "${key}"=${raw}`);
-    return v;
-  };
+test('Manufacturer .jpt presets are registered and define valid bevel/preview geometry', () => {
+  const tilePathSource = readFileSync(resolve(process.cwd(), 'src/core/TilePathMethod.ts'), 'utf8');
+  const presets = ['Ravensburger.jpt', 'Schmidt.jpt', 'Clementoni.jpt', 'Educa.jpt', 'Jumbo.jpt'];
 
-  const ravensburger = new TilePathMethodClassic();
-  ravensburger._variance = num('variance');
-  ravensburger._excess = num('excess');
-  ravensburger._middle = num('middle');
-  ravensburger._heightMin = num('heightMin');
-  ravensburger._heightMax = num('heightMax');
-  ravensburger._breadthMin = num('breadthMin');
-  ravensburger._breadthMax = num('breadthMax');
-  ravensburger._breadthHeightMin = num('breadthHeightMin');
-  ravensburger._breadthHeightMax = num('breadthHeightMax');
-  ravensburger._waistMin = num('waistMin');
-  ravensburger._waistMax = num('waistMax');
-  ravensburger._waistHeightMin = num('waistHeightMin');
-  ravensburger._waistHeightMax = num('waistHeightMax');
-  ravensburger._baseMin = num('baseMin');
-  ravensburger._baseMax = num('baseMax');
-  ravensburger._wingMin = num('wingMin');
-  ravensburger._wingMax = num('wingMax');
-  ravensburger._flapMin = num('flapMin');
-  ravensburger._flapMax = num('flapMax');
-  ravensburger._interpolations = Math.trunc(num('interpolations'));
-  ravensburger._interpolationDistance = num('interpolationDistance');
+  for (const file of presets) {
+    assert.ok(tilePathSource.includes(`'${file}'`), `${file} must be registered in TilePathMethod.loadBuiltInStyles`);
 
-  assert.equal(ravensburger.serializeXml(), xml);
-  assert.equal(ravensburger._excess, 0.75);
-  assert.equal(ravensburger._breadthMin, 0.6);
-  assert.equal(ravensburger._breadthMax, 0.9);
-  assert.equal(ravensburger._waistMin, 0.45);
-  assert.equal(ravensburger._waistMax, 0.7);
+    const xml = readFileSync(resolve(process.cwd(), 'public/styles', file), 'utf8').trim();
+    const attrs = new Map<string, string>();
+    for (const match of xml.matchAll(/(\w+)="([^"]*)"/g)) {
+      attrs.set(match[1], match[2]);
+    }
+    const num = (key: string): number => {
+      const raw = attrs.get(key);
+      assert.ok(raw !== undefined, `${file} missing attribute "${key}"`);
+      const v = Number(raw);
+      assert.ok(Number.isFinite(v), `${file} invalid numeric attribute "${key}"=${raw}`);
+      return v;
+    };
 
-  const grid3 = buildPreviewGrid(ravensburger, 320, 12345, 3);
-  assert.equal(grid3.tiles.length, 9);
-  assert.equal(grid3.seams.length, 12);
-  for (const tile of grid3.tiles) {
-    assert.ok(tile.length >= 4, 'Ravensburger 3x3 preview tile must have a closed polygon');
-  }
+    const method = new TilePathMethodClassic();
+    method._variance = num('variance');
+    method._excess = num('excess');
+    method._middle = num('middle');
+    method._heightMin = num('heightMin');
+    method._heightMax = num('heightMax');
+    method._breadthMin = num('breadthMin');
+    method._breadthMax = num('breadthMax');
+    method._breadthHeightMin = num('breadthHeightMin');
+    method._breadthHeightMax = num('breadthHeightMax');
+    method._waistMin = num('waistMin');
+    method._waistMax = num('waistMax');
+    method._waistHeightMin = num('waistHeightMin');
+    method._waistHeightMax = num('waistHeightMax');
+    method._baseMin = num('baseMin');
+    method._baseMax = num('baseMax');
+    method._wingMin = num('wingMin');
+    method._wingMax = num('wingMax');
+    method._flapMin = num('flapMin');
+    method._flapMax = num('flapMax');
+    method._interpolations = Math.trunc(num('interpolations'));
+    method._interpolationDistance = num('interpolationDistance');
 
-  TilePathMethod.seedRandom(42);
-  for (let sample = 0; sample < 8; sample++) {
-    const poly = ravensburger.getPolygon(180, 180);
-    assertValidNonOverlappingBevel(poly, 6.3, `Ravensburger-sample-${sample}`);
+    assert.equal(method.serializeXml(), xml, `${file} round-trip XML mismatch`);
+    if (file === 'Ravensburger.jpt') {
+      assert.equal(method._excess, 0.75);
+      assert.equal(method._breadthMin, 0.6);
+      assert.equal(method._breadthMax, 0.9);
+      assert.equal(method._waistMin, 0.45);
+      assert.equal(method._waistMax, 0.7);
+    }
+
+    const grid3 = buildPreviewGrid(method, 320, 12345, 3);
+    assert.equal(grid3.tiles.length, 9);
+    assert.equal(grid3.seams.length, 12);
+    for (const tile of grid3.tiles) {
+      assert.ok(tile.length >= 4, `${file} 3x3 preview tile must have a closed polygon`);
+    }
+
+    TilePathMethod.seedRandom(42);
+    for (let sample = 0; sample < 8; sample++) {
+      const poly = method.getPolygon(180, 180);
+      assertValidNonOverlappingBevel(poly, 6.3, `${file}-sample-${sample}`);
+    }
   }
 });
