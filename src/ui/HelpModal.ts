@@ -254,7 +254,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     icon: '🧩',
     title: 'Stanzformen & Extras',
     subtitle: 'Form-Editor, .jpt-Vorlagen und erweiterte Optionen',
-    keywords: ['stanzform', 'stil', 'editor', 'jpt', 'classic', 'one point', 'vorlage', 'einfach', 'erweitert', 'verbund', 'cheat', 'hinweis', 'ränder', 'ausrichten', 'farben', 'perf', 'debug', 'bounds', 'unterlage', 'hintergrund', 'filz', 'holz', 'leinen', 'vignette', 'kontrast'],
+    keywords: ['stanzform', 'stil', 'editor', 'jpt', 'classic', 'one point', 'vorlage', 'einfach', 'erweitert', 'verbund', '2x2', '3x3', 'cheat', 'hinweis', 'ränder', 'ausrichten', 'farben', 'perf', 'debug', 'bounds', 'unterlage', 'hintergrund', 'filz', 'holz', 'leinen', 'vignette', 'kontrast'],
     blocks: [
       {
         heading: 'Stanzform-Editor (.jpt)',
@@ -262,8 +262,8 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
           'Über den Button „Form…“ im „Neues Puzzle“-Dialog kannst du die Geometrie der Puzzleteile frei gestalten:',
         ],
         bullets: [
-          'Vorlage & Ansichtsmodus: Wähle direkt eine eingebaute Vorlage als Ausgangspunkt und wechsle zwischen „Einfach“ (kompakte Regler für Kantenverlauf, Nasengröße, Unregelmäßigkeit, Einschnürung & Variation) und „Erweitert“ (alle Feinparameter inkl. Von–Bis-Bereichsreglern und Algorithmus-Wahl Classic / One Point).',
-          'Live-Vorschau: Schalte zwischen „2×2 Verbund“ (ineinandergreifende Teile) und „Einzelteil“ um. Fährst du über einen Regler, wird der betroffene Bereich direkt in der Vorschau hervorgehoben.',
+          'Vorlage & Ansichtsmodus: Wähle direkt eine eingebaute Vorlage als Ausgangspunkt (auch bequem per Mausrad über dem Auswahlfeld) und wechsle zwischen „Einfach“ (kompakte Regler für Kantenverlauf, Nasengröße, Unregelmäßigkeit, Einschnürung & Variation) und „Erweitert“ (alle Feinparameter inkl. Von–Bis-Bereichsreglern und Algorithmus-Wahl Classic / One Point).',
+          'Live-Vorschau: Schalte zwischen „2×2 Verbund“, „3×3 Verbund“ (inkl. vollständigem Mittelteil) und „Einzelteil“ um. Fährst du über einen Regler, wird der betroffene Bereich direkt in der Vorschau hervorgehoben.',
           'Vorlagen teilen: Mit „Export .jpt“ speicherst du deine eigene Stanzform als XML-Datei, mit „Import .jpt“ lädst du bestehende Vorlagen.',
           'Sicher testen: „Neu würfeln“ zeigt eine neue Zufallsvariante, „Standard“ setzt den Entwurf zurück. Änderungen gelten erst nach „Übernehmen“ – „Abbrechen“ verwirft den Entwurf, ohne Vorlagen zu verändern.',
         ],

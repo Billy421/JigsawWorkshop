@@ -1,3 +1,4 @@
+import { Intersect } from '../core/Intersect';
 import {
   TilePathMethod,
   TilePathMethodClassic,
@@ -11,7 +12,7 @@ export interface PathEditorCallbacks {
 }
 
 type EditorMode = 'simple' | 'advanced';
-type PreviewView = 'grid' | 'single';
+type PreviewView = 'grid2' | 'grid3' | 'single';
 type HighlightFeature =
   | 'excess'
   | 'variance'
@@ -61,7 +62,7 @@ export interface PreviewCornerInfo {
   ry: number;
 }
 
-export interface PreviewGrid2x2 {
+export interface PreviewGrid {
   tiles: Point[][];
   seams: PreviewGridSeam[];
   corners: Point[];
@@ -72,34 +73,38 @@ export interface PreviewGrid2x2 {
   dh: number;
 }
 
+export type PreviewGrid2x2 = PreviewGrid;
+
 /**
- * Generates a deterministic 2×2 block of interlocking puzzle pieces using the
+ * Generates a deterministic N×N block of interlocking puzzle pieces using the
  * same edge and vertex jitter rules as full puzzles.
  */
-export function buildPreviewGrid2x2(
+export function buildPreviewGrid(
   method: TilePathMethod,
   canvasSize: number,
-  seed: number
-): PreviewGrid2x2 {
+  seed: number,
+  count: number
+): PreviewGrid {
+  const n = Math.max(2, Math.trunc(count));
   return TilePathMethod.withSeed(seed, () => {
     const pad = 22;
     const usable = Math.max(80, canvasSize - pad * 2);
-    const w = Math.trunc(usable / 2);
+    const w = Math.trunc(usable / n);
     const h = w;
     const dw = Math.trunc((w / 2) * method.excess);
     const dh = Math.trunc((h / 2) * method.excess);
-    const ox = Math.trunc((canvasSize - w * 2) / 2);
-    const oy = Math.trunc((canvasSize - h * 2) / 2);
+    const ox = Math.trunc((canvasSize - w * n) / 2);
+    const oy = Math.trunc((canvasSize - h * n) / 2);
 
     const jitter = (d: number) => Math.trunc(d * TilePathMethod.rpm(0, method.variance));
 
-    // 3×3 grid vertices; outer borders stay straight on their outer axis
+    // (n+1)×(n+1) grid vertices; outer borders stay straight on their outer axis
     const v: Point[][] = [];
-    for (let gy = 0; gy <= 2; gy++) {
+    for (let gy = 0; gy <= n; gy++) {
       const row: Point[] = [];
-      for (let gx = 0; gx <= 2; gx++) {
-        const jx = gx === 0 || gx === 2 ? 0 : jitter(dw);
-        const jy = gy === 0 || gy === 2 ? 0 : jitter(dh);
+      for (let gx = 0; gx <= n; gx++) {
+        const jx = gx === 0 || gx === n ? 0 : jitter(dw);
+        const jy = gy === 0 || gy === n ? 0 : jitter(dh);
         row.push({ x: ox + gx * w + jx, y: oy + gy * h + jy });
       }
       v.push(row);
@@ -125,10 +130,44 @@ export function buildPreviewGrid2x2(
       return { start: a, end: b, points: pts, excessRect };
     };
 
-    const topMid = makeSeam(v[0][1], v[1][1], true, 0, 0);
-    const bottomMid = makeSeam(v[1][1], v[2][1], true, 0, 1);
-    const leftMid = makeSeam(v[1][0], v[1][1], false, 0, 0);
-    const rightMid = makeSeam(v[1][1], v[1][2], false, 1, 0);
+    // Vertical interior seams: vSeams[gy][gx] for gy = 0..n-1, gx = 0..n-2
+    const vSeams: PreviewGridSeam[][] = [];
+    for (let gy = 0; gy < n; gy++) {
+      const row: PreviewGridSeam[] = [];
+      for (let gx = 0; gx < n - 1; gx++) {
+        row.push(makeSeam(v[gy][gx + 1], v[gy + 1][gx + 1], true, gx, gy));
+      }
+      vSeams.push(row);
+    }
+
+    // Horizontal interior seams: hSeams[gy][gx] for gy = 0..n-2, gx = 0..n-1
+    // Retry on intersection with adjacent vertical seams, matching JigsawFactory.
+    const hSeams: PreviewGridSeam[][] = [];
+    for (let gy = 0; gy < n - 1; gy++) {
+      const row: PreviewGridSeam[] = [];
+      for (let gx = 0; gx < n; gx++) {
+        let seam: PreviewGridSeam;
+        let guard = 0;
+        let intersects = false;
+        do {
+          guard++;
+          seam = makeSeam(v[gy + 1][gx], v[gy + 1][gx + 1], false, gx, gy);
+          intersects = false;
+          if (gx > 0) {
+            intersects =
+              Intersect.pathsIntersect(seam.points, vSeams[gy][gx - 1].points) ||
+              Intersect.pathsIntersect(seam.points, vSeams[gy + 1][gx - 1].points);
+          }
+          if (!intersects && gx < n - 1) {
+            intersects =
+              Intersect.pathsIntersect(seam.points, vSeams[gy][gx].points) ||
+              Intersect.pathsIntersect(seam.points, vSeams[gy + 1][gx].points);
+          }
+        } while (intersects && guard < 50);
+        row.push(seam);
+      }
+      hSeams.push(row);
+    }
 
     const rev = (pts: Point[]) => [...pts].reverse();
     const join = (...segments: Point[][]): Point[] => {
@@ -139,25 +178,49 @@ export function buildPreviewGrid2x2(
       return out;
     };
 
-    // 4 interlocking tiles: TL, TR, BL, BR
-    const tl = join([v[0][0], v[0][1]], topMid.points, rev(leftMid.points), [v[1][0], v[0][0]]);
-    const tr = join([v[0][1], v[0][2]], [v[0][2], v[1][2]], rev(rightMid.points), rev(topMid.points));
-    const bl = join(leftMid.points, bottomMid.points, [v[2][1], v[2][0]], [v[2][0], v[1][0]]);
-    const br = join(rightMid.points, [v[1][2], v[2][2]], [v[2][2], v[2][1]], rev(bottomMid.points));
+    const tiles: Point[][] = [];
+    for (let gy = 0; gy < n; gy++) {
+      for (let gx = 0; gx < n; gx++) {
+        const top = gy === 0 ? [v[0][gx], v[0][gx + 1]] : hSeams[gy - 1][gx].points;
+        const right = gx === n - 1 ? [v[gy][n], v[gy + 1][n]] : vSeams[gy][gx].points;
+        const bottom = gy === n - 1 ? [v[n][gx + 1], v[n][gx]] : rev(hSeams[gy][gx].points);
+        const left = gx === 0 ? [v[gy + 1][0], v[gy][0]] : rev(vSeams[gy][gx - 1].points);
+        tiles.push(join(top, right, bottom, left));
+      }
+    }
 
-    const rx = Math.abs(dw * method.variance);
-    const ry = Math.abs(dh * method.variance);
-    const cornerInfos: PreviewCornerInfo[] = [
-      { actual: v[0][1], nominal: { x: ox + w, y: oy }, rx, ry: 0 },
-      { actual: v[1][0], nominal: { x: ox, y: oy + h }, rx: 0, ry },
-      { actual: v[1][1], nominal: { x: ox + w, y: oy + h }, rx, ry },
-      { actual: v[1][2], nominal: { x: ox + 2 * w, y: oy + h }, rx: 0, ry },
-      { actual: v[2][1], nominal: { x: ox + w, y: oy + 2 * h }, rx, ry: 0 },
-    ];
+    const seams: PreviewGridSeam[] = [];
+    for (let gy = 0; gy < n - 1; gy++) {
+      for (let gx = 0; gx < n; gx++) {
+        seams.push(hSeams[gy][gx]);
+      }
+    }
+    for (let gx = 0; gx < n - 1; gx++) {
+      for (let gy = 0; gy < n; gy++) {
+        seams.push(vSeams[gy][gx]);
+      }
+    }
+
+    const rxMax = Math.abs(dw * method.variance);
+    const ryMax = Math.abs(dh * method.variance);
+    const cornerInfos: PreviewCornerInfo[] = [];
+    for (let gy = 0; gy <= n; gy++) {
+      for (let gx = 0; gx <= n; gx++) {
+        const isOuterX = gx === 0 || gx === n;
+        const isOuterY = gy === 0 || gy === n;
+        if (isOuterX && isOuterY) continue;
+        cornerInfos.push({
+          actual: v[gy][gx],
+          nominal: { x: ox + gx * w, y: oy + gy * h },
+          rx: isOuterX ? 0 : rxMax,
+          ry: isOuterY ? 0 : ryMax,
+        });
+      }
+    }
 
     return {
-      tiles: [tl, tr, bl, br],
-      seams: [leftMid, rightMid, topMid, bottomMid],
+      tiles,
+      seams,
       corners: cornerInfos.map((c) => c.actual),
       cornerInfos,
       cellWidth: w,
@@ -166,6 +229,18 @@ export function buildPreviewGrid2x2(
       dh,
     };
   });
+}
+
+/**
+ * Generates a deterministic 2×2 block of interlocking puzzle pieces using the
+ * same edge and vertex jitter rules as full puzzles.
+ */
+export function buildPreviewGrid2x2(
+  method: TilePathMethod,
+  canvasSize: number,
+  seed: number
+): PreviewGrid2x2 {
+  return buildPreviewGrid(method, canvasSize, seed, 2);
 }
 
 function clamp01(v: number): number {
@@ -180,14 +255,15 @@ export class PathEditorModal {
   private readonly hoverHint = document.getElementById('path-hover-hint')!;
   private readonly fileJpt = document.getElementById('file-jpt') as HTMLInputElement;
 
-  private readonly viewGridBtn = document.getElementById('btn-path-view-grid') as HTMLButtonElement;
+  private readonly viewGrid2Btn = document.getElementById('btn-path-view-grid') as HTMLButtonElement;
+  private readonly viewGrid3Btn = document.getElementById('btn-path-view-grid3') as HTMLButtonElement;
   private readonly viewSingleBtn = document.getElementById('btn-path-view-single') as HTMLButtonElement;
   private readonly modeSimpleBtn = document.getElementById('btn-path-mode-simple') as HTMLButtonElement;
   private readonly modeAdvancedBtn = document.getElementById('btn-path-mode-advanced') as HTMLButtonElement;
 
   private draft: TilePathMethod = TilePathMethod.current.clone();
   private mode: EditorMode = 'simple';
-  private previewView: PreviewView = 'grid';
+  private previewView: PreviewView = 'grid2';
   private previewSeed = 12345;
   private activeHighlight: HighlightFeature = null;
 
@@ -259,8 +335,10 @@ export class PathEditorModal {
   }
 
   private syncViewButtons(): void {
-    this.viewGridBtn.classList.toggle('active', this.previewView === 'grid');
-    this.viewGridBtn.setAttribute('aria-pressed', String(this.previewView === 'grid'));
+    this.viewGrid2Btn.classList.toggle('active', this.previewView === 'grid2');
+    this.viewGrid2Btn.setAttribute('aria-pressed', String(this.previewView === 'grid2'));
+    this.viewGrid3Btn.classList.toggle('active', this.previewView === 'grid3');
+    this.viewGrid3Btn.setAttribute('aria-pressed', String(this.previewView === 'grid3'));
     this.viewSingleBtn.classList.toggle('active', this.previewView === 'single');
     this.viewSingleBtn.setAttribute('aria-pressed', String(this.previewView === 'single'));
   }
@@ -292,8 +370,14 @@ export class PathEditorModal {
     document.getElementById('btn-path-cancel')!.addEventListener('click', () => this.close());
     document.getElementById('btn-path-apply')!.addEventListener('click', () => this.applyAndClose());
 
-    this.viewGridBtn.addEventListener('click', () => {
-      this.previewView = 'grid';
+    this.viewGrid2Btn.addEventListener('click', () => {
+      this.previewView = 'grid2';
+      this.syncViewButtons();
+      this.drawPreview();
+    });
+
+    this.viewGrid3Btn.addEventListener('click', () => {
+      this.previewView = 'grid3';
       this.syncViewButtons();
       this.drawPreview();
     });
@@ -316,7 +400,7 @@ export class PathEditorModal {
       this.renderControls();
     });
 
-    this.presetSelect.addEventListener('change', () => {
+    const applySelectedPreset = () => {
       if (this.presetSelect.value === '__custom__') return;
       const idx = parseInt(this.presetSelect.value, 10);
       const style = Number.isFinite(idx) ? TilePathMethod.styles[idx] : undefined;
@@ -326,7 +410,26 @@ export class PathEditorModal {
         this.renderControls();
         this.drawPreview();
       }
-    });
+    };
+
+    this.presetSelect.addEventListener('change', applySelectedPreset);
+    this.presetSelect.addEventListener(
+      'wheel',
+      (e) => {
+        if (e.deltaY === 0 || this.presetSelect.options.length === 0) return;
+        e.preventDefault();
+        const dir = e.deltaY > 0 ? 1 : -1;
+        const nextIdx = Math.max(
+          0,
+          Math.min(this.presetSelect.options.length - 1, this.presetSelect.selectedIndex + dir)
+        );
+        if (nextIdx !== this.presetSelect.selectedIndex) {
+          this.presetSelect.selectedIndex = nextIdx;
+          applySelectedPreset();
+        }
+      },
+      { passive: false }
+    );
 
     document.getElementById('btn-path-random')!.addEventListener('click', () => {
       this.previewSeed = Math.floor(Math.random() * 0x7fffffff);
@@ -940,15 +1043,17 @@ export class PathEditorModal {
     const ctx = canvas.getContext('2d')!;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    if (this.previewView === 'grid') {
-      this.drawGridPreview(ctx, canvas.width);
+    if (this.previewView === 'grid2') {
+      this.drawGridPreview(ctx, canvas.width, 2);
+    } else if (this.previewView === 'grid3') {
+      this.drawGridPreview(ctx, canvas.width, 3);
     } else {
       this.drawSinglePreview(ctx, canvas.width, canvas.height);
     }
   }
 
-  private drawGridPreview(ctx: CanvasRenderingContext2D, size: number): void {
-    const grid = buildPreviewGrid2x2(this.draft, size, this.previewSeed);
+  private drawGridPreview(ctx: CanvasRenderingContext2D, size: number, count: number): void {
+    const grid = buildPreviewGrid(this.draft, size, this.previewSeed, count);
     const fills = [
       'rgba(76, 139, 245, 0.34)',
       'rgba(56, 189, 178, 0.30)',
@@ -967,13 +1072,14 @@ export class PathEditorModal {
       ctx.fillStyle = fills[i % fills.length];
       ctx.fill();
       ctx.strokeStyle = '#e6e9ef';
-      ctx.lineWidth = 1.75;
+      ctx.lineWidth = count >= 3 ? 1.5 : 1.75;
       ctx.lineJoin = 'round';
       ctx.stroke();
     }
 
     if (this.activeHighlight) {
-      this.drawHighlightOverlay(ctx, grid.seams[0], grid.seams, grid.cornerInfos, grid.dw, grid.dh);
+      const focusSeam = count >= 3 ? grid.seams[1] : grid.seams[0];
+      this.drawHighlightOverlay(ctx, focusSeam, grid.seams, grid.cornerInfos, grid.dw, grid.dh);
     }
     ctx.restore();
   }

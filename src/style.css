@@ -1433,6 +1433,7 @@ html, body, #app {
   padding: 5px 10px;
   border-radius: 4px;
   cursor: pointer;
+  white-space: nowrap;
   transition: background 0.15s ease, color 0.15s ease;
 }
 

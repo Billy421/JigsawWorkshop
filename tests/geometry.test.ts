@@ -14,7 +14,7 @@ import {
   computePreviewPlacements,
   generatePreviewShapes,
 } from '../src/ui/PiecesPreview';
-import { buildPreviewGrid2x2 } from '../src/ui/PathEditorModal';
+import { buildPreviewGrid, buildPreviewGrid2x2 } from '../src/ui/PathEditorModal';
 
 function pointInPolygon(p: Point, poly: readonly Point[]): boolean {
   let inside = false;
@@ -287,7 +287,7 @@ test('PiecesPreview generates valid shapes, preserves global PRNG, and lays out 
   }
 });
 
-test('TilePathMethod clone/equals and PathEditor 2x2 interlocking preview grid', () => {
+test('TilePathMethod clone/equals and PathEditor 2x2/3x3 interlocking preview grids', () => {
   const classic = TilePathMethodClassic.instance();
   const classicCopy = classic.clone();
   assert.notEqual(classicCopy, classic);
@@ -313,11 +313,27 @@ test('TilePathMethod clone/equals and PathEditor 2x2 interlocking preview grid',
 
     const gridB = buildPreviewGrid2x2(method, 320, 12345);
     assert.deepEqual(gridA.tiles, gridB.tiles, 'buildPreviewGrid2x2 must be deterministic for same seed');
+    assert.deepEqual(gridA, buildPreviewGrid(method, 320, 12345, 2), 'buildPreviewGrid2x2 must match buildPreviewGrid(..., 2)');
     assert.equal(gridA.tiles.length, 4);
     assert.equal(gridA.seams.length, 4);
     assert.equal(gridA.corners.length, 5);
     for (const tile of gridA.tiles) {
       assert.ok(tile.length >= 4, `${method.name} 2x2 preview tile must have a closed polygon`);
+    }
+
+    TilePathMethod.seedRandom(7777);
+    const grid3A = buildPreviewGrid(method, 320, 12345, 3);
+    const actualNext3 = TilePathMethod.r(0, 1);
+    assert.equal(actualNext3, expectedNext, 'buildPreviewGrid(3) must preserve global PRNG state');
+
+    const grid3B = buildPreviewGrid(method, 320, 12345, 3);
+    assert.deepEqual(grid3A.tiles, grid3B.tiles, 'buildPreviewGrid(3) must be deterministic for same seed');
+    assert.equal(grid3A.tiles.length, 9);
+    assert.equal(grid3A.seams.length, 12);
+    assert.equal(grid3A.corners.length, 12);
+    assert.equal(grid3A.cornerInfos.length, 12);
+    for (const tile of grid3A.tiles) {
+      assert.ok(tile.length >= 4, `${method.name} 3x3 preview tile must have a closed polygon`);
     }
   }
 });
