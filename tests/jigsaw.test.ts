@@ -292,6 +292,7 @@ test('Jigsaw captureState and restoreState support undo/redo of moves, box trans
   const topLeftTile = groups.map((g) => g.tiles[0]).find((t) => !t.left && !t.top)!;
   const rightTile = topLeftTile.right!;
   assert.ok(topLeftTile && rightTile);
+  assert.equal(topLeftTile.isWoodFinish, false);
 
   const origDx = topLeftTile.matrix.dx;
   const origDy = topLeftTile.matrix.dy;
@@ -376,6 +377,7 @@ test('Whimsy Woodcut puzzle builds graph topology, snaps, supports undo/redo, ed
 
     for (const t of allTiles) {
       assert.equal(t.isGraphTile, true);
+      assert.equal(t.isWoodFinish, true);
       assert.ok(t.edges && t.edges.length >= 3, 'Every graph tile must have >= 3 edges');
       for (const e of t.edges) {
         if (e.neighbor) {
@@ -436,6 +438,7 @@ test('Whimsy Woodcut puzzle builds graph topology, snaps, supports undo/redo, ed
     const restoredTiles = restoredGroups.flatMap((g) => g.tiles);
     assert.equal(restoredTiles.length, allTiles.length);
     assert.equal(restoredTiles.filter((t) => t.isWhimsy).length, whimsyTiles.length);
+    assert.ok(restoredTiles.every((t) => t.isWoodFinish));
     assert.ok(restoredTiles.some((t) => t.isWhimsy && t.edges!.some((e) => e.connected)));
   } finally {
     TilePathMethod.current = prevMethod;

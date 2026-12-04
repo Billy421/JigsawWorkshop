@@ -47,13 +47,41 @@ export class Sound {
     return this._ctx;
   }
 
-  public static click(volumeOverride?: number): void {
+  public static click(volumeOverride?: number, style: 'cardboard' | 'wood' = 'cardboard'): void {
     const rawVolume = volumeOverride !== undefined ? volumeOverride : Settings.instance.effectiveClickVolume;
     const volume = Number.isFinite(rawVolume) ? Math.max(0, Math.min(1, rawVolume)) : 0;
     if (volume <= 0) return;
 
     try {
       const ctx = this.getContext();
+      if (style === 'wood') {
+        const t0 = ctx.currentTime;
+        const bodyOsc = ctx.createOscillator();
+        const bodyGain = ctx.createGain();
+        bodyOsc.type = 'triangle';
+        bodyOsc.frequency.setValueAtTime(520, t0);
+        bodyOsc.frequency.exponentialRampToValueAtTime(250, t0 + 0.055);
+        bodyGain.gain.setValueAtTime(0.32 * volume, t0);
+        bodyGain.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.001 * volume), t0 + 0.06);
+        bodyOsc.connect(bodyGain);
+        bodyGain.connect(ctx.destination);
+        bodyOsc.start(t0);
+        bodyOsc.stop(t0 + 0.065);
+
+        const tapOsc = ctx.createOscillator();
+        const tapGain = ctx.createGain();
+        tapOsc.type = 'sine';
+        tapOsc.frequency.setValueAtTime(1180, t0);
+        tapOsc.frequency.exponentialRampToValueAtTime(620, t0 + 0.032);
+        tapGain.gain.setValueAtTime(0.16 * volume, t0);
+        tapGain.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.001 * volume), t0 + 0.035);
+        tapOsc.connect(tapGain);
+        tapGain.connect(ctx.destination);
+        tapOsc.start(t0);
+        tapOsc.stop(t0 + 0.04);
+        return;
+      }
+
       if (this._buffer) {
         const src = ctx.createBufferSource();
         const gain = ctx.createGain();

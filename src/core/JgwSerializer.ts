@@ -140,6 +140,9 @@ export function deserializeJgwData(
 
   if (version === 2) {
     const tileCount = r.readInt32();
+    if (tileCount < 0 || tileCount > 100000) {
+      throw new Error(`Invalid graph tile count: ${tileCount}`);
+    }
     const loaded: { tile: Tile; edgeRefs: GraphTileEdgeRef[] }[] = new Array(tileCount);
     for (let i = 0; i < tileCount; i++) {
       loaded[i] = Tile.deserializeGraph(r, groups, boxes, () => new TileGroup());

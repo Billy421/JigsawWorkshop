@@ -124,6 +124,8 @@ test('Settings clickVolume and clickMuted clamp values and drive Sound.click gai
 
     const gainValues: number[] = [];
     let bufferStarts = 0;
+    let oscStarts = 0;
+    const oscTypes: string[] = [];
     const fakeCtx = {
       state: 'running',
       currentTime: 0,
@@ -134,6 +136,22 @@ test('Settings clickVolume and clickMuted clamp values and drive Sound.click gai
         connect: () => {},
         start: () => { bufferStarts++; },
       }),
+      createOscillator: () => {
+        const osc = {
+          type: 'sine',
+          frequency: {
+            setValueAtTime: () => {},
+            exponentialRampToValueAtTime: () => {},
+          },
+          connect: () => {},
+          start: () => {
+            oscStarts++;
+            oscTypes.push(osc.type);
+          },
+          stop: () => {},
+        };
+        return osc;
+      },
       createGain: () => ({
         gain: {
           setValueAtTime: (v: number) => { gainValues.push(v); },
@@ -151,7 +169,9 @@ test('Settings clickVolume and clickMuted clamp values and drive Sound.click gai
       soundInternals._buffer = {};
 
       Sound.click();
+      Sound.click(undefined, 'wood');
       assert.equal(bufferStarts, 0);
+      assert.equal(oscStarts, 0);
       assert.equal(gainValues.length, 0);
 
       s.clickMuted = false;
@@ -159,10 +179,18 @@ test('Settings clickVolume and clickMuted clamp values and drive Sound.click gai
       assert.equal(bufferStarts, 1);
       assert.deepEqual(gainValues, [0.4]);
 
+      Sound.click(undefined, 'wood');
+      assert.equal(oscStarts, 2);
+      assert.deepEqual(oscTypes, ['triangle', 'sine']);
+      assert.ok(Math.abs(gainValues[1] - 0.32 * 0.4) < 1e-6);
+      assert.ok(Math.abs(gainValues[2] - 0.16 * 0.4) < 1e-6);
+
       s.clickVolume = 0;
       Sound.click();
+      Sound.click(undefined, 'wood');
       assert.equal(bufferStarts, 1);
-      assert.deepEqual(gainValues, [0.4]);
+      assert.equal(oscStarts, 2);
+      assert.equal(gainValues.length, 3);
     } finally {
       soundInternals._ctx = origCtx;
       soundInternals._buffer = origBuf;

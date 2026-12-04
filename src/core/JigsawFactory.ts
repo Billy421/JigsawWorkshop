@@ -197,6 +197,7 @@ export function buildNewJigsawData(
   }
 
   // Dimensions
+  const isWoodFinish = method instanceof TilePathMethodWoodcut;
   const tileW = w + 2 * dw;
   const tileH = h + 2 * dh;
   for (let y = 0; y < actualNy; y++) {
@@ -214,6 +215,7 @@ export function buildNewJigsawData(
         width: portion.width,
         height: portion.height,
       };
+      tile.isWoodFinish = isWoodFinish;
       tile.setDimensions(tileW, tileH, portion, destination);
       tile.triangulate();
     }

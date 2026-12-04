@@ -107,7 +107,7 @@ export class TileGroup {
     }
 
     if (drawCutLines) {
-      PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071);
+      PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071, this.tiles[0].isWoodFinish);
       for (const tile of this.tiles) {
         if (context.isVisible(tile.calculateBounds())) tile.drawDieCutOnly(context);
       }
@@ -313,7 +313,7 @@ export class TileGroup {
     while (angle < -Math.PI) angle += Math.PI * 2;
     if (Math.abs(angle) >= Math.PI * 0.45) return false;
 
-    Sound.click();
+    Sound.click(undefined, tile.isWoodFinish ? 'wood' : 'cardboard');
 
     tile.tileGroup.move(q1.x - p1.x, q1.y - p1.y);
     tile.tileGroup.rotate(q1.x, q1.y, (-angle * 180) / Math.PI);
@@ -366,7 +366,7 @@ export class TileGroup {
     const d2 = Math.hypot(tilePoints[tp2].x - tile2Points[t2p2].x, tilePoints[tp2].y - tile2Points[t2p2].y);
     if (d1 >= d || d2 >= d) return false;
 
-    Sound.click();
+    Sound.click(undefined, tile.isWoodFinish ? 'wood' : 'cardboard');
 
     const dx = tile2Points[t2p1].x - tilePoints[tp1].x;
     const dy = tile2Points[t2p1].y - tilePoints[tp1].y;

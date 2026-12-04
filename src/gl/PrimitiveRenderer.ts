@@ -84,6 +84,7 @@ export class PrimitiveRenderer {
   private static _dcDepthLoc: WebGLUniformLocation | null = null;
   private static _dcModelLoc: WebGLUniformLocation | null = null;
   private static _dcLightDirLoc: WebGLUniformLocation | null = null;
+  private static _dcWoodFinishLoc: WebGLUniformLocation | null = null;
   private static _dcVao: WebGLVertexArrayObject = null!;
   private static _dcVbo: WebGLBuffer = null!;
 
@@ -278,16 +279,35 @@ in float vIsInner;
 in float vAlphaScale;
 
 uniform vec2 uLightDir;
+uniform float uWoodFinish;
 out vec4 FragColor;
 
 void main() {
   float u = clamp(vIsInner, 0.0, 1.0);
   float d = clamp(dot(vWorldNormal, uLightDir), -1.0, 1.0);
+  float innerFade = 1.0 - u;
+
+  if (uWoodFinish >= 0.5) {
+    float seamFactor = clamp(1.0 - u / 0.36, 0.0, 1.0);
+    float seamAlpha = 0.62 * seamFactor * seamFactor;
+    float ambientAlpha = 0.22 * (1.0 - d * d) * innerFade;
+    float shadowAlpha = 0.62 * max(-d, 0.0) * innerFade;
+    float highlightShape = smoothstep(0.18, 0.42, u) * innerFade;
+    float highlightAlpha = 0.34 * max(d, 0.0) * highlightShape;
+
+    float darkAlpha = clamp(seamAlpha + shadowAlpha + ambientAlpha, 0.0, 0.84);
+    float net = highlightAlpha - darkAlpha;
+    if (net > 0.0) {
+      FragColor = vec4(vec3(1.0, 0.95, 0.85), net);
+    } else {
+      FragColor = vec4(vec3(0.16, 0.09, 0.04), -net);
+    }
+    return;
+  }
 
   float seamFactor = clamp(1.0 - u / 0.22, 0.0, 1.0);
   float seamAlpha = 0.20 * seamFactor * seamFactor;
 
-  float innerFade = 1.0 - u;
   float ambientAlpha = 0.18 * (1.0 - d * d) * innerFade;
 
   float shadowAlpha = 0.55 * max(-d, 0.0) * innerFade;
@@ -308,6 +328,7 @@ void main() {
     this._dcDepthLoc = gl.getUniformLocation(this._dcProgram, 'uDepth');
     this._dcModelLoc = gl.getUniformLocation(this._dcProgram, 'uModelRot');
     this._dcLightDirLoc = gl.getUniformLocation(this._dcProgram, 'uLightDir');
+    this._dcWoodFinishLoc = gl.getUniformLocation(this._dcProgram, 'uWoodFinish');
     this._dcVao = gl.createVertexArray()!;
     this._dcVbo = gl.createBuffer()!;
 
@@ -768,11 +789,13 @@ void main() {
   public static beginDieCutBatch(
     gl: WebGL2RenderingContext,
     lightDirX: number,
-    lightDirY: number
+    lightDirY: number,
+    woodFinish = false
   ): void {
     this.ensureInitialized(gl);
     gl.useProgram(this._dcProgram);
     gl.uniform2f(this._dcLightDirLoc, lightDirX, lightDirY);
+    gl.uniform1f(this._dcWoodFinishLoc, woodFinish ? 1.0 : 0.0);
   }
 
   public static drawDieCutBevelVaoBatched(
@@ -798,10 +821,11 @@ void main() {
     vao: WebGLVertexArrayObject,
     vertexCount: number,
     lightDirX: number,
-    lightDirY: number
+    lightDirY: number,
+    woodFinish = false
   ): void {
     if (vertexCount < 2) return;
-    this.beginDieCutBatch(gl, lightDirX, lightDirY);
+    this.beginDieCutBatch(gl, lightDirX, lightDirY, woodFinish);
     this.drawDieCutBevelVaoBatched(gl, mvp, modelMatrix, vao, vertexCount);
   }
 

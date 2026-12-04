@@ -2,7 +2,7 @@ import { Box } from './Box';
 import type { JigsawInitData } from './Jigsaw';
 import { Tile, TileEdge } from './Tile';
 import { TileGroup } from './TileGroup';
-import { TilePathMethod } from './TilePathMethod';
+import { TilePathMethod, TilePathMethodWoodcut } from './TilePathMethod';
 import { Matrix2D, Point, Rect } from './types';
 import { WHIMSY_SHAPES, transformWhimsyPolygon } from './WhimsyShapes';
 import type { PreviewCornerInfo, PreviewGrid, PreviewGridSeam } from '../ui/PathEditorModal';
@@ -617,6 +617,7 @@ export function buildWhimsyJigsawData(
 
     const tile = new Tile();
     tile.isWhimsy = cell.isWhimsy;
+    tile.isWoodFinish = method instanceof TilePathMethodWoodcut;
     tile.setDimensions(pw, ph, portion, destination);
     tiles[i] = tile;
 

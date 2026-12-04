@@ -124,7 +124,14 @@ export class JigsawRenderer {
           }
         }
         if (drawCutLines) {
-          PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071);
+          let isWood = false;
+          for (const g of liftedGroups) {
+            if (g.tiles.length > 0) {
+              isWood = g.tiles[0].isWoodFinish;
+              break;
+            }
+          }
+          PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071, isWood);
           for (const g of liftedGroups) {
             for (const t of g.tiles) {
               if (context.isVisible(t.calculateBounds())) t.drawDieCutOnly(context, 0);
@@ -224,7 +231,7 @@ export class JigsawRenderer {
     // Pass 2: Semi-transparent die-cut bevels clipped by upper tiles' depth
     if (drawCutLines) {
       gl.depthMask(false);
-      PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071);
+      PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071, tiles[0]?.isWoodFinish ?? false);
       for (let i = 0; i < count; i++) {
         tiles[i].drawDieCutOnly(context, depths[i]);
       }

@@ -43,6 +43,7 @@ export class Tile {
 
   public edges: TileEdge[] | null = null;
   public isWhimsy = false;
+  public isWoodFinish = false;
 
   public topLeft: Point = { x: 0, y: 0 };
   public bottomLeft: Point = { x: 0, y: 0 };
@@ -339,7 +340,7 @@ void main(void) {
       return;
     }
 
-    const bevelW = Math.max(1.0, this.tileSize * 0.035);
+    const bevelW = Math.max(1.0, this.tileSize * (this.isWoodFinish ? 0.022 : 0.035));
     const mesh = buildDieCutBevelMesh(this._polygon, bevelW);
     this._dieCutVertices = mesh.vertices;
     this._dieCutVertexCount = mesh.vertexCount;
@@ -487,7 +488,7 @@ void main(void) {
     this.drawTextureOnly(context, texture);
 
     if (drawCutLines && this._dieCutVertexCount > 0 && this._dieCutVAO) {
-      PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071);
+      PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071, this.isWoodFinish);
       this.drawDieCutOnly(context);
     }
 
@@ -858,6 +859,7 @@ void main(void) {
     w.writeInt32(this._width);
     w.writeInt32(this._height);
     w.writeBool(this.isWhimsy);
+    w.writeBool(this.isWoodFinish);
     w.writeInt32(edges.length);
 
     for (const edge of edges) {
@@ -899,10 +901,15 @@ void main(void) {
     const width = r.readInt32();
     const height = r.readInt32();
     const isWhimsy = r.readBool();
+    const isWoodFinish = r.readBool();
     const edgeCount = r.readInt32();
+    if (edgeCount < 0 || edgeCount > 10000) {
+      throw new Error(`Invalid graph tile edge count: ${edgeCount}`);
+    }
 
     const tile = new Tile();
     tile.isWhimsy = isWhimsy;
+    tile.isWoodFinish = isWoodFinish;
     const edges: TileEdge[] = new Array(edgeCount);
     const edgeRefs: GraphTileEdgeRef[] = new Array(edgeCount);
 
