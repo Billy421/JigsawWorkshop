@@ -3,7 +3,8 @@ import { Intersect } from './Intersect';
 import type { JigsawInitData } from './Jigsaw';
 import { Tile } from './Tile';
 import { TileGroup } from './TileGroup';
-import { TilePathMethod } from './TilePathMethod';
+import { TilePathMethod, TilePathMethodWoodcut } from './TilePathMethod';
+import { buildWhimsyJigsawData } from './WhimsyFactory';
 import { Matrix2D, Point, Rect } from './types';
 
 function fisherYatesShuffle<T>(arr: T[]): void {
@@ -25,6 +26,9 @@ export function buildNewJigsawData(
   shuffle = true
 ): JigsawInitData {
   const method = TilePathMethod.current;
+  if (method instanceof TilePathMethodWoodcut && method._whimsies) {
+    return buildWhimsyJigsawData(name, image, nx, ny, method, moveToGrid, rotate, shuffle);
+  }
   const actualNy = ny <= 0 ? Math.max(1, Math.trunc((nx * image.height) / image.width)) : ny;
   const w = Math.trunc(image.width / nx);
   const h = Math.trunc(image.height / actualNy);

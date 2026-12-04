@@ -116,6 +116,7 @@ export abstract class TilePathMethod {
       'Billy.jpt',
       'Wentworth.jpt',
       'Liberty.jpt',
+      'Whimsies.jpt',
       'Arrows.jpt',
       'Blocks.jpt',
       'Crumpled.jpt',
@@ -634,6 +635,7 @@ export class TilePathMethodWoodcut extends TilePathMethod {
   public _curl = 0.55;
   public _doubleChance = 0.5;
   public _wave = 0.45;
+  public _whimsies = false;
   public _interpolations = 5;
   public _interpolationDistance = 1 / 3;
 
@@ -662,6 +664,7 @@ export class TilePathMethodWoodcut extends TilePathMethod {
     this._curl = 0.55;
     this._doubleChance = 0.5;
     this._wave = 0.45;
+    this._whimsies = false;
     this._interpolations = 5;
     this._interpolationDistance = 1 / 3;
   }
@@ -680,6 +683,7 @@ export class TilePathMethodWoodcut extends TilePathMethod {
     m._curl = this._curl;
     m._doubleChance = this._doubleChance;
     m._wave = this._wave;
+    m._whimsies = this._whimsies;
     m._interpolations = this._interpolations;
     m._interpolationDistance = this._interpolationDistance;
     return m;
@@ -837,7 +841,8 @@ export class TilePathMethodWoodcut extends TilePathMethod {
   }
 
   public serializeXml(): string {
-    return `<Woodcut variance="${this._variance}" excess="${this._excess}" middle="${this._middle}" heightMin="${this._heightMin}" heightMax="${this._heightMax}" breadthMin="${this._breadthMin}" breadthMax="${this._breadthMax}" waistMin="${this._waistMin}" waistMax="${this._waistMax}" curl="${this._curl}" doubleChance="${this._doubleChance}" wave="${this._wave}" interpolations="${this._interpolations}" interpolationDistance="${this._interpolationDistance}" />`;
+    const whimsiesAttr = this._whimsies ? ' whimsies="true"' : '';
+    return `<Woodcut variance="${this._variance}" excess="${this._excess}" middle="${this._middle}" heightMin="${this._heightMin}" heightMax="${this._heightMax}" breadthMin="${this._breadthMin}" breadthMax="${this._breadthMax}" waistMin="${this._waistMin}" waistMax="${this._waistMax}" curl="${this._curl}" doubleChance="${this._doubleChance}" wave="${this._wave}" interpolations="${this._interpolations}" interpolationDistance="${this._interpolationDistance}"${whimsiesAttr} />`;
   }
 
   public static fromElement(el: Element): TilePathMethodWoodcut {
@@ -855,6 +860,7 @@ export class TilePathMethodWoodcut extends TilePathMethod {
     m._curl = parseAttrFloat(el, 'curl', m._curl);
     m._doubleChance = parseAttrFloat(el, 'doubleChance', m._doubleChance);
     m._wave = parseAttrFloat(el, 'wave', m._wave);
+    m._whimsies = el.getAttribute('whimsies')?.toLowerCase() === 'true';
     m._interpolations = parseAttrInt(el, 'interpolations', m._interpolations);
     m._interpolationDistance = parseAttrFloat(el, 'interpolationDistance', m._interpolationDistance);
     return m;

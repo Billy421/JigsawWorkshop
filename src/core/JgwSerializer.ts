@@ -1,7 +1,7 @@
 import { BinaryReader, BinaryWriter } from './BinaryIO';
 import { Box } from './Box';
 import type { Jigsaw, JigsawInitData } from './Jigsaw';
-import { Tile } from './Tile';
+import { GraphTileEdgeRef, Tile } from './Tile';
 import { TileGroup } from './TileGroup';
 import { Matrix2D } from './types';
 
@@ -21,7 +21,39 @@ export function serializeJgw(jigsaw: Jigsaw): Uint8Array {
     boxIndex++;
   }
 
-  let topLeft = tileMap.keys().next().value as Tile;
+  const allTiles = Array.from(tileMap.keys());
+  if (allTiles.length > 0 && allTiles[0].isGraphTile) {
+    const estimatedBytes = Math.max(65536, allTiles.length * 1024);
+    const w = new BinaryWriter(estimatedBytes);
+    w.writeString('Version');
+    w.writeInt32(2);
+    w.writeString(jigsaw.pictureName);
+    w.writeInt32(jigsaw.nx);
+    w.writeInt32(jigsaw.ny);
+    w.writeInt32(jigsaw.width);
+    w.writeInt32(jigsaw.height);
+
+    const m = jigsaw.matrix;
+    w.writeFloat32(m.m11);
+    w.writeFloat32(m.m12);
+    w.writeFloat32(m.m21);
+    w.writeFloat32(m.m22);
+    w.writeFloat32(m.dx);
+    w.writeFloat32(m.dy);
+
+    w.writeInt32(allTiles.length);
+    const tileIndexMap = new Map<Tile, number>();
+    for (let i = 0; i < allTiles.length; i++) {
+      tileIndexMap.set(allTiles[i], i);
+    }
+    for (const tile of allTiles) {
+      const info = tileMap.get(tile)!;
+      tile.serializeGraph(w, info.group, info.box, tileIndexMap);
+    }
+    return w.toUint8Array();
+  }
+
+  let topLeft = allTiles[0] as Tile;
   while (topLeft.top) topLeft = topLeft.top;
   while (topLeft.left) topLeft = topLeft.left;
 
@@ -106,18 +138,36 @@ export function deserializeJgwData(
   const dy = r.readFloat32();
   const matrix = new Matrix2D(m11, m12, m21, m22, dx, dy);
 
-  const tiles: Tile[] = [];
-  for (let i = 0; i < nx * ny; i++) {
-    tiles.push(Tile.deserialize(r, groups, boxes, () => new TileGroup()));
-  }
+  if (version === 2) {
+    const tileCount = r.readInt32();
+    const loaded: { tile: Tile; edgeRefs: GraphTileEdgeRef[] }[] = new Array(tileCount);
+    for (let i = 0; i < tileCount; i++) {
+      loaded[i] = Tile.deserializeGraph(r, groups, boxes, () => new TileGroup());
+    }
+    for (let i = 0; i < tileCount; i++) {
+      const { tile, edgeRefs } = loaded[i];
+      const edges = tile.edges!;
+      for (let j = 0; j < edges.length; j++) {
+        const ref = edgeRefs[j];
+        edges[j].neighbor = ref.neighborIndex >= 0 ? loaded[ref.neighborIndex].tile : null;
+        edges[j].neighborEdgeIndex = ref.neighborEdgeIndex >= 0 ? ref.neighborEdgeIndex : undefined;
+      }
+      tile.triangulate();
+    }
+  } else {
+    const tiles: Tile[] = [];
+    for (let i = 0; i < nx * ny; i++) {
+      tiles.push(Tile.deserialize(r, groups, boxes, () => new TileGroup()));
+    }
 
-  for (let t = 0; t < tiles.length; t++) {
-    const tile = tiles[t];
-    if (t >= nx) tile.top = tiles[t - nx];
-    if (t < tiles.length - nx) tile.bottom = tiles[t + nx];
-    if (t % nx !== 0) tile.left = tiles[t - 1];
-    if (t % nx !== nx - 1) tile.right = tiles[t + 1];
-    tile.triangulate();
+    for (let t = 0; t < tiles.length; t++) {
+      const tile = tiles[t];
+      if (t >= nx) tile.top = tiles[t - nx];
+      if (t < tiles.length - nx) tile.bottom = tiles[t + nx];
+      if (t % nx !== 0) tile.left = tiles[t - 1];
+      if (t % nx !== nx - 1) tile.right = tiles[t + 1];
+      tile.triangulate();
+    }
   }
 
   const groupList: TileGroup[] = [];

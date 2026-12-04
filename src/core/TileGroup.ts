@@ -264,6 +264,16 @@ export class TileGroup {
   public checkMatch(jigsaw: Jigsaw): boolean {
     const d = ((jigsaw.width + jigsaw.height) / 2) * 0.6;
     for (const tile of this.tiles) {
+      if (tile.edges) {
+        for (const edge of tile.edges) {
+          if (edge.connected || !edge.neighbor || edge.neighborEdgeIndex === undefined) continue;
+          if (this.checkMatchGraphEdge(jigsaw, tile, edge.path, edge.neighbor, edge.neighborEdgeIndex, d)) {
+            return true;
+          }
+        }
+        continue;
+      }
+
       const tilePoints = tile.getCornerPoints();
 
       if (!tile.leftConnected && this.checkMatchSide(jigsaw, tile, tilePoints, tile.left, 0, 3, 1, 2, d)) return true;
@@ -272,6 +282,70 @@ export class TileGroup {
       if (!tile.bottomConnected && this.checkMatchSide(jigsaw, tile, tilePoints, tile.bottom, 3, 2, 0, 1, d)) return true;
     }
     return false;
+  }
+
+  private checkMatchGraphEdge(
+    jigsaw: Jigsaw,
+    tile: Tile,
+    myPath: Point[],
+    tile2: Tile,
+    otherEdgeIdx: number,
+    d: number
+  ): boolean {
+    const otherEdge = tile2.edges?.[otherEdgeIdx];
+    if (!otherEdge || myPath.length < 2 || otherEdge.path.length < 2) return false;
+
+    const p1 = tile.matrix.transformPoint(myPath[0]);
+    const p2 = tile.matrix.transformPoint(myPath[myPath.length - 1]);
+    const q1 = tile2.matrix.transformPoint(otherEdge.path[otherEdge.path.length - 1]);
+    const q2 = tile2.matrix.transformPoint(otherEdge.path[0]);
+
+    const d1 = Math.hypot(p1.x - q1.x, p1.y - q1.y);
+    const d2 = Math.hypot(p2.x - q2.x, p2.y - q2.y);
+    if (d1 >= d || d2 >= d) return false;
+
+    const v1x = p1.x - p2.x;
+    const v1y = p1.y - p2.y;
+    const v2x = q1.x - q2.x;
+    const v2y = q1.y - q2.y;
+    let angle = Math.atan2(v1y, v1x) - Math.atan2(v2y, v2x);
+    while (angle > Math.PI) angle -= Math.PI * 2;
+    while (angle < -Math.PI) angle += Math.PI * 2;
+    if (Math.abs(angle) >= Math.PI * 0.45) return false;
+
+    Sound.click();
+
+    tile.tileGroup.move(q1.x - p1.x, q1.y - p1.y);
+    tile.tileGroup.rotate(q1.x, q1.y, (-angle * 180) / Math.PI);
+
+    for (const tile1 of this.tiles) {
+      if (!tile1.edges) continue;
+      for (const e of tile1.edges) {
+        if (e.neighbor && tile2.tileGroup.contains(e.neighbor)) {
+          e.connected = true;
+          if (e.neighborEdgeIndex !== undefined && e.neighbor.edges?.[e.neighborEdgeIndex]) {
+            e.neighbor.edges[e.neighborEdgeIndex].connected = true;
+          }
+        }
+      }
+    }
+
+    jigsaw.decreaseTileGroupsLeft();
+
+    if (this.box) this.box.removeTileGroup(this);
+    if (tile2.tileGroup.box) tile2.tileGroup.box.removeTileGroup(this);
+
+    jigsaw.removeTileGroup(this);
+
+    const tilesCopy = [...this.tiles];
+    for (const tile1 of tilesCopy) {
+      tile1.tileGroup = null as unknown as TileGroup;
+      tile2.tileGroup.addTile(tile1);
+    }
+    tile2.tileGroup.syncTileMatrices();
+
+    jigsaw.sendToBack(tile2.tileGroup);
+    return true;
   }
 
   private checkMatchSide(

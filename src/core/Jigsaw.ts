@@ -23,8 +23,8 @@ export interface JigsawInitData {
 
 export interface JigsawGroupSnapshot {
   readonly tiles: readonly Tile[];
-  /** 4-bit connection mask per tile: bit 0 = left, 1 = right, 2 = top, 3 = bottom */
-  readonly connections: Uint8Array;
+  /** Connection bitmask per tile (4-bit for grid tiles, up to 31-bit for graph tiles) */
+  readonly connections: Uint32Array;
   /** 1..9 for box index, 0 for loose on table */
   readonly boxIndex: number;
   /** Canonical transform matrix of tiles[0] */
@@ -279,10 +279,7 @@ export class Jigsaw {
       tileGroup = groups[(i + s) % count];
       const candidates: Tile[] = [];
       for (const tile of tileGroup.tiles) {
-        if (!tile.leftConnected && tile.left) candidates.push(tile.left);
-        if (!tile.rightConnected && tile.right) candidates.push(tile.right);
-        if (!tile.topConnected && tile.top) candidates.push(tile.top);
-        if (!tile.bottomConnected && tile.bottom) candidates.push(tile.bottom);
+        candidates.push(...tile.getUnconnectedNeighbors());
       }
       if (candidates.length > 0) {
         neighbor = candidates[Math.floor(Math.random() * candidates.length)];
@@ -443,7 +440,7 @@ export class Jigsaw {
     for (const tg of this._tileGroups) {
       if (tg.tiles.length > 1) continue;
       const tile = tg.tiles[0];
-      if (tile.left && tile.right && tile.top && tile.bottom) continue;
+      if (!tile.isBorderTile) continue;
       edgeGroups.push(tg);
     }
     if (edgeGroups.length === 0) return false;
@@ -500,14 +497,9 @@ export class Jigsaw {
       const tiles = tg.tiles;
       const count = tiles.length;
       if (count === 0) return;
-      const connections = new Uint8Array(count);
+      const connections = new Uint32Array(count);
       for (let i = 0; i < count; i++) {
-        const t = tiles[i];
-        connections[i] =
-          (t.leftConnected ? 1 : 0) |
-          (t.rightConnected ? 2 : 0) |
-          (t.topConnected ? 4 : 0) |
-          (t.bottomConnected ? 8 : 0);
+        connections[i] = tiles[i].getConnectionMask();
       }
       const m = tiles[0].matrix;
       groups.push({
@@ -548,11 +540,7 @@ export class Jigsaw {
       const tg = new TileGroup();
       for (let i = 0; i < gs.tiles.length; i++) {
         const tile = gs.tiles[i];
-        const conn = gs.connections[i];
-        tile.leftConnected = (conn & 1) !== 0;
-        tile.rightConnected = (conn & 2) !== 0;
-        tile.topConnected = (conn & 4) !== 0;
-        tile.bottomConnected = (conn & 8) !== 0;
+        tile.setConnectionMask(gs.connections[i]);
         tile.tileGroup = null as unknown as TileGroup;
         tg.addTile(tile);
       }

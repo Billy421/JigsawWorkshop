@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BinaryReader, BinaryWriter } from '../src/core/BinaryIO';
 import { Bounds } from '../src/core/Bounds';
+import { buildDieCutBevelMesh } from '../src/core/DieCutBevel';
 import { Jigsaw } from '../src/core/Jigsaw';
 import { UndoHistory } from '../src/core/UndoHistory';
 import type { TileGroup } from '../src/core/TileGroup';
-import { TilePathMethod } from '../src/core/TilePathMethod';
+import { TilePathMethod, TilePathMethodWoodcut } from '../src/core/TilePathMethod';
 
 test('Jigsaw.peekPictureName reads v1 and v0 .jgw headers and handles corrupt buffers', () => {
   const w1 = new BinaryWriter();
@@ -356,4 +357,87 @@ test('Jigsaw captureState and restoreState support undo/redo of moves, box trans
   assert.equal(topLeftTile.rightConnected, true);
   assert.equal(rightTile.leftConnected, true);
   assert.equal(topLeftTile.tileGroup, rightTile.tileGroup);
+});
+
+test('Whimsy Woodcut puzzle builds graph topology, snaps, supports undo/redo, edge sorting, and .jgw v2 round-trip', () => {
+  const prevMethod = TilePathMethod.current;
+  const whimsyMethod = TilePathMethodWoodcut.instance().clone();
+  whimsyMethod._whimsies = true;
+  TilePathMethod.current = whimsyMethod;
+
+  try {
+    const fakeCanvas = { width: 600, height: 500 } as unknown as HTMLCanvasElement;
+    const jigsaw = Jigsaw.createNew('whimsy.jpg', fakeCanvas, 6, 5, false, false, false);
+    const groups = (jigsaw as unknown as { _tileGroups: TileGroup[] })._tileGroups;
+    const allTiles = groups.map((g) => g.tiles[0]);
+
+    const whimsyTiles = allTiles.filter((t) => t.isWhimsy);
+    assert.ok(whimsyTiles.length >= 1, 'Expected at least 1 whimsy tile in 6x5 puzzle');
+
+    for (const t of allTiles) {
+      assert.equal(t.isGraphTile, true);
+      assert.ok(t.edges && t.edges.length >= 3, 'Every graph tile must have >= 3 edges');
+      for (const e of t.edges) {
+        if (e.neighbor) {
+          assert.ok(e.neighborEdgeIndex !== undefined);
+          const back = e.neighbor.edges?.[e.neighborEdgeIndex];
+          assert.ok(back && back.neighbor === t, 'Neighbor edge symmetry must hold');
+        }
+      }
+      const poly = (t as unknown as { _polygon: { x: number; y: number }[] })._polygon;
+      const bevel = buildDieCutBevelMesh(poly, 3.5);
+      assert.ok(bevel.vertexCount >= 3 && bevel.vertexCount % 3 === 0);
+    }
+
+    // Snap the whimsy tile to one of its sector neighbors
+    const whimsy = whimsyTiles[0];
+    const firstNeighbor = whimsy.getUnconnectedNeighbors()[0];
+    assert.ok(firstNeighbor);
+    const initialCount = jigsaw.getTileGroupsLeft();
+
+    const history = new UndoHistory<ReturnType<Jigsaw['captureState']>>(50);
+    history.push(jigsaw.captureState());
+    const wMat = whimsy.tileGroup.getPuzzleMatrix();
+    firstNeighbor.setMatrixFromPuzzleMatrix(wMat);
+    firstNeighbor.tileGroup.invalidatePuzzleMatrix();
+    firstNeighbor.tileGroup.move(0.5, 0.5);
+    assert.equal(firstNeighbor.tileGroup.checkMatch(jigsaw), true);
+    assert.equal(jigsaw.getTileGroupsLeft(), initialCount - 1);
+    assert.equal(whimsy.tileGroup, firstNeighbor.tileGroup);
+
+    // Undo and redo the graph snap
+    jigsaw.restoreState(history.undo(jigsaw.captureState())!);
+    assert.equal(jigsaw.getTileGroupsLeft(), initialCount);
+    assert.notEqual(whimsy.tileGroup, firstNeighbor.tileGroup);
+
+    jigsaw.restoreState(history.redo(jigsaw.captureState())!);
+    assert.equal(jigsaw.getTileGroupsLeft(), initialCount - 1);
+    assert.equal(whimsy.tileGroup, firstNeighbor.tileGroup);
+
+    // Move border tiles to box 9 (the whimsy tile itself is interior and must stay on the table)
+    assert.equal(jigsaw.moveEdgeTilesToBox(9), true);
+    const box9Count = jigsaw.getBoxCounts()[8];
+    assert.ok(box9Count > 0);
+    assert.equal(whimsy.tileGroup.box, null);
+
+    // .jgw version 2 round-trip
+    const bytes = jigsaw.serialize();
+    assert.equal(Jigsaw.peekPictureName(bytes.buffer as ArrayBuffer), 'whimsy.jpg');
+    const reader = new BinaryReader(bytes.buffer as ArrayBuffer);
+    assert.equal(reader.readString(), 'Version');
+    assert.equal(reader.readInt32(), 2);
+
+    const restored = Jigsaw.deserialize('whimsy.jgw', bytes.buffer as ArrayBuffer, fakeCanvas).jigsaw;
+    assert.equal(restored.getBoxCounts()[8], box9Count);
+    assert.equal(restored.getTileGroupsLeft(), jigsaw.getTileGroupsLeft());
+    const restoredGroups = Array.from(
+      (restored as unknown as { allTileGroups(): Iterable<TileGroup> }).allTileGroups()
+    );
+    const restoredTiles = restoredGroups.flatMap((g) => g.tiles);
+    assert.equal(restoredTiles.length, allTiles.length);
+    assert.equal(restoredTiles.filter((t) => t.isWhimsy).length, whimsyTiles.length);
+    assert.ok(restoredTiles.some((t) => t.isWhimsy && t.edges!.some((e) => e.connected)));
+  } finally {
+    TilePathMethod.current = prevMethod;
+  }
 });

@@ -47,7 +47,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
         ],
         bullets: [
           'Name: Vergib einen beliebigen Titel für deine Bibliothek.',
-          'Stil / Form: Wähle eine der integrierten Stanzformen (z. B. Ravensburger, Schmidt, Wentworth, Octagon, Triangles) und prüfe die Live-Teile-Vorschau. Mit „↻ Neu“ würfelst du neue Beispielformen, Positionen und Drehwinkel, mit „Form…“ passt du die Stanzform im Editor an.',
+          'Stil / Form: Wähle eine der integrierten Stanzformen (z. B. Ravensburger, Schmidt, Wentworth, Whimsies, Octagon, Triangles) und prüfe die Live-Teile-Vorschau. Mit „↻ Neu“ würfelst du neue Beispielformen, Positionen und Drehwinkel, mit „Form…“ passt du die Stanzform im Editor an.',
           'Teileanzahl: Stelle per Schieberegler die gewünschte Größe ein. Die Auflösungsanzeige informiert dich, ob die Bildschärfe für die gewählte Teilezahl ausreicht.',
           'Optionen: „Im Raster anordnen“ legt die Teile ordentlich nebeneinander statt auf einen Haufen; „Teile zufällig drehen“ erhöht den Schwierigkeitsgrad.',
         ],
@@ -254,7 +254,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     icon: '🧩',
     title: 'Stanzformen & Extras',
     subtitle: 'Form-Editor, .jpt-Vorlagen und erweiterte Optionen',
-    keywords: ['stanzform', 'stil', 'editor', 'jpt', 'classic', 'woodcut', 'one point', 'wentworth', 'liberty', 'holzschnitt', 'vorlage', 'einfach', 'erweitert', 'verbund', '2x2', '3x3', 'cheat', 'hinweis', 'ränder', 'ausrichten', 'farben', 'perf', 'debug', 'bounds', 'unterlage', 'hintergrund', 'filz', 'holz', 'leinen', 'vignette', 'kontrast'],
+    keywords: ['stanzform', 'stil', 'editor', 'jpt', 'classic', 'woodcut', 'one point', 'wentworth', 'liberty', 'whimsies', 'figurenteile', 'voronoi', 'holzschnitt', 'vorlage', 'einfach', 'erweitert', 'verbund', '2x2', '3x3', 'cheat', 'hinweis', 'ränder', 'ausrichten', 'farben', 'perf', 'debug', 'bounds', 'unterlage', 'hintergrund', 'filz', 'holz', 'leinen', 'vignette', 'kontrast'],
     blocks: [
       {
         heading: 'Stanzform-Editor (.jpt)',
@@ -262,7 +262,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
           'Über den Button „Form…“ im „Neues Puzzle“-Dialog kannst du die Geometrie der Puzzleteile frei gestalten:',
         ],
         bullets: [
-          'Vorlage & Ansichtsmodus: Wähle direkt eine eingebaute Vorlage als Ausgangspunkt (auch bequem per Mausrad über dem Auswahlfeld) und wechsle zwischen „Einfach“ (kompakte Regler für Kantenverlauf, Nasengröße, Unregelmäßigkeit, Einschnürung & Variation) und „Erweitert“ (alle Feinparameter inkl. Von–Bis-Bereichsreglern und Algorithmus-Wahl Classic / Woodcut / One Point).',
+          'Vorlage & Ansichtsmodus: Wähle direkt eine eingebaute Vorlage als Ausgangspunkt (auch bequem per Mausrad über dem Auswahlfeld) und wechsle zwischen „Einfach“ (kompakte Regler für Kantenverlauf, Nasengröße, Unregelmäßigkeit, Einschnürung & Variation) und „Erweitert“ (alle Feinparameter inkl. Von–Bis-Bereichsreglern und Algorithmus-Wahl Classic / Woodcut / One Point sowie optionalen Whimsy-Figurenteilen im freien Voronoi-Netz).',
           'Live-Vorschau: Schalte zwischen „3×3 Verbund“ (Standard, inkl. vollständigem Mittelteil), „2×2 Verbund“ und „Einzelteil“ um. Fährst du über einen Regler, wird der betroffene Bereich direkt in der Vorschau hervorgehoben.',
           'Vorlagen teilen: Mit „Export .jpt“ speicherst du deine eigene Stanzform als XML-Datei, mit „Import .jpt“ lädst du bestehende Vorlagen.',
           'Sicher testen: „Neu würfeln“ zeigt eine neue Zufallsvariante, „Standard“ setzt den Entwurf zurück. Änderungen gelten erst nach „Übernehmen“ – „Abbrechen“ verwirft den Entwurf, ohne Vorlagen zu verändern.',

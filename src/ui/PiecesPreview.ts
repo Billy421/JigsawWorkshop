@@ -1,5 +1,6 @@
 import { BoundingCircle } from '../core/BoundingCircle';
-import { TilePathMethod } from '../core/TilePathMethod';
+import { TilePathMethod, TilePathMethodWoodcut } from '../core/TilePathMethod';
+import { WHIMSY_SHAPES, transformWhimsyPolygon } from '../core/WhimsyShapes';
 import { Circle, Point } from '../core/types';
 
 export const PREVIEW_ROWS = 3;
@@ -57,8 +58,26 @@ export function generatePreviewShapes(
 ): PreviewPieceShape[] {
   return TilePathMethod.withSeed(shapeSeed, () => {
     const shapes: PreviewPieceShape[] = [];
+    const useWhimsies = method instanceof TilePathMethodWoodcut && method._whimsies;
+    const whimsyStride = useWhimsies ? Math.max(2, Math.floor(count / 4)) : 0;
+    const shapeOffset = Math.floor(TilePathMethod.r(0, WHIMSY_SHAPES.length));
+    let whimsySlot = 0;
+
     for (let i = 0; i < count; i++) {
-      const polygon = method.getPolygon(PREVIEW_VIRTUAL_SIZE, PREVIEW_VIRTUAL_SIZE);
+      let polygon: Point[];
+      if (useWhimsies && whimsyStride > 0 && i % whimsyStride === 1 && whimsySlot < 4) {
+        const def = WHIMSY_SHAPES[(shapeOffset + whimsySlot) % WHIMSY_SHAPES.length];
+        whimsySlot++;
+        polygon = transformWhimsyPolygon(
+          def,
+          PREVIEW_VIRTUAL_SIZE * 0.5,
+          PREVIEW_VIRTUAL_SIZE * 0.5,
+          PREVIEW_VIRTUAL_SIZE * 0.44,
+          TilePathMethod.rpm(0, 0.25)
+        );
+      } else {
+        polygon = method.getPolygon(PREVIEW_VIRTUAL_SIZE, PREVIEW_VIRTUAL_SIZE);
+      }
       const boundingCircle = BoundingCircle.compute(polygon);
       shapes.push({ polygon, boundingCircle });
     }

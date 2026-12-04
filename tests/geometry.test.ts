@@ -9,6 +9,7 @@ import {
   TilePathMethodOnePoint,
   TilePathMethodWoodcut,
 } from '../src/core/TilePathMethod';
+import { WHIMSY_SHAPES, isStrictlyStarShaped, transformWhimsyPolygon } from '../src/core/WhimsyShapes';
 import { Point } from '../src/core/types';
 import {
   PREVIEW_COLS,
@@ -355,7 +356,7 @@ test('Manufacturer .jpt presets are registered and define valid bevel/preview ge
   const tilePathSource = readFileSync(resolve(process.cwd(), 'src/core/TilePathMethod.ts'), 'utf8');
   assert.ok(!tilePathSource.includes("'Classic.jpt'"), 'Classic.jpt must be removed from TilePathMethod.loadBuiltInStyles');
   assert.ok(!tilePathSource.includes("'NewDefault.jpt'"), 'NewDefault.jpt must be removed from TilePathMethod.loadBuiltInStyles');
-  const presets = ['Ravensburger.jpt', 'Schmidt.jpt', 'Clementoni.jpt', 'Educa.jpt', 'Jumbo.jpt', 'Billy.jpt', 'Wentworth.jpt', 'Liberty.jpt'];
+  const presets = ['Ravensburger.jpt', 'Schmidt.jpt', 'Clementoni.jpt', 'Educa.jpt', 'Jumbo.jpt', 'Billy.jpt', 'Wentworth.jpt', 'Liberty.jpt', 'Whimsies.jpt'];
 
   for (const file of presets) {
     assert.ok(tilePathSource.includes(`'${file}'`), `${file} must be registered in TilePathMethod.loadBuiltInStyles`);
@@ -388,6 +389,7 @@ test('Manufacturer .jpt presets are registered and define valid bevel/preview ge
       w._curl = num('curl');
       w._doubleChance = num('doubleChance');
       w._wave = num('wave');
+      w._whimsies = attrs.get('whimsies')?.toLowerCase() === 'true';
       w._interpolations = Math.trunc(num('interpolations'));
       w._interpolationDistance = num('interpolationDistance');
       method = w;
@@ -430,8 +432,16 @@ test('Manufacturer .jpt presets are registered and define valid bevel/preview ge
     assert.equal(method.serializeXml(), xml, `${file} round-trip XML mismatch`);
 
     const grid3 = buildPreviewGrid(method, 320, 12345, 3);
-    assert.equal(grid3.tiles.length, 9);
-    assert.equal(grid3.seams.length, 12);
+    if (method instanceof TilePathMethodWoodcut && method._whimsies) {
+      assert.ok(grid3.tiles.length >= 6, `${file} 3x3 whimsy preview should generate tiles`);
+      assert.ok(grid3.seams.length >= 2, `${file} 3x3 whimsy preview should generate seams`);
+      for (const tile of grid3.tiles) {
+        assertValidNonOverlappingBevel(tile, 4.5, `${file}-preview-tile`);
+      }
+    } else {
+      assert.equal(grid3.tiles.length, 9);
+      assert.equal(grid3.seams.length, 12);
+    }
     for (const tile of grid3.tiles) {
       assert.ok(tile.length >= 4, `${file} 3x3 preview tile must have a closed polygon`);
     }
@@ -441,5 +451,22 @@ test('Manufacturer .jpt presets are registered and define valid bevel/preview ge
       const poly = method.getPolygon(180, 180);
       assertValidNonOverlappingBevel(poly, 6.3, `${file}-sample-${sample}`);
     }
+  }
+});
+
+test('WHIMSY_SHAPES silhouettes are strictly star-shaped, clockwise, and produce valid bevels', () => {
+  assert.ok(WHIMSY_SHAPES.length >= 8);
+  for (const shape of WHIMSY_SHAPES) {
+    assert.ok(isStrictlyStarShaped(shape.points), `${shape.id} must be strictly star-shaped around (0,0)`);
+    let signedArea = 0;
+    for (let i = 0; i < shape.points.length; i++) {
+      const a = shape.points[i];
+      const b = shape.points[(i + 1) % shape.points.length];
+      signedArea += a.x * b.y - b.x * a.y;
+    }
+    assert.ok(signedArea > 0, `${shape.id} must be clockwise in screen coordinates (area=${signedArea})`);
+
+    const poly = transformWhimsyPolygon(shape, 100, 100, 80, 0.2);
+    assertValidNonOverlappingBevel(poly, 5.5, `whimsy-${shape.id}`);
   }
 });

@@ -152,10 +152,9 @@ export class JigsawRenderer {
     const selectedTile = this.jigsaw.selectedTile;
     if (drawConnections && selectedTile) {
       selectedTile.drawConnections(context);
-      if (selectedTile.top) selectedTile.top.draw(context, texture, drawCutLines);
-      if (selectedTile.right) selectedTile.right.draw(context, texture, drawCutLines);
-      if (selectedTile.bottom) selectedTile.bottom.draw(context, texture, drawCutLines);
-      if (selectedTile.left) selectedTile.left.draw(context, texture, drawCutLines);
+      for (const neighbor of selectedTile.getNeighbors()) {
+        neighbor.draw(context, texture, drawCutLines);
+      }
       selectedTile.draw(context, texture, drawCutLines);
     }
   }

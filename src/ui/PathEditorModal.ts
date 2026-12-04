@@ -5,6 +5,8 @@ import {
   TilePathMethodOnePoint,
   TilePathMethodWoodcut,
 } from '../core/TilePathMethod';
+import { buildWhimsyPreviewGrid } from '../core/WhimsyFactory';
+import { WHIMSY_SHAPES, transformWhimsyPolygon } from '../core/WhimsyShapes';
 import { Point } from '../core/types';
 
 export interface PathEditorCallbacks {
@@ -30,6 +32,7 @@ type HighlightFeature =
   | 'curl'
   | 'doubleChance'
   | 'wave'
+  | 'whimsies'
   | 'variation'
   | null;
 
@@ -51,6 +54,7 @@ const FEATURE_HINTS: Record<Exclude<HighlightFeature, null>, string> = {
   curl: 'Haken-Schwung: Wie stark sich die Nasen im Holzpuzzle-Stil zur Seite neigen.',
   doubleChance: 'Doppel-Öhrchen: Anteil der Kanten mit zwei gegenläufigen oder doppelten Öhrchen.',
   wave: 'Kanten-Schwung: Wie stark die S-Welle entlang der Grundkante verläuft.',
+  whimsies: 'Figurenteile (Whimsies): Bettet figürliche Silhouetten (Sterne, Tiere, Blumen…) in ein freies Voronoi-Netz ein.',
   variation: 'Form-Variation: Wie stark sich einzelne Nasen voneinander unterscheiden.',
 };
 
@@ -92,6 +96,9 @@ export function buildPreviewGrid(
   seed: number,
   count: number
 ): PreviewGrid {
+  if (method instanceof TilePathMethodWoodcut && method._whimsies) {
+    return buildWhimsyPreviewGrid(method, canvasSize, seed, count);
+  }
   const n = Math.max(2, Math.trunc(count));
   return TilePathMethod.withSeed(seed, () => {
     const pad = 22;
@@ -686,6 +693,43 @@ export class PathEditorModal {
     parent.appendChild(row);
   }
 
+  private addToggleRow(
+    parent: HTMLElement,
+    opts: {
+      label: string;
+      feature: HighlightFeature;
+      get: () => boolean;
+      set: (v: boolean) => void;
+    }
+  ): void {
+    const row = document.createElement('label');
+    row.className = 'path-slider-row';
+    row.style.cursor = 'pointer';
+    this.attachHighlight(row, opts.feature);
+
+    const header = document.createElement('div');
+    header.className = 'path-slider-header';
+    const labelEl = document.createElement('span');
+    labelEl.className = 'path-slider-label';
+    labelEl.textContent = opts.label;
+
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = opts.get();
+    input.style.accentColor = '#4c8bf5';
+    input.style.width = '16px';
+    input.style.height = '16px';
+    input.style.cursor = 'pointer';
+    input.addEventListener('change', () => {
+      opts.set(input.checked);
+      this.onDraftMutated();
+    });
+
+    header.append(labelEl, input);
+    row.appendChild(header);
+    parent.appendChild(row);
+  }
+
   private renderSimpleControls(): void {
     const m = this.draft;
     const isClassic = m instanceof TilePathMethodClassic;
@@ -849,6 +893,13 @@ export class PathEditorModal {
         set: (v) => (m._curl = v / 100),
         leftEnd: 'Gerade',
         rightEnd: 'Geschwungen',
+      });
+
+      this.addToggleRow(group, {
+        label: 'Figurenteile (Whimsies) & freies Netz',
+        feature: 'whimsies',
+        get: () => m._whimsies,
+        set: (v) => (m._whimsies = v),
       });
     }
 
@@ -1093,6 +1144,13 @@ export class PathEditorModal {
         set: (v) => (m._wave = v / 100),
       });
 
+      this.addToggleRow(woodGrid, {
+        label: 'Figurenteile (Whimsies) & freies Netz',
+        feature: 'whimsies',
+        get: () => m._whimsies,
+        set: (v) => (m._whimsies = v),
+      });
+
       woodGroup.appendChild(woodGrid);
       this.controlsContainer.appendChild(woodGroup);
     }
@@ -1194,6 +1252,28 @@ export class PathEditorModal {
     const pad = 16;
     const pw = width - pad * 2;
     const ph = height - pad * 2;
+
+    if (this.draft instanceof TilePathMethodWoodcut && this.draft._whimsies) {
+      const poly = TilePathMethod.withSeed(this.previewSeed, () => {
+        const idx = Math.floor(TilePathMethod.r(0, WHIMSY_SHAPES.length));
+        const angle = TilePathMethod.rpm(0, 0.3);
+        const radius = Math.min(width, height) * 0.36;
+        return transformWhimsyPolygon(WHIMSY_SHAPES[idx], width * 0.5, height * 0.5, radius, angle);
+      });
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(poly[0].x, poly[0].y);
+      for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(76, 139, 245, 0.35)';
+      ctx.fill();
+      ctx.strokeStyle = '#e6e9ef';
+      ctx.lineWidth = 2;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
 
     const result = TilePathMethod.withSeed(this.previewSeed, () => {
       const w = Math.trunc(pw / (1 + this.draft.excess));
@@ -1385,7 +1465,7 @@ export class PathEditorModal {
       return;
     }
 
-    if (feature === 'variation') {
+    if (feature === 'variation' || feature === 'whimsies') {
       for (const each of allSeams) drawSeamStroke(each, 2.75);
       return;
     }

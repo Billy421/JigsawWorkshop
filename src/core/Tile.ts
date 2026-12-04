@@ -11,6 +11,20 @@ import { Texture } from '../gl/Texture';
 import type { TileGroup } from './TileGroup';
 import type { Box } from './Box';
 
+export interface TileEdge {
+  neighbor: Tile | null;
+  connected: boolean;
+  /** Polyline in tile-local coordinates (clockwise around the tile). */
+  path: Point[];
+  isBorder: boolean;
+  neighborEdgeIndex?: number;
+}
+
+export interface GraphTileEdgeRef {
+  neighborIndex: number;
+  neighborEdgeIndex: number;
+}
+
 export class Tile {
   public left: Tile | null = null;
   public right: Tile | null = null;
@@ -26,6 +40,9 @@ export class Tile {
   public rightPath: Point[] = [];
   public topPath: Point[] = [];
   public bottomPath: Point[] = [];
+
+  public edges: TileEdge[] | null = null;
+  public isWhimsy = false;
 
   public topLeft: Point = { x: 0, y: 0 };
   public bottomLeft: Point = { x: 0, y: 0 };
@@ -56,7 +73,7 @@ export class Tile {
   private _outlineVAO: WebGLVertexArrayObject | null = null;
   private _outlineVBO: WebGLBuffer | null = null;
   private _outlineRanges: number[] = [];
-  private _outlineKey = NaN;
+  private _outlineKey = '';
   private _dieCutVertices: Float32Array = new Float32Array(0);
   private _dieCutVertexCount = 0;
 
@@ -163,8 +180,86 @@ void main(void) {
     this.tileGroup?.invalidatePuzzleMatrix();
   }
 
+  public get isGraphTile(): boolean {
+    return this.edges !== null;
+  }
+
+  public get isBorderTile(): boolean {
+    if (this.edges) {
+      return this.edges.some((e) => e.isBorder || e.neighbor === null);
+    }
+    return !(this.left && this.right && this.top && this.bottom);
+  }
+
+  public getNeighbors(): Tile[] {
+    if (this.edges) {
+      const result: Tile[] = [];
+      for (const e of this.edges) {
+        if (e.neighbor && !result.includes(e.neighbor)) result.push(e.neighbor);
+      }
+      return result;
+    }
+    const result: Tile[] = [];
+    if (this.top) result.push(this.top);
+    if (this.right) result.push(this.right);
+    if (this.bottom) result.push(this.bottom);
+    if (this.left) result.push(this.left);
+    return result;
+  }
+
+  public getUnconnectedNeighbors(): Tile[] {
+    if (this.edges) {
+      const result: Tile[] = [];
+      for (const e of this.edges) {
+        if (!e.connected && e.neighbor && !result.includes(e.neighbor)) result.push(e.neighbor);
+      }
+      return result;
+    }
+    const result: Tile[] = [];
+    if (!this.leftConnected && this.left) result.push(this.left);
+    if (!this.rightConnected && this.right) result.push(this.right);
+    if (!this.topConnected && this.top) result.push(this.top);
+    if (!this.bottomConnected && this.bottom) result.push(this.bottom);
+    return result;
+  }
+
+  public getConnectionMask(): number {
+    if (this.edges) {
+      let mask = 0;
+      const limit = Math.min(31, this.edges.length);
+      for (let i = 0; i < limit; i++) {
+        if (this.edges[i].connected) mask |= 1 << i;
+      }
+      return mask >>> 0;
+    }
+    return (
+      (this.leftConnected ? 1 : 0) |
+      (this.rightConnected ? 2 : 0) |
+      (this.topConnected ? 4 : 0) |
+      (this.bottomConnected ? 8 : 0)
+    );
+  }
+
+  public setConnectionMask(mask: number): void {
+    if (this.edges) {
+      const limit = Math.min(31, this.edges.length);
+      for (let i = 0; i < limit; i++) {
+        this.edges[i].connected = ((mask >>> i) & 1) !== 0;
+      }
+      return;
+    }
+    this.leftConnected = (mask & 1) !== 0;
+    this.rightConnected = (mask & 2) !== 0;
+    this.topConnected = (mask & 4) !== 0;
+    this.bottomConnected = (mask & 8) !== 0;
+  }
+
   public triangulate(): void {
-    this._polygon = Tile.polygonFromPath(this.topPath, this.rightPath, this.bottomPath, this.leftPath);
+    if (this.edges) {
+      this._polygon = Tile.polygonFromPath(...this.edges.map((e) => e.path));
+    } else {
+      this._polygon = Tile.polygonFromPath(this.topPath, this.rightPath, this.bottomPath, this.leftPath);
+    }
     const puzzlePolygon = this.buildPuzzleSpacePolygon();
     this._triangles = triangulatePolygon(puzzlePolygon);
     this._boundingCircle = BoundingCircle.compute(this._polygon);
@@ -180,6 +275,16 @@ void main(void) {
     const ox = this.puzzleOffsetX;
     const oy = this.puzzleOffsetY;
     const points: Point[] = [];
+
+    if (this.edges) {
+      for (const edge of this.edges) {
+        for (let i = 0; i < edge.path.length - 1; i++) {
+          const p = edge.path[i];
+          points.push({ x: Math.fround(p.x + ox), y: Math.fround(p.y + oy) });
+        }
+      }
+      return points;
+    }
 
     const topLen = this.topPath.length;
     if (this.top && this.top.bottomPath.length === topLen) {
@@ -447,13 +552,18 @@ void main(void) {
     PrimitiveRenderer.drawVertexColorStripRanges(gl, mvp, this._outlineVAO, this._outlineRanges, depth);
   }
 
-  private outlineKey(): number {
-    return (
+  private outlineKey(): string {
+    if (this.edges) {
+      let bits = '';
+      for (let i = 0; i < this.edges.length; i++) bits += this.edges[i].connected ? '1' : '0';
+      return `${bits}:${this.tileSize}`;
+    }
+    const mask =
       (this.topConnected ? 1 : 0) |
       (this.rightConnected ? 2 : 0) |
       (this.bottomConnected ? 4 : 0) |
-      (this.leftConnected ? 8 : 0)
-    ) + this.tileSize * 16;
+      (this.leftConnected ? 8 : 0);
+    return `${mask}:${this.tileSize}`;
   }
 
   private disposeOutlineMesh(): void {
@@ -465,7 +575,7 @@ void main(void) {
     this._outlineVBO = null;
     this._outlineRanges = [];
     this._outlineGl = null;
-    this._outlineKey = NaN;
+    this._outlineKey = '';
   }
 
   // Outline geometry only depends on tile shape, size and connection flags, so it is built once and reused.
@@ -484,7 +594,16 @@ void main(void) {
       strips.push(...PrimitiveRenderer.buildGlowPolylineStrips(points, isLoop, glowWidth, glowColor, coreWidth, coreColor));
     };
 
-    if (!this.topConnected && !this.rightConnected && !this.bottomConnected && !this.leftConnected && this._polygon.length > 0) {
+    if (this.edges) {
+      const anyConnected = this.edges.some((e) => e.connected);
+      if (!anyConnected && this._polygon.length > 0) {
+        add(this._polygon, true);
+      } else {
+        for (const e of this.edges) {
+          if (!e.connected && e.path.length > 0) add(e.path, false);
+        }
+      }
+    } else if (!this.topConnected && !this.rightConnected && !this.bottomConnected && !this.leftConnected && this._polygon.length > 0) {
       add(this._polygon, true);
     } else {
       if (!this.topConnected && this.topPath.length > 0) add(this.topPath, false);
@@ -517,6 +636,15 @@ void main(void) {
   }
 
   public drawConnections(context: RenderContext): void {
+    if (this.edges) {
+      for (const e of this.edges) {
+        if (!e.connected && e.neighbor && e.neighborEdgeIndex !== undefined) {
+          const other = e.neighbor.edges?.[e.neighborEdgeIndex];
+          if (other) this.drawConnection(context, e.path, other.path, e.neighbor.matrix);
+        }
+      }
+      return;
+    }
     if (this.top && !this.topConnected)
       this.drawConnection(context, this.topPath, this.top.bottomPath, this.top.matrix);
     if (this.right && !this.rightConnected)
@@ -716,5 +844,120 @@ void main(void) {
       path[i] = { x: r.readFloat32(), y: r.readFloat32() };
     }
     return path;
+  }
+
+  public serializeGraph(
+    w: BinaryWriter,
+    groupIndex: number,
+    boxIndex: number,
+    tileIndexMap: ReadonlyMap<Tile, number>
+  ): void {
+    const edges = this.edges ?? [];
+    w.writeInt32(boxIndex);
+    w.writeInt32(groupIndex);
+    w.writeInt32(this._width);
+    w.writeInt32(this._height);
+    w.writeBool(this.isWhimsy);
+    w.writeInt32(edges.length);
+
+    for (const edge of edges) {
+      const neighborIdx = edge.neighbor ? (tileIndexMap.get(edge.neighbor) ?? -1) : -1;
+      const neighborEdgeIdx = edge.neighbor && edge.neighborEdgeIndex !== undefined ? edge.neighborEdgeIndex : -1;
+      w.writeInt32(neighborIdx);
+      w.writeInt32(neighborEdgeIdx);
+      w.writeBool(edge.connected);
+      w.writeBool(edge.isBorder);
+      Tile.serializePath(w, edge.path);
+    }
+
+    w.writeInt32(this._portion.x);
+    w.writeInt32(this._portion.y);
+    w.writeInt32(this._portion.width);
+    w.writeInt32(this._portion.height);
+
+    w.writeInt32(this._destination.x);
+    w.writeInt32(this._destination.y);
+    w.writeInt32(this._destination.width);
+    w.writeInt32(this._destination.height);
+
+    w.writeFloat32(this.matrix.m11);
+    w.writeFloat32(this.matrix.m12);
+    w.writeFloat32(this.matrix.m21);
+    w.writeFloat32(this.matrix.m22);
+    w.writeFloat32(this.matrix.dx);
+    w.writeFloat32(this.matrix.dy);
+  }
+
+  public static deserializeGraph(
+    r: BinaryReader,
+    tileGroups: Map<number, TileGroup>,
+    boxes: Map<number, Box>,
+    createGroup: () => TileGroup
+  ): { tile: Tile; edgeRefs: GraphTileEdgeRef[] } {
+    const boxIndex = r.readInt32();
+    const groupIndex = r.readInt32();
+    const width = r.readInt32();
+    const height = r.readInt32();
+    const isWhimsy = r.readBool();
+    const edgeCount = r.readInt32();
+
+    const tile = new Tile();
+    tile.isWhimsy = isWhimsy;
+    const edges: TileEdge[] = new Array(edgeCount);
+    const edgeRefs: GraphTileEdgeRef[] = new Array(edgeCount);
+
+    for (let i = 0; i < edgeCount; i++) {
+      const neighborIndex = r.readInt32();
+      const neighborEdgeIndex = r.readInt32();
+      const connected = r.readBool();
+      const isBorder = r.readBool();
+      const path = Tile.deserializePath(r);
+      edges[i] = {
+        neighbor: null,
+        connected,
+        isBorder,
+        path,
+        neighborEdgeIndex: neighborEdgeIndex >= 0 ? neighborEdgeIndex : undefined,
+      };
+      edgeRefs[i] = { neighborIndex, neighborEdgeIndex };
+    }
+    tile.edges = edges;
+
+    const portion: Rect = {
+      x: r.readInt32(),
+      y: r.readInt32(),
+      width: r.readInt32(),
+      height: r.readInt32(),
+    };
+    const destination: Rect = {
+      x: r.readInt32(),
+      y: r.readInt32(),
+      width: r.readInt32(),
+      height: r.readInt32(),
+    };
+    tile.setDimensions(width, height, portion, destination);
+
+    tile.matrix.m11 = r.readFloat32();
+    tile.matrix.m12 = r.readFloat32();
+    tile.matrix.m21 = r.readFloat32();
+    tile.matrix.m22 = r.readFloat32();
+    tile.matrix.dx = r.readFloat32();
+    tile.matrix.dy = r.readFloat32();
+
+    let group = tileGroups.get(groupIndex);
+    if (!group) {
+      group = createGroup();
+      tileGroups.set(groupIndex, group);
+      if (boxIndex >= 0) {
+        const box = boxes.get(boxIndex);
+        if (box) {
+          group.box = box;
+          box.tileGroups.push(group);
+        }
+      }
+    }
+    group.addTile(tile);
+
+    return { tile, edgeRefs };
   }
 }
