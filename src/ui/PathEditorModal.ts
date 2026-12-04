@@ -249,6 +249,7 @@ function clamp01(v: number): number {
 
 export class PathEditorModal {
   private readonly modal = document.getElementById('modal-path')!;
+  private readonly modalCard = this.modal.querySelector<HTMLElement>('.modal-path-card')!;
   private readonly presetSelect = document.getElementById('path-preset') as HTMLSelectElement;
   private readonly controlsContainer = document.getElementById('path-controls')!;
   private readonly previewCanvas = document.getElementById('path-preview-canvas') as HTMLCanvasElement;
@@ -263,7 +264,7 @@ export class PathEditorModal {
 
   private draft: TilePathMethod = TilePathMethod.current.clone();
   private mode: EditorMode = 'simple';
-  private previewView: PreviewView = 'grid2';
+  private previewView: PreviewView = 'grid3';
   private previewSeed = 12345;
   private activeHighlight: HighlightFeature = null;
 
@@ -332,6 +333,7 @@ export class PathEditorModal {
     this.modeSimpleBtn.setAttribute('aria-pressed', String(this.mode === 'simple'));
     this.modeAdvancedBtn.classList.toggle('active', this.mode === 'advanced');
     this.modeAdvancedBtn.setAttribute('aria-pressed', String(this.mode === 'advanced'));
+    this.modalCard.classList.toggle('is-advanced', this.mode === 'advanced');
   }
 
   private syncViewButtons(): void {
@@ -876,7 +878,14 @@ export class PathEditorModal {
     if (!isClassic && !isOnePoint) return;
 
     // Group 1: Grundform & Kanten
-    const baseGroup = this.createGroup('Grundform & Kanten');
+    const baseGroup = document.createElement('div');
+    baseGroup.className = 'path-group';
+
+    const baseHeader = document.createElement('div');
+    baseHeader.className = 'path-group-header';
+    const baseHeading = document.createElement('div');
+    baseHeading.className = 'path-group-title';
+    baseHeading.textContent = 'Grundform & Kanten';
 
     const methodRow = document.createElement('div');
     methodRow.className = 'path-method-row';
@@ -902,9 +911,13 @@ export class PathEditorModal {
       }
     });
     methodRow.append(methodLabel, methodSelect);
-    baseGroup.appendChild(methodRow);
+    baseHeader.append(baseHeading, methodRow);
+    baseGroup.appendChild(baseHeader);
 
-    this.addSingleSlider(baseGroup, {
+    const baseGrid = document.createElement('div');
+    baseGrid.className = 'path-slider-grid';
+
+    this.addSingleSlider(baseGrid, {
       label: 'Nasengröße (Überstand)',
       feature: 'excess',
       min: 0,
@@ -914,7 +927,7 @@ export class PathEditorModal {
       set: (v) => (m._excess = v / 100),
     });
 
-    this.addSingleSlider(baseGroup, {
+    this.addSingleSlider(baseGrid, {
       label: 'Ecken-Unregelmäßigkeit',
       feature: 'variance',
       min: 0,
@@ -924,7 +937,7 @@ export class PathEditorModal {
       set: (v) => (m._variance = v / 100),
     });
 
-    this.addSingleSlider(baseGroup, {
+    this.addSingleSlider(baseGrid, {
       label: 'Nasen-Versatz',
       feature: 'middle',
       min: 0,
@@ -934,7 +947,7 @@ export class PathEditorModal {
       set: (v) => (m._middle = v / 100),
     });
 
-    this.addSingleSlider(baseGroup, {
+    this.addSingleSlider(baseGrid, {
       label: 'Kanten-Abrundung',
       feature: 'interpolations',
       min: 0,
@@ -945,11 +958,14 @@ export class PathEditorModal {
       format: (v) => (v === 0 ? 'Eckig (0)' : `${Math.round(v)} Segmente`),
     });
 
+    baseGroup.appendChild(baseGrid);
     this.controlsContainer.appendChild(baseGroup);
 
     // Group 2: Nasenform
     const tabGroup = this.createGroup('Nasenform (Von – Bis)');
-    this.addDualRangeSlider(tabGroup, {
+    const tabGrid = document.createElement('div');
+    tabGrid.className = 'path-slider-grid';
+    this.addDualRangeSlider(tabGrid, {
       label: 'Nasenhöhe',
       feature: 'height',
       getMin: () => m._heightMin,
@@ -959,7 +975,7 @@ export class PathEditorModal {
     });
 
     if (isClassic) {
-      this.addDualRangeSlider(tabGroup, {
+      this.addDualRangeSlider(tabGrid, {
         label: 'Kopfbreite',
         feature: 'breadth',
         getMin: () => m._breadthMin,
@@ -968,7 +984,7 @@ export class PathEditorModal {
         setMax: (v) => (m._breadthMax = v),
       });
 
-      this.addDualRangeSlider(tabGroup, {
+      this.addDualRangeSlider(tabGrid, {
         label: 'Einschnürung (Hals)',
         feature: 'waist',
         getMin: () => m._waistMin,
@@ -977,7 +993,7 @@ export class PathEditorModal {
         setMax: (v) => (m._waistMax = v),
       });
 
-      this.addDualRangeSlider(tabGroup, {
+      this.addDualRangeSlider(tabGrid, {
         label: 'Fußbreite (Basis)',
         feature: 'base',
         getMin: () => m._baseMin,
@@ -986,18 +1002,16 @@ export class PathEditorModal {
         setMax: (v) => (m._baseMax = v),
       });
     }
+    tabGroup.appendChild(tabGrid);
     this.controlsContainer.appendChild(tabGroup);
 
-    // Group 3: Collapsible Feinjustierung (Classic only)
+    // Group 3: Feinjustierung (Classic only, always expanded)
     if (isClassic) {
-      const details = document.createElement('details');
-      details.className = 'path-details';
-      const summary = document.createElement('summary');
-      summary.textContent = 'Feinjustierung';
-      const body = document.createElement('div');
-      body.className = 'path-details-body';
+      const fineGroup = this.createGroup('Feinjustierung');
+      const fineGrid = document.createElement('div');
+      fineGrid.className = 'path-slider-grid';
 
-      this.addDualRangeSlider(body, {
+      this.addDualRangeSlider(fineGrid, {
         label: 'Kopfhöhe',
         feature: 'breadthHeight',
         getMin: () => m._breadthHeightMin,
@@ -1006,7 +1020,7 @@ export class PathEditorModal {
         setMax: (v) => (m._breadthHeightMax = v),
       });
 
-      this.addDualRangeSlider(body, {
+      this.addDualRangeSlider(fineGrid, {
         label: 'Taillenhöhe',
         feature: 'waistHeight',
         getMin: () => m._waistHeightMin,
@@ -1015,7 +1029,7 @@ export class PathEditorModal {
         setMax: (v) => (m._waistHeightMax = v),
       });
 
-      this.addDualRangeSlider(body, {
+      this.addDualRangeSlider(fineGrid, {
         label: 'Kantenwelle (Position)',
         feature: 'wing',
         getMin: () => m._wingMin,
@@ -1024,7 +1038,7 @@ export class PathEditorModal {
         setMax: (v) => (m._wingMax = v),
       });
 
-      this.addDualRangeSlider(body, {
+      this.addDualRangeSlider(fineGrid, {
         label: 'Kantenwelle (Auslenkung)',
         feature: 'flap',
         getMin: () => m._flapMin,
@@ -1033,8 +1047,8 @@ export class PathEditorModal {
         setMax: (v) => (m._flapMax = v),
       });
 
-      details.append(summary, body);
-      this.controlsContainer.appendChild(details);
+      fineGroup.appendChild(fineGrid);
+      this.controlsContainer.appendChild(fineGroup);
     }
   }
 

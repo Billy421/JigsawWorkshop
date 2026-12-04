@@ -263,7 +263,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
         ],
         bullets: [
           'Vorlage & Ansichtsmodus: Wähle direkt eine eingebaute Vorlage als Ausgangspunkt (auch bequem per Mausrad über dem Auswahlfeld) und wechsle zwischen „Einfach“ (kompakte Regler für Kantenverlauf, Nasengröße, Unregelmäßigkeit, Einschnürung & Variation) und „Erweitert“ (alle Feinparameter inkl. Von–Bis-Bereichsreglern und Algorithmus-Wahl Classic / One Point).',
-          'Live-Vorschau: Schalte zwischen „2×2 Verbund“, „3×3 Verbund“ (inkl. vollständigem Mittelteil) und „Einzelteil“ um. Fährst du über einen Regler, wird der betroffene Bereich direkt in der Vorschau hervorgehoben.',
+          'Live-Vorschau: Schalte zwischen „3×3 Verbund“ (Standard, inkl. vollständigem Mittelteil), „2×2 Verbund“ und „Einzelteil“ um. Fährst du über einen Regler, wird der betroffene Bereich direkt in der Vorschau hervorgehoben.',
           'Vorlagen teilen: Mit „Export .jpt“ speicherst du deine eigene Stanzform als XML-Datei, mit „Import .jpt“ lädst du bestehende Vorlagen.',
           'Sicher testen: „Neu würfeln“ zeigt eine neue Zufallsvariante, „Standard“ setzt den Entwurf zurück. Änderungen gelten erst nach „Übernehmen“ – „Abbrechen“ verwirft den Entwurf, ohne Vorlagen zu verändern.',
         ],
