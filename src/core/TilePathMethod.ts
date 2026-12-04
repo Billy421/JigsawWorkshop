@@ -107,13 +107,12 @@ export abstract class TilePathMethod {
   public static async loadBuiltInStyles(): Promise<void> {
     if (TilePathMethod._styles.length === 0) TilePathMethod.initDefaults();
     const styleFiles = [
-      'Classic.jpt',
       'Ravensburger.jpt',
       'Schmidt.jpt',
       'Clementoni.jpt',
       'Educa.jpt',
       'Jumbo.jpt',
-      'NewDefault.jpt',
+      'Billy.jpt',
       'Arrows.jpt',
       'Blocks.jpt',
       'Crumpled.jpt',
@@ -130,6 +129,7 @@ export abstract class TilePathMethod {
     const embeddedStyles = (globalThis as { __JIGSAW_EMBEDDED_STYLES__?: Record<string, string> })
       .__JIGSAW_EMBEDDED_STYLES__;
 
+    const loaded: StyleOption[] = [];
     for (const file of styleFiles) {
       try {
         let xml: string | null = embeddedStyles?.[file] ?? null;
@@ -141,10 +141,18 @@ export abstract class TilePathMethod {
         const method = TilePathMethod.deserializeXml(xml);
         if (method) {
           const name = file.replace(/\.jpt$/i, '');
-          TilePathMethod._styles.push({ name, method });
+          loaded.push({ name, method });
         }
       } catch {
         // ignore missing style
+      }
+    }
+
+    if (loaded.length > 0) {
+      const wasDefault = TilePathMethod._current === TilePathMethodClassic.instance();
+      TilePathMethod._styles = loaded;
+      if (wasDefault) {
+        TilePathMethod._current = loaded[0].method;
       }
     }
   }

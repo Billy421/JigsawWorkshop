@@ -342,7 +342,9 @@ test('TilePathMethod clone/equals and PathEditor 2x2/3x3 interlocking preview gr
 
 test('Manufacturer .jpt presets are registered and define valid bevel/preview geometry', () => {
   const tilePathSource = readFileSync(resolve(process.cwd(), 'src/core/TilePathMethod.ts'), 'utf8');
-  const presets = ['Ravensburger.jpt', 'Schmidt.jpt', 'Clementoni.jpt', 'Educa.jpt', 'Jumbo.jpt'];
+  assert.ok(!tilePathSource.includes("'Classic.jpt'"), 'Classic.jpt must be removed from TilePathMethod.loadBuiltInStyles');
+  assert.ok(!tilePathSource.includes("'NewDefault.jpt'"), 'NewDefault.jpt must be removed from TilePathMethod.loadBuiltInStyles');
+  const presets = ['Ravensburger.jpt', 'Schmidt.jpt', 'Clementoni.jpt', 'Educa.jpt', 'Jumbo.jpt', 'Billy.jpt'];
 
   for (const file of presets) {
     assert.ok(tilePathSource.includes(`'${file}'`), `${file} must be registered in TilePathMethod.loadBuiltInStyles`);
@@ -390,6 +392,9 @@ test('Manufacturer .jpt presets are registered and define valid bevel/preview ge
       assert.equal(method._breadthMax, 0.9);
       assert.equal(method._waistMin, 0.45);
       assert.equal(method._waistMax, 0.7);
+    }
+    if (file === 'Billy.jpt') {
+      assert.ok(method.equals(TilePathMethodClassic.instance()), 'Billy.jpt must match TilePathMethodClassic.setDefault()');
     }
 
     const grid3 = buildPreviewGrid(method, 320, 12345, 3);
