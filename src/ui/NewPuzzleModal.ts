@@ -1,5 +1,6 @@
 import { Settings } from '../core/Settings';
-import { TilePathMethod } from '../core/TilePathMethod';
+import { TilePathMethod, TilePathMethodWoodcut } from '../core/TilePathMethod';
+import { WHIMSY_THEMES, WhimsyThemeId, getWhimsyShapesForTheme } from '../core/WhimsyShapes';
 import {
   evaluateImageSuitability,
   ImageOrientation,
@@ -67,6 +68,8 @@ export class NewPuzzleModal {
   // Config controls
   private readonly titleInput = document.getElementById('new-title') as HTMLInputElement;
   private readonly styleSelect = document.getElementById('new-style') as HTMLSelectElement;
+  private readonly whimsyThemeField = document.getElementById('new-whimsy-theme-field')!;
+  private readonly whimsyThemeSelect = document.getElementById('new-whimsy-theme') as HTMLSelectElement;
   private readonly styleEditBtn = document.getElementById('btn-new-style-edit') as HTMLButtonElement;
   private readonly rerollBtn = document.getElementById('btn-new-reroll') as HTMLButtonElement;
   private readonly piecesPreviewCanvas = document.getElementById('new-pieces-preview-canvas') as HTMLCanvasElement;
@@ -105,7 +108,28 @@ export class NewPuzzleModal {
     private readonly onOpenPathEditor?: () => void
   ) {
     this.initEvents();
+    this.populateWhimsyThemes();
     this.renderTopicChips();
+  }
+
+  private populateWhimsyThemes(): void {
+    this.whimsyThemeSelect.innerHTML = '';
+    for (const t of WHIMSY_THEMES) {
+      const opt = document.createElement('option');
+      opt.value = t.id;
+      opt.textContent = `${t.icon} ${t.name} (${getWhimsyShapesForTheme(t.id).length})`;
+      this.whimsyThemeSelect.appendChild(opt);
+    }
+    this.syncWhimsyThemeUI();
+  }
+
+  private syncWhimsyThemeUI(): void {
+    const m = TilePathMethod.current;
+    const isWhimsy = m instanceof TilePathMethodWoodcut && m._whimsies;
+    this.whimsyThemeField.classList.toggle('hidden', !isWhimsy);
+    if (isWhimsy) {
+      this.whimsyThemeSelect.value = m._whimsyTheme;
+    }
   }
 
   public populateStyles(): void {
@@ -125,6 +149,7 @@ export class NewPuzzleModal {
 
   public refreshPiecesPreview(): void {
     this.syncStyleSelection();
+    this.syncWhimsyThemeUI();
     this.regeneratePreviewShapes();
     if (!this.modal.classList.contains('hidden') && !this.stepConfig.classList.contains('hidden')) {
       this.drawPiecesPreview();
@@ -144,6 +169,7 @@ export class NewPuzzleModal {
       if (!existingCustom) this.styleSelect.appendChild(opt);
       this.styleSelect.value = '__custom__';
     }
+    this.syncWhimsyThemeUI();
   }
 
   public open(startTab: NewPuzzleStartTab = 'local'): void {
@@ -316,6 +342,7 @@ export class NewPuzzleModal {
       if (style) {
         TilePathMethod.current = style.method;
         this.styleSelect.querySelector('option[value="__custom__"]')?.remove();
+        this.syncWhimsyThemeUI();
         this.regeneratePreviewShapes();
         this.drawPiecesPreview();
       }
@@ -335,6 +362,34 @@ export class NewPuzzleModal {
         if (nextIdx !== this.styleSelect.selectedIndex) {
           this.styleSelect.selectedIndex = nextIdx;
           applySelectedStyle();
+        }
+      },
+      { passive: false }
+    );
+
+    const applyWhimsyTheme = () => {
+      const m = TilePathMethod.current;
+      if (m instanceof TilePathMethodWoodcut) {
+        m._whimsyTheme = this.whimsyThemeSelect.value as WhimsyThemeId;
+        this.regeneratePreviewShapes();
+        this.drawPiecesPreview();
+      }
+    };
+
+    this.whimsyThemeSelect.addEventListener('change', applyWhimsyTheme);
+    this.whimsyThemeSelect.addEventListener(
+      'wheel',
+      (e) => {
+        if (e.deltaY === 0 || this.whimsyThemeSelect.options.length === 0) return;
+        e.preventDefault();
+        const dir = e.deltaY > 0 ? 1 : -1;
+        const nextIdx = Math.max(
+          0,
+          Math.min(this.whimsyThemeSelect.options.length - 1, this.whimsyThemeSelect.selectedIndex + dir)
+        );
+        if (nextIdx !== this.whimsyThemeSelect.selectedIndex) {
+          this.whimsyThemeSelect.selectedIndex = nextIdx;
+          applyWhimsyTheme();
         }
       },
       { passive: false }

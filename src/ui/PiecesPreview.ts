@@ -1,6 +1,6 @@
 import { BoundingCircle } from '../core/BoundingCircle';
 import { TilePathMethod, TilePathMethodWoodcut } from '../core/TilePathMethod';
-import { WHIMSY_SHAPES, transformWhimsyPolygon } from '../core/WhimsyShapes';
+import { getWhimsyShapesForTheme, transformWhimsyPolygon } from '../core/WhimsyShapes';
 import { Circle, Point } from '../core/types';
 
 export const PREVIEW_ROWS = 3;
@@ -59,14 +59,21 @@ export function generatePreviewShapes(
   return TilePathMethod.withSeed(shapeSeed, () => {
     const shapes: PreviewPieceShape[] = [];
     const useWhimsies = method instanceof TilePathMethodWoodcut && method._whimsies;
-    const whimsyStride = useWhimsies ? Math.max(2, Math.floor(count / 4)) : 0;
-    const shapeOffset = Math.floor(TilePathMethod.r(0, WHIMSY_SHAPES.length));
+    const pool = useWhimsies ? [...getWhimsyShapesForTheme(method._whimsyTheme)] : [];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(TilePathMethod.r(0, i + 1));
+      const tmp = pool[i];
+      pool[i] = pool[j];
+      pool[j] = tmp;
+    }
+    const maxWhimsies = Math.min(6, Math.max(4, Math.floor(count / 3)));
+    const whimsyStride = useWhimsies ? Math.max(2, Math.floor(count / maxWhimsies)) : 0;
     let whimsySlot = 0;
 
     for (let i = 0; i < count; i++) {
       let polygon: Point[];
-      if (useWhimsies && whimsyStride > 0 && i % whimsyStride === 1 && whimsySlot < 4) {
-        const def = WHIMSY_SHAPES[(shapeOffset + whimsySlot) % WHIMSY_SHAPES.length];
+      if (useWhimsies && whimsyStride > 0 && i % whimsyStride === 1 && whimsySlot < maxWhimsies) {
+        const def = pool[whimsySlot % pool.length];
         whimsySlot++;
         polygon = transformWhimsyPolygon(
           def,

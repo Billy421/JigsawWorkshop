@@ -9,7 +9,13 @@ import {
   TilePathMethodOnePoint,
   TilePathMethodWoodcut,
 } from '../src/core/TilePathMethod';
-import { WHIMSY_SHAPES, isStrictlyStarShaped, transformWhimsyPolygon } from '../src/core/WhimsyShapes';
+import {
+  WHIMSY_SHAPES,
+  WHIMSY_THEMES,
+  getWhimsyShapesForTheme,
+  isStrictlyStarShaped,
+  transformWhimsyPolygon,
+} from '../src/core/WhimsyShapes';
 import { Point } from '../src/core/types';
 import {
   PREVIEW_COLS,
@@ -455,8 +461,16 @@ test('Manufacturer .jpt presets are registered and define valid bevel/preview ge
 });
 
 test('WHIMSY_SHAPES silhouettes are strictly star-shaped, clockwise, and produce valid bevels', () => {
-  assert.ok(WHIMSY_SHAPES.length >= 8);
+  assert.ok(WHIMSY_SHAPES.length >= 45, `expected at least 45 whimsy shapes, got ${WHIMSY_SHAPES.length}`);
+  const ids = new Set<string>();
+  const validThemeIds = new Set(WHIMSY_THEMES.map((t) => t.id));
   for (const shape of WHIMSY_SHAPES) {
+    assert.ok(!ids.has(shape.id), `duplicate whimsy shape id: ${shape.id}`);
+    ids.add(shape.id);
+    assert.ok(shape.themes.length >= 1, `${shape.id} must belong to at least one theme`);
+    for (const theme of shape.themes) {
+      assert.ok(validThemeIds.has(theme), `${shape.id} references unknown theme ${theme}`);
+    }
     assert.ok(isStrictlyStarShaped(shape.points), `${shape.id} must be strictly star-shaped around (0,0)`);
     let signedArea = 0;
     for (let i = 0; i < shape.points.length; i++) {
@@ -469,4 +483,40 @@ test('WHIMSY_SHAPES silhouettes are strictly star-shaped, clockwise, and produce
     const poly = transformWhimsyPolygon(shape, 100, 100, 80, 0.2);
     assertValidNonOverlappingBevel(poly, 5.5, `whimsy-${shape.id}`);
   }
+});
+
+test('WHIMSY_THEMES and TilePathMethodWoodcut whimsyTheme XML round-trip', () => {
+  assert.equal(getWhimsyShapesForTheme('mix').length, WHIMSY_SHAPES.length);
+  for (const theme of WHIMSY_THEMES) {
+    const shapes = getWhimsyShapesForTheme(theme.id);
+    assert.ok(shapes.length > 0, `theme ${theme.id} must have shapes`);
+    const tid = theme.id;
+    if (tid !== 'mix') {
+      assert.ok(shapes.length >= 6, `theme ${tid} should have at least 6 shapes, got ${shapes.length}`);
+      assert.ok(shapes.every((s) => s.themes.includes(tid)));
+    }
+  }
+
+  const parseMockElement = (xml: string): Element => {
+    const attrs = new Map<string, string>();
+    for (const m of xml.matchAll(/(\w+)="([^"]*)"/g)) {
+      attrs.set(m[1], m[2]);
+    }
+    return { getAttribute: (name: string) => attrs.get(name) ?? null } as unknown as Element;
+  };
+
+  const m = TilePathMethodWoodcut.instance().clone();
+  m._whimsies = true;
+  m._whimsyTheme = 'sea';
+  const xml = m.serializeXml();
+  assert.ok(xml.includes('whimsyTheme="sea"'), `expected whimsyTheme="sea" in ${xml}`);
+  const parsed = TilePathMethodWoodcut.fromElement(parseMockElement(xml));
+  assert.equal(parsed._whimsyTheme, 'sea');
+
+  const mMix = m.clone();
+  mMix._whimsyTheme = 'mix';
+  const xmlMix = mMix.serializeXml();
+  assert.ok(!xmlMix.includes('whimsyTheme='), 'mix theme should omit whimsyTheme attribute for backward compatibility');
+  const parsedMix = TilePathMethodWoodcut.fromElement(parseMockElement(xmlMix));
+  assert.equal(parsedMix._whimsyTheme, 'mix');
 });

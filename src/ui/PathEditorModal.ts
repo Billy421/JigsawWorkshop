@@ -6,7 +6,12 @@ import {
   TilePathMethodWoodcut,
 } from '../core/TilePathMethod';
 import { buildWhimsyPreviewGrid } from '../core/WhimsyFactory';
-import { WHIMSY_SHAPES, transformWhimsyPolygon } from '../core/WhimsyShapes';
+import {
+  WHIMSY_THEMES,
+  WhimsyThemeId,
+  getWhimsyShapesForTheme,
+  transformWhimsyPolygon,
+} from '../core/WhimsyShapes';
 import { Point } from '../core/types';
 
 export interface PathEditorCallbacks {
@@ -54,7 +59,7 @@ const FEATURE_HINTS: Record<Exclude<HighlightFeature, null>, string> = {
   curl: 'Haken-Schwung: Wie stark sich die Nasen im Holzpuzzle-Stil zur Seite neigen.',
   doubleChance: 'Doppel-Öhrchen: Anteil der Kanten mit zwei gegenläufigen oder doppelten Öhrchen.',
   wave: 'Kanten-Schwung: Wie stark die S-Welle entlang der Grundkante verläuft.',
-  whimsies: 'Figurenteile (Whimsies): Bettet figürliche Silhouetten (Sterne, Tiere, Blumen…) in ein freies Voronoi-Netz ein.',
+  whimsies: 'Figurenteile (Whimsies): Bettet thematisch passende Silhouetten (Tiere, Natur, Meer, Kosmos…) in ein freies Voronoi-Netz ein.',
   variation: 'Form-Variation: Wie stark sich einzelne Nasen voneinander unterscheiden.',
 };
 
@@ -730,6 +735,46 @@ export class PathEditorModal {
     parent.appendChild(row);
   }
 
+  private addSelectRow(
+    parent: HTMLElement,
+    opts: {
+      label: string;
+      feature: HighlightFeature;
+      options: readonly { value: string; label: string }[];
+      get: () => string;
+      set: (v: string) => void;
+    }
+  ): void {
+    const row = document.createElement('label');
+    row.className = 'path-slider-row';
+    this.attachHighlight(row, opts.feature);
+
+    const header = document.createElement('div');
+    header.className = 'path-slider-header';
+    const labelEl = document.createElement('span');
+    labelEl.className = 'path-slider-label';
+    labelEl.textContent = opts.label;
+
+    const select = document.createElement('select');
+    select.className = 'select-input';
+    select.style.maxWidth = '195px';
+    for (const o of opts.options) {
+      const opt = document.createElement('option');
+      opt.value = o.value;
+      opt.textContent = o.label;
+      select.appendChild(opt);
+    }
+    select.value = opts.get();
+    select.addEventListener('change', () => {
+      opts.set(select.value);
+      this.onDraftMutated();
+    });
+
+    header.append(labelEl, select);
+    row.appendChild(header);
+    parent.appendChild(row);
+  }
+
   private renderSimpleControls(): void {
     const m = this.draft;
     const isClassic = m instanceof TilePathMethodClassic;
@@ -899,8 +944,24 @@ export class PathEditorModal {
         label: 'Figurenteile (Whimsies) & freies Netz',
         feature: 'whimsies',
         get: () => m._whimsies,
-        set: (v) => (m._whimsies = v),
+        set: (v) => {
+          m._whimsies = v;
+          this.renderControls();
+        },
       });
+
+      if (m._whimsies) {
+        this.addSelectRow(group, {
+          label: 'Whimsy-Thema',
+          feature: 'whimsies',
+          options: WHIMSY_THEMES.map((t) => ({
+            value: t.id,
+            label: `${t.icon} ${t.name} (${getWhimsyShapesForTheme(t.id).length})`,
+          })),
+          get: () => m._whimsyTheme,
+          set: (v) => (m._whimsyTheme = v as WhimsyThemeId),
+        });
+      }
     }
 
     // 6. Form-Variation (coupled spread of min/max pairs)
@@ -1148,8 +1209,24 @@ export class PathEditorModal {
         label: 'Figurenteile (Whimsies) & freies Netz',
         feature: 'whimsies',
         get: () => m._whimsies,
-        set: (v) => (m._whimsies = v),
+        set: (v) => {
+          m._whimsies = v;
+          this.renderControls();
+        },
       });
+
+      if (m._whimsies) {
+        this.addSelectRow(woodGrid, {
+          label: 'Whimsy-Thema',
+          feature: 'whimsies',
+          options: WHIMSY_THEMES.map((t) => ({
+            value: t.id,
+            label: `${t.icon} ${t.name} (${getWhimsyShapesForTheme(t.id).length})`,
+          })),
+          get: () => m._whimsyTheme,
+          set: (v) => (m._whimsyTheme = v as WhimsyThemeId),
+        });
+      }
 
       woodGroup.appendChild(woodGrid);
       this.controlsContainer.appendChild(woodGroup);
@@ -1254,11 +1331,12 @@ export class PathEditorModal {
     const ph = height - pad * 2;
 
     if (this.draft instanceof TilePathMethodWoodcut && this.draft._whimsies) {
+      const shapes = getWhimsyShapesForTheme(this.draft._whimsyTheme);
       const poly = TilePathMethod.withSeed(this.previewSeed, () => {
-        const idx = Math.floor(TilePathMethod.r(0, WHIMSY_SHAPES.length));
+        const idx = Math.floor(TilePathMethod.r(0, shapes.length));
         const angle = TilePathMethod.rpm(0, 0.3);
         const radius = Math.min(width, height) * 0.36;
-        return transformWhimsyPolygon(WHIMSY_SHAPES[idx], width * 0.5, height * 0.5, radius, angle);
+        return transformWhimsyPolygon(shapes[idx], width * 0.5, height * 0.5, radius, angle);
       });
       ctx.save();
       ctx.beginPath();

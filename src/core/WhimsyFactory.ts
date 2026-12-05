@@ -4,7 +4,7 @@ import { Tile, TileEdge } from './Tile';
 import { TileGroup } from './TileGroup';
 import { TilePathMethod, TilePathMethodWoodcut } from './TilePathMethod';
 import { Matrix2D, Point, Rect } from './types';
-import { WHIMSY_SHAPES, transformWhimsyPolygon } from './WhimsyShapes';
+import { getWhimsyShapesForTheme, transformWhimsyPolygon } from './WhimsyShapes';
 import type { PreviewCornerInfo, PreviewGrid, PreviewGridSeam } from '../ui/PathEditorModal';
 
 interface VoronoiSite {
@@ -267,7 +267,14 @@ function generateWhimsyLayout(
 
   const margin = Math.min(Math.min(W, H) * 0.42, Math.max(R * 1.6, cellSize * 0.95));
   const whimsies: PlacedWhimsy[] = [];
-  const shapeOffset = Math.floor(TilePathMethod.r(0, WHIMSY_SHAPES.length));
+  const theme = method instanceof TilePathMethodWoodcut ? method._whimsyTheme : 'mix';
+  const pool = [...getWhimsyShapesForTheme(theme)];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(TilePathMethod.r(0, i + 1));
+    const tmp = pool[i];
+    pool[i] = pool[j];
+    pool[j] = tmp;
+  }
 
   for (let k = 0; k < whimsyCount; k++) {
     for (let attempt = 0; attempt < 120; attempt++) {
@@ -281,7 +288,7 @@ function generateWhimsyLayout(
           : TilePathMethod.r(margin, Math.max(margin + 1, H - margin));
       const minDist = Math.max(R * 3.3, cellSize * 2.6);
       if (whimsies.every((w) => Math.hypot(w.cx - cx, w.cy - cy) >= minDist)) {
-        const shape = WHIMSY_SHAPES[(k + shapeOffset) % WHIMSY_SHAPES.length];
+        const shape = pool[k % pool.length];
         const angle = TilePathMethod.rpm(0, 0.38);
         whimsies.push({
           cx,
