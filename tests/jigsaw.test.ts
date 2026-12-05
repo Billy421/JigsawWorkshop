@@ -399,7 +399,8 @@ test('Whimsy Woodcut puzzle builds graph topology, snaps, supports undo/redo, ed
       }
       const poly = (t as unknown as { _polygon: { x: number; y: number }[] })._polygon;
       const area = computePolygonArea(poly);
-      assert.ok(area >= avgCellArea * 0.32, `Tile area ${area.toFixed(1)} is below 32% of avg ${avgCellArea.toFixed(1)}`);
+      const minRatio = t.isWhimsy ? 0.16 : 0.32;
+      assert.ok(area >= avgCellArea * minRatio, `Tile area ${area.toFixed(1)} is below ${Math.round(minRatio * 100)}% of avg ${avgCellArea.toFixed(1)}`);
       const bevel = buildDieCutBevelMesh(poly, 3.5);
       assert.ok(bevel.vertexCount >= 3 && bevel.vertexCount % 3 === 0);
     }
@@ -413,9 +414,10 @@ test('Whimsy Woodcut puzzle builds graph topology, snaps, supports undo/redo, ed
     for (const t of largeTiles) {
       const poly = (t as unknown as { _polygon: { x: number; y: number }[] })._polygon;
       const area = computePolygonArea(poly);
+      const minRatio = t.isWhimsy ? 0.16 : 0.32;
       assert.ok(
-        area >= largeAvgArea * 0.32,
-        `Large puzzle tile area ${area.toFixed(1)} is below 32% of avg ${largeAvgArea.toFixed(1)}`
+        area >= largeAvgArea * minRatio,
+        `Large puzzle tile area ${area.toFixed(1)} is below ${Math.round(minRatio * 100)}% of avg ${largeAvgArea.toFixed(1)}`
       );
     }
 
@@ -485,6 +487,47 @@ test('Whimsy Woodcut puzzle builds graph topology, snaps, supports undo/redo, ed
     assert.equal(restoredTiles.filter((t) => t.isWhimsy).length, whimsyTiles.length);
     assert.ok(restoredTiles.every((t) => t.isWoodFinish));
     assert.ok(restoredTiles.some((t) => t.isWhimsy && t.edges!.some((e) => e.connected)));
+  } finally {
+    TilePathMethod.current = prevMethod;
+  }
+});
+
+test('Non-star-shaped everyday Whimsy theme builds valid Jigsaw topology and snaps cleanly', () => {
+  const prevMethod = TilePathMethod.current;
+  const whimsyMethod = TilePathMethodWoodcut.instance().clone();
+  whimsyMethod._whimsies = true;
+  whimsyMethod._whimsyTheme = 'everyday';
+  TilePathMethod.current = whimsyMethod;
+
+  try {
+    const fakeCanvas = { width: 800, height: 600 } as unknown as HTMLCanvasElement;
+    const jigsaw = Jigsaw.createNew('everyday-whimsy.jpg', fakeCanvas, 8, 6, false, false, false);
+    const groups = (jigsaw as unknown as { _tileGroups: TileGroup[] })._tileGroups;
+    const allTiles = groups.map((g) => g.tiles[0]);
+    const whimsyTiles = allTiles.filter((t) => t.isWhimsy);
+    assert.ok(whimsyTiles.length >= 1, 'Expected at least 1 whimsy tile in 8x6 everyday puzzle');
+
+    for (const tile of allTiles) {
+      const poly = (tile as unknown as { _polygon: { x: number; y: number }[] })._polygon;
+      assert.ok(poly.length >= 3);
+      let area = 0;
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i];
+        const b = poly[(i + 1) % poly.length];
+        area += a.x * b.y - b.x * a.y;
+      }
+      assert.ok(area * 0.5 > 100, `tile should have positive area, got ${area * 0.5}`);
+    }
+
+    const whimsy = whimsyTiles[0];
+    const neighbor = whimsy.getUnconnectedNeighbors()[0];
+    assert.ok(neighbor);
+    const initialCount = jigsaw.getTileGroupsLeft();
+    neighbor.setMatrixFromPuzzleMatrix(whimsy.tileGroup.getPuzzleMatrix());
+    neighbor.tileGroup.invalidatePuzzleMatrix();
+    assert.equal(neighbor.tileGroup.checkMatch(jigsaw), true);
+    assert.equal(jigsaw.getTileGroupsLeft(), initialCount - 1);
+    assert.equal(whimsy.tileGroup, neighbor.tileGroup);
   } finally {
     TilePathMethod.current = prevMethod;
   }

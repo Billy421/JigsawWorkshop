@@ -9,10 +9,12 @@ import {
   TilePathMethodOnePoint,
   TilePathMethodWoodcut,
 } from '../src/core/TilePathMethod';
+import { buildWhimsyPreviewGrid } from '../src/core/WhimsyFactory';
 import {
   WHIMSY_SHAPES,
   WHIMSY_THEMES,
   getWhimsyShapesForTheme,
+  isSimplePolygon,
   isStrictlyStarShaped,
   transformWhimsyPolygon,
 } from '../src/core/WhimsyShapes';
@@ -460,10 +462,11 @@ test('Manufacturer .jpt presets are registered and define valid bevel/preview ge
   }
 });
 
-test('WHIMSY_SHAPES silhouettes are strictly star-shaped, clockwise, and produce valid bevels', () => {
-  assert.ok(WHIMSY_SHAPES.length >= 45, `expected at least 45 whimsy shapes, got ${WHIMSY_SHAPES.length}`);
+test('WHIMSY_SHAPES silhouettes are simple, clockwise, and produce valid bevels', () => {
+  assert.ok(WHIMSY_SHAPES.length >= 80, `expected at least 80 whimsy shapes, got ${WHIMSY_SHAPES.length}`);
   const ids = new Set<string>();
   const validThemeIds = new Set(WHIMSY_THEMES.map((t) => t.id));
+  let nonStarCount = 0;
   for (const shape of WHIMSY_SHAPES) {
     assert.ok(!ids.has(shape.id), `duplicate whimsy shape id: ${shape.id}`);
     ids.add(shape.id);
@@ -471,7 +474,8 @@ test('WHIMSY_SHAPES silhouettes are strictly star-shaped, clockwise, and produce
     for (const theme of shape.themes) {
       assert.ok(validThemeIds.has(theme), `${shape.id} references unknown theme ${theme}`);
     }
-    assert.ok(isStrictlyStarShaped(shape.points), `${shape.id} must be strictly star-shaped around (0,0)`);
+    assert.ok(isSimplePolygon(shape.points), `${shape.id} must be a simple non-self-intersecting polygon`);
+    if (!isStrictlyStarShaped(shape.points)) nonStarCount++;
     let signedArea = 0;
     for (let i = 0; i < shape.points.length; i++) {
       const a = shape.points[i];
@@ -482,6 +486,21 @@ test('WHIMSY_SHAPES silhouettes are strictly star-shaped, clockwise, and produce
 
     const poly = transformWhimsyPolygon(shape, 100, 100, 80, 0.2);
     assertValidNonOverlappingBevel(poly, 5.5, `whimsy-${shape.id}`);
+  }
+  assert.ok(nonStarCount >= 25, `expected at least 25 non-star-shaped whimsies, got ${nonStarCount}`);
+});
+
+test('Non-star-shaped whimsy themes embed cleanly with valid bevels via visibility bridges', () => {
+  for (const theme of ['nature', 'sea', 'animals', 'sky', 'fantasy', 'seasons', 'everyday'] as const) {
+    const method = TilePathMethodWoodcut.instance().clone();
+    method._whimsies = true;
+    method._whimsyTheme = theme;
+    const grid = buildWhimsyPreviewGrid(method, 320, 4242, 4);
+    assert.ok(grid.tiles.length >= 10, `${theme} preview should generate tiles`);
+    assert.ok(grid.seams.length >= 18, `${theme} preview should generate seams`);
+    for (const tile of grid.tiles) {
+      assertValidNonOverlappingBevel(tile, 4.5, `theme-${theme}-preview-tile`);
+    }
   }
 });
 

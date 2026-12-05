@@ -1144,8 +1144,14 @@ export function buildDieCutBevelMesh(
     out.push(v.x, v.y, v.nx, v.ny, alphaScale, v.u);
   };
   const emitTriangle = (a: FacetVertex, b: FacetVertex, c: FacetVertex) => {
-    const cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-    if (cross <= 1e-6) return;
+    const ax = Math.fround(a.x);
+    const ay = Math.fround(a.y);
+    const bx = Math.fround(b.x);
+    const by = Math.fround(b.y);
+    const cx = Math.fround(c.x);
+    const cy = Math.fround(c.y);
+    const cross = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    if (cross <= 1e-5) return;
     pushVertex(a);
     pushVertex(b);
     pushVertex(c);

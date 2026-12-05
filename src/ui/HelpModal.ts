@@ -47,7 +47,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
         ],
         bullets: [
           'Name: Vergib einen beliebigen Titel für deine Bibliothek.',
-          'Stil / Form: Wähle eine der integrierten Stanzformen (z. B. Ravensburger, Schmidt, Wentworth, Whimsies, Octagon, Triangles) und prüfe die Live-Teile-Vorschau. Bei aktiven Whimsies kannst du zusätzlich ein Whimsy-Thema pro Puzzle wählen (Gemischt, Natur & Wald, Meer & Küste, Tiere, Himmel & Kosmos, Märchen & Magie, Jahreszeiten & Feste). Mit „↻ Neu“ würfelst du neue Beispielformen, Positionen und Drehwinkel, mit „Form…“ passt du die Stanzform im Editor an.',
+          'Stil / Form: Wähle eine der integrierten Stanzformen (z. B. Ravensburger, Schmidt, Wentworth, Whimsies, Octagon, Triangles) und prüfe die Live-Teile-Vorschau. Bei aktiven Whimsies kannst du zusätzlich ein Whimsy-Thema pro Puzzle wählen (Gemischt, Natur & Wald, Meer & Küste, Tiere, Himmel & Kosmos, Märchen & Magie, Jahreszeiten & Feste, Musik & Alltag). Mit „↻ Neu“ würfelst du neue Beispielformen, Positionen und Drehwinkel, mit „Form…“ passt du die Stanzform im Editor an.',
           'Teileanzahl: Stelle per Schieberegler die gewünschte Größe ein. Die Auflösungsanzeige informiert dich, ob die Bildschärfe für die gewählte Teilezahl ausreicht.',
           'Optionen: „Im Raster anordnen“ legt die Teile ordentlich nebeneinander statt auf einen Haufen; „Teile zufällig drehen“ erhöht den Schwierigkeitsgrad.',
         ],

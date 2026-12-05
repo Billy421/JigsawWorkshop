@@ -142,6 +142,214 @@ function rayPolygonHit(cx: number, cy: number, dx: number, dy: number, poly: rea
   return best;
 }
 
+function pointInPolygon(p: Point, poly: readonly Point[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x;
+    const yi = poly[i].y;
+    const xj = poly[j].x;
+    const yj = poly[j].y;
+    const intersect = yi > p.y !== yj > p.y && p.x < ((xj - xi) * (p.y - yi)) / (yj - yi + 1e-18) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function segmentClearsPolygon(outer: Point, targetIdx: number, wPts: readonly Point[]): boolean {
+  const N = wPts.length;
+  const target = wPts[targetIdx];
+  const prevIdx = (targetIdx - 1 + N) % N;
+
+  for (let e = 0; e < N; e++) {
+    const eNext = (e + 1) % N;
+    if (e !== targetIdx && e !== prevIdx && eNext !== targetIdx && eNext !== prevIdx) {
+      if (segmentsCrossStrict(outer, target, wPts[e], wPts[eNext])) return false;
+    }
+    if (e !== targetIdx && pointToSegmentDistSq(wPts[e], outer, target) < 1.5) {
+      return false;
+    }
+  }
+
+  const probeNear: Point = {
+    x: target.x + (outer.x - target.x) * 0.02,
+    y: target.y + (outer.y - target.y) * 0.02,
+  };
+  const probeMid: Point = {
+    x: target.x + (outer.x - target.x) * 0.5,
+    y: target.y + (outer.y - target.y) * 0.5,
+  };
+  return !pointInPolygon(probeNear, wPts) && !pointInPolygon(probeMid, wPts);
+}
+
+function tryRadialBridges(
+  poly: readonly Point[],
+  wPts: readonly Point[],
+  cx: number,
+  cy: number
+): RayHit[] | null {
+  const M = poly.length;
+  const N = wPts.length;
+  const hits: RayHit[] = [];
+
+  for (const v of poly) {
+    const dx = v.x - cx;
+    const dy = v.y - cy;
+    const len = Math.hypot(dx, dy) || 1;
+    const hit = rayPolygonHit(cx, cy, dx / len, dy / len, wPts);
+    if (!hit) return null;
+
+    // Verify bridge (v -> hit) doesn't cross any non-hit edge of wPts and stays outside wPts
+    for (let e = 0; e < N; e++) {
+      if (e === hit.edgeIdx) continue;
+      if (segmentsCrossStrict(v, hit, wPts[e], wPts[(e + 1) % N])) return null;
+    }
+    const mid: Point = { x: (v.x + hit.x) * 0.5, y: (v.y + hit.y) * 0.5 };
+    if (pointInPolygon(mid, wPts)) return null;
+
+    hits.push(hit);
+  }
+
+  // Verify hits advance strictly clockwise around wPts (at most one wrap) and bridges don't cross
+  let wraps = 0;
+  for (let j = 0; j < M; j++) {
+    const a = hits[j];
+    const b = hits[(j + 1) % M];
+    const pa = a.edgeIdx + a.u;
+    const pb = b.edgeIdx + b.u;
+    if (pb < pa) wraps++;
+    else if (pb === pa) return null;
+    for (let k = j + 1; k < M; k++) {
+      if (segmentsCrossStrict(poly[j], hits[j], poly[k], hits[k])) return null;
+    }
+  }
+  return wraps <= 1 ? hits : null;
+}
+
+function solveBridgeDp(
+  poly: readonly Point[],
+  wPts: readonly Point[],
+  visible: readonly { idx: number; cost: number }[][],
+  strictIncreasing: boolean,
+  tiePenalty: number
+): RayHit[] | null {
+  const M = poly.length;
+  const N = wPts.length;
+  if (M < 3 || visible.some((v) => v.length === 0)) return null;
+
+  let bestTotal = Infinity;
+  let bestChoice: number[] | null = null;
+
+  for (const startCand of visible[0]) {
+    const startK = startCand.idx;
+    let dp: Map<number, { cost: number; prev: number }>[] = Array.from({ length: M }, () => new Map());
+    dp[0].set(startK, { cost: startCand.cost, prev: -1 });
+
+    for (let j = 1; j < M; j++) {
+      const prevMap = dp[j - 1];
+      if (prevMap.size === 0) break;
+      for (const cand of visible[j]) {
+        const uk = (cand.idx - startK + N) % N;
+        let bestPrevCost = Infinity;
+        let bestPrevK = -1;
+        for (const [prevK, prevState] of prevMap) {
+          const uPrev = (prevK - startK + N) % N;
+          if (strictIncreasing ? uPrev >= uk : uPrev > uk) continue;
+          if (segmentsCrossStrict(poly[j - 1], wPts[prevK], poly[j], wPts[cand.idx])) continue;
+          const total = prevState.cost + cand.cost + (uPrev === uk ? tiePenalty : 0);
+          if (total < bestPrevCost) {
+            bestPrevCost = total;
+            bestPrevK = prevK;
+          }
+        }
+        if (bestPrevK >= 0) {
+          dp[j].set(cand.idx, { cost: bestPrevCost, prev: bestPrevK });
+        }
+      }
+    }
+
+    for (const [lastK, lastState] of dp[M - 1]) {
+      if (lastState.cost >= bestTotal) continue;
+      if (segmentsCrossStrict(poly[M - 1], wPts[lastK], poly[0], wPts[startK])) continue;
+
+      const choice = new Array<number>(M);
+      let cur = lastK;
+      for (let j = M - 1; j >= 0; j--) {
+        choice[j] = cur;
+        cur = dp[j].get(cur)!.prev;
+      }
+
+      if (!strictIncreasing && new Set(choice).size < 3) continue;
+
+      let crosses = false;
+      for (let a = 0; a < M && !crosses; a++) {
+        for (let b = a + 1; b < M; b++) {
+          if (segmentsCrossStrict(poly[a], wPts[choice[a]], poly[b], wPts[choice[b]])) {
+            crosses = true;
+            break;
+          }
+        }
+      }
+      if (!crosses) {
+        bestTotal = lastState.cost;
+        bestChoice = choice;
+      }
+    }
+  }
+
+  if (!bestChoice) return null;
+  return bestChoice.map((k, j) => ({
+    t: Math.hypot(poly[j].x - wPts[k].x, poly[j].y - wPts[k].y),
+    edgeIdx: k,
+    u: 0,
+    x: wPts[k].x,
+    y: wPts[k].y,
+  }));
+}
+
+function computeVisibilityBridges(
+  poly: readonly Point[],
+  wPts: readonly Point[],
+  cx: number,
+  cy: number,
+  cellSize: number
+): RayHit[] | null {
+  const radial = tryRadialBridges(poly, wPts, cx, cy);
+  if (radial) return radial;
+
+  const N = wPts.length;
+  const visible = poly.map((outer) => {
+    const list: { idx: number; cost: number }[] = [];
+    for (let k = 0; k < N; k++) {
+      if (segmentClearsPolygon(outer, k, wPts)) {
+        const target = wPts[k];
+        const prev = wPts[(k - 1 + N) % N];
+        const next = wPts[(k + 1) % N];
+        const bx = outer.x - target.x;
+        const by = outer.y - target.y;
+        const bLen = Math.hypot(bx, by) || 1;
+        const e1x = prev.x - target.x;
+        const e1y = prev.y - target.y;
+        const e1Len = Math.hypot(e1x, e1y) || 1;
+        const e2x = next.x - target.x;
+        const e2y = next.y - target.y;
+        const e2Len = Math.hypot(e2x, e2y) || 1;
+        const dot1 = (bx * e1x + by * e1y) / (bLen * e1Len);
+        const dot2 = (bx * e2x + by * e2y) / (bLen * e2Len);
+        const maxDot = Math.max(0, dot1, dot2);
+        const grazePenalty = cellSize * 0.35 * Math.pow(maxDot, 4);
+        list.push({ idx: k, cost: bLen + grazePenalty });
+      }
+    }
+    list.sort((a, b) => a.cost - b.cost);
+    return list;
+  });
+
+  return (
+    solveBridgeDp(poly, wPts, visible, true, 0) ??
+    solveBridgeDp(poly, wPts, visible, false, cellSize * 0.25)
+  );
+}
+
 function samePoint(a: Point, b: Point): boolean {
   return Math.abs(a.x - b.x) < 1e-3 && Math.abs(a.y - b.y) < 1e-3;
 }
@@ -419,21 +627,9 @@ function generateWhimsyLayout(
       }));
 
       const M = poly.length;
-      const hits: RayHit[] = [];
-      let validHits = true;
-      for (const v of poly) {
-        const dx = v.x - w.cx;
-        const dy = v.y - w.cy;
-        const len = Math.hypot(dx, dy) || 1;
-        const hit = rayPolygonHit(w.cx, w.cy, dx / len, dy / len, wPts);
-        if (!hit) {
-          validHits = false;
-          break;
-        }
-        hits.push(hit);
-      }
+      const hits = computeVisibilityBridges(poly, wPts, w.cx, w.cy, cellSize);
 
-      if (!validHits) {
+      if (!hits) {
         cells.push({
           isWhimsy: false,
           edges: poly.map((v, j) => {
@@ -530,13 +726,19 @@ function generateWhimsyLayout(
           combinedArc.push({ x: hits[afterLast].x, y: hits[afterLast].y });
         }
 
-        whimsyEdges.push({
-          pts: combinedArc,
-          isBorder: false,
-          canDecorate: false,
-          neighborCell: -1,
-          neighborEdge: -1,
-        });
+        const hasArc =
+          combinedArc.length >= 2 &&
+          !(combinedArc.length === 2 && samePoint(combinedArc[0], combinedArc[1]));
+
+        if (hasArc) {
+          whimsyEdges.push({
+            pts: combinedArc,
+            isBorder: false,
+            canDecorate: false,
+            neighborCell: -1,
+            neighborEdge: -1,
+          });
+        }
 
         const sectorEdges: RawEdge[] = [];
         for (const j of g.indices) {
@@ -558,13 +760,15 @@ function generateWhimsyLayout(
           neighborCell: -1,
           neighborEdge: -1,
         });
-        sectorEdges.push({
-          pts: [...combinedArc].reverse(),
-          isBorder: false,
-          canDecorate: false,
-          neighborCell: -1,
-          neighborEdge: -1,
-        });
+        if (hasArc) {
+          sectorEdges.push({
+            pts: [...combinedArc].reverse(),
+            isBorder: false,
+            canDecorate: false,
+            neighborCell: -1,
+            neighborEdge: -1,
+          });
+        }
         sectorEdges.push({
           pts: [{ x: hits[first].x, y: hits[first].y }, poly[first]],
           isBorder: false,
