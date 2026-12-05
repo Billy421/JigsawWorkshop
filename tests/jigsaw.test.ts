@@ -375,6 +375,17 @@ test('Whimsy Woodcut puzzle builds graph topology, snaps, supports undo/redo, ed
     const whimsyTiles = allTiles.filter((t) => t.isWhimsy);
     assert.ok(whimsyTiles.length >= 1, 'Expected at least 1 whimsy tile in 6x5 puzzle');
 
+    const computePolygonArea = (poly: { x: number; y: number }[]) => {
+      let area = 0;
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i];
+        const q = poly[(i + 1) % poly.length];
+        area += p.x * q.y - q.x * p.y;
+      }
+      return Math.abs(area * 0.5);
+    };
+
+    const avgCellArea = (600 * 500) / allTiles.length;
     for (const t of allTiles) {
       assert.equal(t.isGraphTile, true);
       assert.equal(t.isWoodFinish, true);
@@ -387,8 +398,25 @@ test('Whimsy Woodcut puzzle builds graph topology, snaps, supports undo/redo, ed
         }
       }
       const poly = (t as unknown as { _polygon: { x: number; y: number }[] })._polygon;
+      const area = computePolygonArea(poly);
+      assert.ok(area >= avgCellArea * 0.32, `Tile area ${area.toFixed(1)} is below 32% of avg ${avgCellArea.toFixed(1)}`);
       const bevel = buildDieCutBevelMesh(poly, 3.5);
       assert.ok(bevel.vertexCount >= 3 && bevel.vertexCount % 3 === 0);
+    }
+
+    // Also verify minimum tile area on a larger 10x8 Whimsy puzzle
+    const largeCanvas = { width: 1000, height: 800 } as unknown as HTMLCanvasElement;
+    const largeJigsaw = Jigsaw.createNew('whimsy-large.jpg', largeCanvas, 10, 8, false, false, false);
+    const largeGroups = (largeJigsaw as unknown as { _tileGroups: TileGroup[] })._tileGroups;
+    const largeTiles = largeGroups.map((g) => g.tiles[0]);
+    const largeAvgArea = (1000 * 800) / largeTiles.length;
+    for (const t of largeTiles) {
+      const poly = (t as unknown as { _polygon: { x: number; y: number }[] })._polygon;
+      const area = computePolygonArea(poly);
+      assert.ok(
+        area >= largeAvgArea * 0.32,
+        `Large puzzle tile area ${area.toFixed(1)} is below 32% of avg ${largeAvgArea.toFixed(1)}`
+      );
     }
 
     // Snap the whimsy tile to one of its sector neighbors
@@ -421,6 +449,23 @@ test('Whimsy Woodcut puzzle builds graph topology, snaps, supports undo/redo, ed
     const box9Count = jigsaw.getBoxCounts()[8];
     assert.ok(box9Count > 0);
     assert.equal(whimsy.tileGroup.box, null);
+
+    // Ensure graph tiles packed into box 9 have non-empty bounds and do not overlap each other
+    const box9Groups = Array.from(
+      (jigsaw as unknown as { allTileGroups(): Iterable<TileGroup> }).allTileGroups()
+    ).filter((g) => g.box?.index === 9);
+    assert.equal(box9Groups.length, box9Count);
+    for (let i = 0; i < box9Groups.length; i++) {
+      const b1 = box9Groups[i].calculateBounds()!;
+      const gb1 = box9Groups[i].calculateGridBounds()!;
+      assert.ok(b1.width > 0 && b1.height > 0);
+      assert.ok(gb1.width > 0 && gb1.height > 0);
+      for (let j = i + 1; j < box9Groups.length; j++) {
+        const b2 = box9Groups[j].calculateBounds()!;
+        const overlaps = b1.xMin < b2.xMax && b1.xMax > b2.xMin && b1.yMin < b2.yMax && b1.yMax > b2.yMin;
+        assert.equal(overlaps, false, `Box 9 groups ${i} and ${j} must not overlap`);
+      }
+    }
 
     // .jgw version 2 round-trip
     const bytes = jigsaw.serialize();

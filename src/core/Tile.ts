@@ -425,6 +425,9 @@ void main(void) {
   }
 
   public calculateGridBounds(): Bounds {
+    if (this.edges && this._polygon.length > 0) {
+      return this.calculateBounds();
+    }
     return Bounds.fromPoints(this.getCornerPoints());
   }
 
@@ -723,6 +726,14 @@ void main(void) {
   }
 
   public getCornerPoints(): Point[] {
+    if (this.edges) {
+      return this.matrix.transformPoints([
+        { x: 0, y: 0 },
+        { x: this._width, y: 0 },
+        { x: this._width, y: this._height },
+        { x: 0, y: this._height },
+      ]);
+    }
     return this.matrix.transformPoints([
       this.topLeft,
       this.topRight,

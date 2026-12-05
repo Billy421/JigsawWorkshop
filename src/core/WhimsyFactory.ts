@@ -168,6 +168,79 @@ function polylinesCross(p1: readonly Point[], p2: readonly Point[]): boolean {
   return false;
 }
 
+function distSq(a: Point, b: Point): number {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  return dx * dx + dy * dy;
+}
+
+function pointToSegmentDistSq(p: Point, a: Point, b: Point): number {
+  const abx = b.x - a.x;
+  const aby = b.y - a.y;
+  const lenSq = abx * abx + aby * aby;
+  if (lenSq < 1e-12) return distSq(p, a);
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / lenSq));
+  const projX = a.x + t * abx;
+  const projY = a.y + t * aby;
+  const dx = p.x - projX;
+  const dy = p.y - projY;
+  return dx * dx + dy * dy;
+}
+
+function polylinesTooClose(cand: readonly Point[], other: readonly Point[], minDist: number): boolean {
+  if (polylinesCross(cand, other)) return true;
+  if (cand.length < 2 || other.length < 2) return false;
+
+  const cStart = cand[0];
+  const cEnd = cand[cand.length - 1];
+  const oStart = other[0];
+  const oEnd = other[other.length - 1];
+
+  const sharesCStart = samePoint(cStart, oStart) || samePoint(cStart, oEnd);
+  const sharesCEnd = samePoint(cEnd, oStart) || samePoint(cEnd, oEnd);
+  const sharesOStart = samePoint(oStart, cStart) || samePoint(oStart, cEnd);
+  const sharesOEnd = samePoint(oEnd, cStart) || samePoint(oEnd, cEnd);
+
+  const minDistSq = minDist * minDist;
+  const guardSq = (minDist * 1.45) * (minDist * 1.45);
+
+  for (let i = 1; i < cand.length - 1; i++) {
+    const p = cand[i];
+    if (sharesCStart && distSq(p, cStart) < guardSq) continue;
+    if (sharesCEnd && distSq(p, cEnd) < guardSq) continue;
+    for (let j = 0; j < other.length - 1; j++) {
+      if (pointToSegmentDistSq(p, other[j], other[j + 1]) < minDistSq) return true;
+    }
+  }
+
+  for (let i = 1; i < other.length - 1; i++) {
+    const p = other[i];
+    if (sharesOStart && distSq(p, oStart) < guardSq) continue;
+    if (sharesOEnd && distSq(p, oEnd) < guardSq) continue;
+    for (let j = 0; j < cand.length - 1; j++) {
+      if (pointToSegmentDistSq(p, cand[j], cand[j + 1]) < minDistSq) return true;
+    }
+  }
+
+  return false;
+}
+
+function cellInradiusEstimate(cell: RawCell): number {
+  const poly: Point[] = [];
+  let perimeter = 0;
+  for (const edge of cell.edges) {
+    for (let i = 0; i < edge.pts.length - 1; i++) {
+      const a = edge.pts[i];
+      const b = edge.pts[i + 1];
+      poly.push(a);
+      perimeter += Math.hypot(b.x - a.x, b.y - a.y);
+    }
+  }
+  if (poly.length < 3 || perimeter < 1e-6) return 0;
+  const area = Math.abs(polygonSignedArea(poly));
+  return (2 * area) / perimeter;
+}
+
 function isOnImageBorder(a: Point, b: Point, W: number, H: number): boolean {
   const eps = 0.05;
   return (
@@ -185,13 +258,14 @@ function generateWhimsyLayout(
   method: TilePathMethod
 ): { cells: RawCell[]; cellSize: number; voronoiCorners: Point[] } {
   const cellSize = Math.sqrt((W * H) / Math.max(4, targetCount));
+  const targetArea = cellSize * cellSize;
   const whimsyCount = Math.max(1, Math.min(12, Math.floor(targetCount / 22)));
   const R =
     targetCount < 16
-      ? Math.min(cellSize * 0.65, Math.min(W, H) * 0.23)
-      : Math.min(cellSize * 0.88, Math.min(W, H) * 0.22);
+      ? Math.min(cellSize * 0.72, Math.min(W, H) * 0.23)
+      : Math.min(cellSize * 1.05, Math.min(W, H) * 0.22);
 
-  const margin = Math.min(Math.min(W, H) * 0.42, Math.max(R * 1.45, cellSize * 0.85));
+  const margin = Math.min(Math.min(W, H) * 0.42, Math.max(R * 1.6, cellSize * 0.95));
   const whimsies: PlacedWhimsy[] = [];
   const shapeOffset = Math.floor(TilePathMethod.r(0, WHIMSY_SHAPES.length));
 
@@ -205,7 +279,7 @@ function generateWhimsyLayout(
         whimsyCount === 1 && attempt === 0
           ? H * (0.45 + TilePathMethod.r(0, 0.1))
           : TilePathMethod.r(margin, Math.max(margin + 1, H - margin));
-      const minDist = Math.max(R * 2.8, cellSize * 2.2);
+      const minDist = Math.max(R * 3.3, cellSize * 2.6);
       if (whimsies.every((w) => Math.hypot(w.cx - cx, w.cy - cy) >= minDist)) {
         const shape = WHIMSY_SHAPES[(k + shapeOffset) % WHIMSY_SHAPES.length];
         const angle = TilePathMethod.rpm(0, 0.38);
@@ -220,7 +294,7 @@ function generateWhimsyLayout(
     }
   }
 
-  const sites: VoronoiSite[] = [];
+  let sites: VoronoiSite[] = [];
   for (let k = 0; k < whimsies.length; k++) {
     const w = whimsies[k];
     sites.push({ x: w.cx, y: w.cy, fixed: true, whimsyIdx: k });
@@ -228,10 +302,10 @@ function generateWhimsyLayout(
     const ringCount = 6;
     for (let i = 0; i < ringCount; i++) {
       const a = a0 + (i * Math.PI * 2) / ringCount;
-      const rr = R * 1.85 * TilePathMethod.r(0.94, 1.06);
+      const rr = R * 2.15 * TilePathMethod.r(0.96, 1.04);
       const sx = Math.max(cellSize * 0.15, Math.min(W - cellSize * 0.15, w.cx + Math.cos(a) * rr));
       const sy = Math.max(cellSize * 0.15, Math.min(H - cellSize * 0.15, w.cy + Math.sin(a) * rr));
-      if (sites.every((s) => Math.hypot(s.x - sx, s.y - sy) >= cellSize * 0.35)) {
+      if (sites.every((s) => Math.hypot(s.x - sx, s.y - sy) >= cellSize * 0.55)) {
         sites.push({ x: sx, y: sy, fixed: true, whimsyIdx: -1 });
       }
     }
@@ -247,8 +321,8 @@ function generateWhimsyLayout(
     for (let gx = 0; gx < cols; gx++) {
       const sx = Math.max(4, Math.min(W - 4, (gx + 0.5 + TilePathMethod.rpm(0, 0.45 * jitterStrength)) * stepX));
       const sy = Math.max(4, Math.min(H - 4, (gy + 0.5 + TilePathMethod.rpm(0, 0.45 * jitterStrength)) * stepY));
-      if (whimsies.some((w) => Math.hypot(w.cx - sx, w.cy - sy) < R * 1.6)) continue;
-      if (sites.some((s) => Math.hypot(s.x - sx, s.y - sy) < cellSize * 0.42)) continue;
+      if (whimsies.some((w) => Math.hypot(w.cx - sx, w.cy - sy) < R * 1.9)) continue;
+      if (sites.some((s) => Math.hypot(s.x - sx, s.y - sy) < cellSize * 0.62)) continue;
       sites.push({ x: sx, y: sy, fixed: false, whimsyIdx: -1 });
     }
   }
@@ -272,20 +346,38 @@ function generateWhimsyLayout(
       return clean;
     });
 
-  // 2 passes of Lloyd relaxation on non-fixed sites for balanced neighbor polygons
-  for (let iter = 0; iter < 2; iter++) {
-    const relaxed = computeCells();
-    for (let i = 0; i < sites.length; i++) {
-      if (sites[i].fixed || relaxed[i].length < 3) continue;
-      const c = polygonCentroid(relaxed[i]);
-      const nx = Math.max(4, Math.min(W - 4, sites[i].x * 0.25 + c.x * 0.75));
-      const ny = Math.max(4, Math.min(H - 4, sites[i].y * 0.25 + c.y * 0.75));
-      if (!whimsies.some((w) => Math.hypot(w.cx - nx, w.cy - ny) < R * 1.45)) {
-        sites[i].x = nx;
-        sites[i].y = ny;
+  const runLloydPasses = (passes: number) => {
+    for (let iter = 0; iter < passes; iter++) {
+      const relaxed = computeCells();
+      for (let i = 0; i < sites.length; i++) {
+        if (sites[i].fixed || relaxed[i].length < 3) continue;
+        const c = polygonCentroid(relaxed[i]);
+        const nx = Math.max(4, Math.min(W - 4, sites[i].x * 0.2 + c.x * 0.8));
+        const ny = Math.max(4, Math.min(H - 4, sites[i].y * 0.2 + c.y * 0.8));
+        if (!whimsies.some((w) => Math.hypot(w.cx - nx, w.cy - ny) < R * 1.75)) {
+          sites[i].x = nx;
+          sites[i].y = ny;
+        }
       }
     }
-  }
+  };
+
+  // 2 passes of Lloyd relaxation -> prune tiny non-fixed cells -> 2 more passes
+  runLloydPasses(2);
+  const prePrunePolys = computeCells();
+  const minAllowedVoronoiArea = targetArea * 0.42;
+  let remainingCount = sites.length;
+  sites = sites.filter((s, idx) => {
+    if (s.fixed || remainingCount <= 4) return true;
+    const poly = prePrunePolys[idx];
+    const area = poly.length >= 3 ? Math.abs(polygonSignedArea(poly)) : 0;
+    if (area < minAllowedVoronoiArea) {
+      remainingCount--;
+      return false;
+    }
+    return true;
+  });
+  runLloydPasses(2);
 
   const finalPolys = computeCells();
   const cells: RawCell[] = [];
@@ -313,7 +405,7 @@ function generateWhimsyLayout(
         const hit = rayPolygonHit(w.cx, w.cy, dx / dist, dy / dist, poly);
         if (hit) maxRatio = Math.max(maxRatio, dist / hit.t);
       }
-      const scale = maxRatio > 0.76 ? 0.76 / maxRatio : 1;
+      const scale = maxRatio > 0.72 ? 0.72 / maxRatio : 1;
       const wPts = w.points.map((p) => ({
         x: w.cx + (p.x - w.cx) * scale,
         y: w.cy + (p.y - w.cy) * scale,
@@ -346,7 +438,9 @@ function generateWhimsyLayout(
         continue;
       }
 
-      const whimsyEdges: RawEdge[] = [];
+      const arcs: Point[][] = [];
+      const outerLen: number[] = [];
+      const sectorAreas: number[] = [];
       for (let j = 0; j < M; j++) {
         const h1 = hits[j];
         const h2 = hits[(j + 1) % M];
@@ -365,26 +459,116 @@ function generateWhimsyLayout(
         }
         if (!samePoint(arc[arc.length - 1], q2)) arc.push(q2);
         if (arc.length < 2) arc.push(q2);
+        arcs.push(arc);
+
+        const v1 = poly[j];
+        const v2 = poly[(j + 1) % M];
+        outerLen.push(Math.hypot(v2.x - v1.x, v2.y - v1.y));
+        sectorAreas.push(Math.abs(polygonSignedArea([v1, v2, ...[...arc].reverse()])));
+      }
+
+      interface SectorGroup {
+        indices: number[];
+        area: number;
+        outerLen: number;
+      }
+      const groups: SectorGroup[] = Array.from({ length: M }, (_, j) => ({
+        indices: [j],
+        area: sectorAreas[j],
+        outerLen: outerLen[j],
+      }));
+
+      while (groups.length > 3) {
+        let minIdx = 0;
+        for (let g = 1; g < groups.length; g++) {
+          if (
+            groups[g].area < groups[minIdx].area ||
+            (groups[g].area === groups[minIdx].area && groups[g].outerLen < groups[minIdx].outerLen)
+          ) {
+            minIdx = g;
+          }
+        }
+        if (groups[minIdx].area >= targetArea * 0.58 && groups[minIdx].outerLen >= cellSize * 0.5) {
+          break;
+        }
+        const prevIdx = (minIdx - 1 + groups.length) % groups.length;
+        const nextIdx = (minIdx + 1) % groups.length;
+        if (groups[prevIdx].area <= groups[nextIdx].area) {
+          groups[prevIdx].indices.push(...groups[minIdx].indices);
+          groups[prevIdx].area += groups[minIdx].area;
+          groups[prevIdx].outerLen += groups[minIdx].outerLen;
+        } else {
+          groups[nextIdx].indices.unshift(...groups[minIdx].indices);
+          groups[nextIdx].area += groups[minIdx].area;
+          groups[nextIdx].outerLen += groups[minIdx].outerLen;
+        }
+        groups.splice(minIdx, 1);
+      }
+
+      const whimsyEdges: RawEdge[] = [];
+      for (const g of groups) {
+        const first = g.indices[0];
+        const last = g.indices[g.indices.length - 1];
+        const afterLast = (last + 1) % M;
+        const combinedArc: Point[] = [];
+        for (const j of g.indices) {
+          const a = arcs[j];
+          for (const pt of a) {
+            if (combinedArc.length === 0 || !samePoint(combinedArc[combinedArc.length - 1], pt)) {
+              combinedArc.push(pt);
+            }
+          }
+        }
+        if (combinedArc.length < 2) {
+          combinedArc.push({ x: hits[afterLast].x, y: hits[afterLast].y });
+        }
 
         whimsyEdges.push({
-          pts: arc,
+          pts: combinedArc,
           isBorder: false,
           canDecorate: false,
           neighborCell: -1,
           neighborEdge: -1,
         });
 
-        const v1 = poly[j];
-        const v2 = poly[(j + 1) % M];
-        const outerBorder = isOnImageBorder(v1, v2, W, H);
+        const sectorEdges: RawEdge[] = [];
+        for (const j of g.indices) {
+          const v1 = poly[j];
+          const v2 = poly[(j + 1) % M];
+          const outerBorder = isOnImageBorder(v1, v2, W, H);
+          sectorEdges.push({
+            pts: [v1, v2],
+            isBorder: outerBorder,
+            canDecorate: !outerBorder,
+            neighborCell: -1,
+            neighborEdge: -1,
+          });
+        }
+        sectorEdges.push({
+          pts: [poly[afterLast], { x: hits[afterLast].x, y: hits[afterLast].y }],
+          isBorder: false,
+          canDecorate: true,
+          neighborCell: -1,
+          neighborEdge: -1,
+        });
+        sectorEdges.push({
+          pts: [...combinedArc].reverse(),
+          isBorder: false,
+          canDecorate: false,
+          neighborCell: -1,
+          neighborEdge: -1,
+        });
+        sectorEdges.push({
+          pts: [{ x: hits[first].x, y: hits[first].y }, poly[first]],
+          isBorder: false,
+          canDecorate: true,
+          neighborCell: -1,
+          neighborEdge: -1,
+        });
+
         cells.push({
           isWhimsy: false,
-          edges: [
-            { pts: [v1, v2], isBorder: outerBorder, canDecorate: !outerBorder, neighborCell: -1, neighborEdge: -1 },
-            { pts: [v2, q2], isBorder: false, canDecorate: true, neighborCell: -1, neighborEdge: -1 },
-            { pts: [...arc].reverse(), isBorder: false, canDecorate: false, neighborCell: -1, neighborEdge: -1 },
-            { pts: [q1, v1], isBorder: false, canDecorate: true, neighborCell: -1, neighborEdge: -1 },
-          ],
+          edges: sectorEdges,
         });
       }
 
@@ -446,18 +630,24 @@ function generateWhimsyLayout(
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const len = Math.hypot(dx, dy);
-      if (len < cellSize * 0.4) continue;
+      if (len < cellSize * 0.48) continue;
 
+      const inradiusA = cellInradiusEstimate(cellA);
+      const inradiusB = cellInradiusEstimate(cellB);
+      const baseMaxTab = Math.min(len * 0.22, cellSize * 0.18, inradiusA * 0.42, inradiusB * 0.42);
+      if (baseMaxTab < 4) continue;
+
+      const minClearance = Math.max(5, Math.min(len * 0.18, cellSize * 0.16));
       const ux = dx / len;
       const uy = dy / len;
       const perpX = uy;
       const perpY = -ux;
-      const maxTab = Math.min(len * 0.25, cellSize * 0.2);
-      const dw = maxTab;
-      const dh = maxTab;
 
       let chosen: Point[] | null = null;
       for (let attempt = 0; attempt < 8; attempt++) {
+        const tabScale = attempt >= 4 ? 0.65 : 1;
+        const dw = baseMaxTab * tabScale;
+        const dh = dw;
         const localPts = method.getPath({ x: dw, y: dh }, { x: dw + len, y: dh }, len, len, dw, dh, false);
         const worldPts: Point[] = localPts.map((lp, idx) => {
           if (idx === 0) return a;
@@ -470,14 +660,14 @@ function generateWhimsyLayout(
           };
         });
 
-        let crosses = false;
-        for (let k = 0; k < cellA.edges.length && !crosses; k++) {
-          if (k !== ei && polylinesCross(worldPts, cellA.edges[k].pts)) crosses = true;
+        let tooClose = false;
+        for (let k = 0; k < cellA.edges.length && !tooClose; k++) {
+          if (k !== ei && polylinesTooClose(worldPts, cellA.edges[k].pts, minClearance)) tooClose = true;
         }
-        for (let k = 0; k < cellB.edges.length && !crosses; k++) {
-          if (k !== edgeA.neighborEdge && polylinesCross(worldPts, cellB.edges[k].pts)) crosses = true;
+        for (let k = 0; k < cellB.edges.length && !tooClose; k++) {
+          if (k !== edgeA.neighborEdge && polylinesTooClose(worldPts, cellB.edges[k].pts, minClearance)) tooClose = true;
         }
-        if (!crosses) {
+        if (!tooClose) {
           chosen = worldPts;
           break;
         }
