@@ -109,6 +109,8 @@ export class NewPuzzleModal {
   private stockSortMode: ImageSearchSort = 'random';
   private seenStockIds = new Set<string>();
   private activeObjectUrls: string[] = [];
+  private pixabayThumbWarmed = false;
+  private pendingThumbTimers: number[] = [];
 
   // Pending image state for Step 2
   private cachedSampleBlob: Blob | null = null;
@@ -273,8 +275,25 @@ export class NewPuzzleModal {
   public close(): void {
     this.searchAbort?.abort();
     this.downloadAbort?.abort();
+    this.clearPendingThumbTimers();
     this.revokeObjectUrls();
     this.modal.classList.add('hidden');
+  }
+
+  private clearPendingThumbTimers(): void {
+    for (const id of this.pendingThumbTimers) {
+      window.clearTimeout(id);
+    }
+    this.pendingThumbTimers = [];
+  }
+
+  private scheduleThumbTask(fn: () => void, delayMs: number): void {
+    const id = window.setTimeout(() => {
+      const idx = this.pendingThumbTimers.indexOf(id);
+      if (idx >= 0) this.pendingThumbTimers.splice(idx, 1);
+      fn();
+    }, delayMs);
+    this.pendingThumbTimers.push(id);
   }
 
   private revokeObjectUrls(): void {
@@ -770,6 +789,7 @@ export class NewPuzzleModal {
     this.stockHasLoadedOnce = true;
 
     if (reset) {
+      this.clearPendingThumbTimers();
       this.stockOffset = 0;
       this.seenStockIds.clear();
       this.stockGrid.innerHTML = '';
@@ -812,14 +832,52 @@ export class NewPuzzleModal {
       this.stockOffset = result.nextOffset;
       this.stockMoreBtn.classList.toggle('hidden', !result.hasMore);
 
-      let appended = 0;
+      const batchItems: RemoteImageCandidate[] = [];
       for (const item of result.items) {
         if (this.seenStockIds.has(item.id)) continue;
         this.seenStockIds.add(item.id);
-        this.stockGrid.appendChild(this.createStockCard(item, minPieces));
-        appended++;
+        batchItems.push(item);
       }
 
+      const gateColdPixabay =
+        source.id === 'pixabay' && !this.pixabayThumbWarmed && batchItems.length > 1;
+      let released = !gateColdPixabay;
+      const deferredStarts: Array<() => void> = [];
+      const releaseRest = () => {
+        if (released) return;
+        released = true;
+        deferredStarts.forEach((start, idx) => {
+          this.scheduleThumbTask(start, idx * 40);
+        });
+      };
+
+      if (gateColdPixabay) {
+        this.scheduleThumbTask(releaseRest, 500);
+      }
+
+      const baseIndex = this.stockGrid.children.length;
+      batchItems.forEach((item, idx) => {
+        const cardIndex = baseIndex + idx;
+        if (gateColdPixabay && idx === 0) {
+          this.stockGrid.appendChild(
+            this.createStockCard(item, minPieces, cardIndex, undefined, releaseRest)
+          );
+        } else if (gateColdPixabay) {
+          this.stockGrid.appendChild(
+            this.createStockCard(item, minPieces, cardIndex, (start) => {
+              if (released) {
+                start();
+              } else {
+                deferredStarts.push(start);
+              }
+            })
+          );
+        } else {
+          this.stockGrid.appendChild(this.createStockCard(item, minPieces, cardIndex));
+        }
+      });
+
+      const appended = batchItems.length;
       if (reset && appended === 0) {
         const featuredHint = source.featuredToggleLabel ? `, deaktiviere „${source.featuredToggleLabel}“` : '';
         this.stockStatus.textContent =
@@ -839,7 +897,13 @@ export class NewPuzzleModal {
     }
   }
 
-  private createStockCard(item: RemoteImageCandidate, targetPieces: number): HTMLElement {
+  private createStockCard(
+    item: RemoteImageCandidate,
+    targetPieces: number,
+    cardIndex = 0,
+    registerStart?: (start: () => void) => void,
+    onFirstSettled?: () => void
+  ): HTMLElement {
     const hasDimensions = item.width > 0 && item.height > 0;
     const suit = hasDimensions ? evaluateImageSuitability(item.width, item.height, targetPieces) : null;
     const card = document.createElement('button');
@@ -849,10 +913,71 @@ export class NewPuzzleModal {
     const thumbWrap = document.createElement('div');
     thumbWrap.className = 'stock-thumb-wrap';
     const img = document.createElement('img');
-    img.src = item.thumbUrl;
     img.alt = item.title;
-    img.loading = 'lazy';
+    img.loading = cardIndex === 0 && item.provider === 'pixabay' ? 'eager' : 'lazy';
     img.decoding = 'async';
+
+    const urls = Array.from(new Set([item.thumbUrl, ...(item.thumbFallbackUrls ?? [])].filter(Boolean)));
+    let urlIdx = 0;
+    let retryCount = 0;
+    let settledNotified = false;
+    const notifySettled = () => {
+      if (settledNotified) return;
+      settledNotified = true;
+      onFirstSettled?.();
+    };
+
+    img.onload = () => {
+      if (item.provider === 'pixabay') {
+        this.pixabayThumbWarmed = true;
+      }
+      notifySettled();
+    };
+
+    img.onerror = () => {
+      notifySettled();
+      if (!img.isConnected) return;
+
+      const maxRetries = urlIdx === 0 ? 2 : 1;
+      if (retryCount < maxRetries) {
+        retryCount++;
+        const delayMs =
+          urlIdx === 0
+            ? retryCount === 1
+              ? 350 + Math.min(cardIndex, 12) * 90
+              : 1100 + Math.min(cardIndex, 12) * 110
+            : 450 + Math.min(cardIndex, 12) * 60;
+        const targetUrl = urls[urlIdx];
+        this.scheduleThumbTask(() => {
+          if (!img.isConnected) return;
+          img.removeAttribute('src');
+          img.src = targetUrl;
+        }, delayMs);
+        return;
+      }
+
+      if (urlIdx + 1 < urls.length) {
+        urlIdx++;
+        retryCount = 0;
+        const fallbackUrl = urls[urlIdx];
+        this.scheduleThumbTask(() => {
+          if (!img.isConnected) return;
+          img.removeAttribute('src');
+          img.src = fallbackUrl;
+        }, 100);
+      }
+    };
+
+    if (urls.length > 0) {
+      if (registerStart) {
+        registerStart(() => {
+          if (!img.isConnected) return;
+          img.src = urls[0];
+        });
+      } else {
+        img.src = urls[0];
+      }
+    }
 
     const hasSmallerDownload = Boolean(
       item.downloadWidth &&

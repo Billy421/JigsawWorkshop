@@ -32,6 +32,7 @@ export interface RemoteImageCandidate {
   downloadHeight?: number;
   mimeType: string;
   thumbUrl: string;
+  thumbFallbackUrls?: string[];
   fullUrl: string;
   pageTitle?: string;
   attribution: ImageAttribution;

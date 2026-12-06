@@ -314,6 +314,7 @@ test('Pexels and Pixabay search params and response parsing', () => {
           id: 20101,
           pageURL: 'https://pixabay.com/photos/20101/',
           tags: 'sunset, ocean',
+          previewURL: 'https://cdn.pixabay.com/photo/2020/01/01/preview-20101.jpg',
           webformatURL: 'https://pixabay.com/get/web-20101.jpg',
           largeImageURL: 'https://pixabay.com/get/large-20101.jpg',
           imageWidth: 4000,
@@ -325,7 +326,8 @@ test('Pexels and Pixabay search params and response parsing', () => {
           id: 20202,
           pageURL: 'https://pixabay.com/photos/20202/',
           tags: 'fullres',
-          webformatURL: 'https://pixabay.com/get/web-20202.jpg',
+          previewURL: 'https://cdn.pixabay.com/photo/2020/01/01/preview-20202.jpg',
+          webformatURL: '',
           largeImageURL: 'https://pixabay.com/get/large-20202.jpg',
           imageURL: 'https://pixabay.com/get/orig-20202.jpg',
           imageWidth: 4500,
@@ -344,15 +346,22 @@ test('Pexels and Pixabay search params and response parsing', () => {
   assert.equal(item201.height, 2000);
   assert.equal(item201.downloadWidth, 1280);
   assert.equal(item201.downloadHeight, 640);
+  assert.equal(item201.thumbUrl, 'https://pixabay.com/get/web-20101.jpg');
+  assert.deepEqual(item201.thumbFallbackUrls, [
+    'https://cdn.pixabay.com/photo/2020/01/01/preview-20101.jpg',
+    'https://pixabay.com/get/large-20101.jpg',
+  ]);
   assert.equal(item201.attribution.originalWidth, 4000);
   assert.equal(item201.attribution.originalHeight, 2000);
   assert.equal(item201.attribution.license, 'Pixabay-Lizenz (Frei)');
   assert.equal(item201.attribution.authorUrl, 'https://pixabay.com/users/MaxUser-77/');
-  // 20202 has imageURL -> full 4500x3000 without separate downloadWidth
+  // 20202 has imageURL and empty webformatURL -> thumbUrl falls back to previewURL, fallback is imageURL
   const item202 = pbParsed.find((i) => i.id === 'pixabay-20202')!;
   assert.equal(item202.width, 4500);
   assert.equal(item202.height, 3000);
   assert.equal(item202.downloadWidth, undefined);
+  assert.equal(item202.thumbUrl, 'https://cdn.pixabay.com/photo/2020/01/01/preview-20202.jpg');
+  assert.deepEqual(item202.thumbFallbackUrls, ['https://pixabay.com/get/orig-20202.jpg']);
 
   // Pixabay filename ID extraction and attribution lookup
   assert.equal(extractPixabayIdFromFileName('colorful-2468874.jpg'), '2468874');

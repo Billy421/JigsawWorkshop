@@ -24,6 +24,7 @@ export interface PixabayHit {
   id: number;
   pageURL: string;
   tags: string;
+  previewURL?: string;
   webformatURL: string;
   largeImageURL: string;
   fullHDURL?: string;
@@ -221,6 +222,11 @@ export function parsePixabayResponse(
 
     rememberPixabayAttribution(hit.id, attribution);
 
+    const thumbUrl = hit.webformatURL || hit.previewURL || asset.url;
+    const thumbFallbackUrls = Array.from(
+      new Set([hit.previewURL, asset.url].filter((u): u is string => Boolean(u) && u !== thumbUrl))
+    );
+
     items.push({
       id: `pixabay-${hit.id}`,
       provider: 'pixabay',
@@ -232,7 +238,8 @@ export function parsePixabayResponse(
         ? { downloadWidth: asset.downloadWidth, downloadHeight: asset.downloadHeight }
         : {}),
       mimeType: 'image/jpeg',
-      thumbUrl: hit.webformatURL || asset.url,
+      thumbUrl,
+      ...(thumbFallbackUrls.length > 0 ? { thumbFallbackUrls } : {}),
       fullUrl: asset.url,
       attribution,
     });
