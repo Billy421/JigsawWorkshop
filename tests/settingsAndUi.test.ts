@@ -173,6 +173,78 @@ test('Settings clickVolume and clickMuted clamp values and drive Sound.click gai
   }
 });
 
+test('Sound.click resumes a suspended AudioContext before playing and Sound.unlock triggers resume', async () => {
+  const s = Settings.instance;
+  const origVol = s.clickVolume;
+  const origMuted = s.clickMuted;
+  const soundInternals = Sound as unknown as { _ctx: unknown; _buffer: unknown };
+  const origCtx = soundInternals._ctx;
+  const origBuf = soundInternals._buffer;
+
+  try {
+    s.clickVolume = 0.55;
+    s.clickMuted = false;
+
+    let resolveResume!: () => void;
+    let resumeCalls = 0;
+    let bufferStarts = 0;
+    const gainValues: number[] = [];
+
+    const fakeCtx = {
+      state: 'suspended' as 'suspended' | 'running',
+      currentTime: 0,
+      destination: {},
+      resume: () => {
+        resumeCalls++;
+        return new Promise<void>((resolve) => {
+          resolveResume = () => {
+            fakeCtx.state = 'running';
+            resolve();
+          };
+        });
+      },
+      createBufferSource: () => ({
+        buffer: null as unknown,
+        connect: () => {},
+        start: () => { bufferStarts++; },
+      }),
+      createGain: () => ({
+        gain: {
+          setValueAtTime: (v: number) => { gainValues.push(v); },
+          exponentialRampToValueAtTime: () => {},
+        },
+        connect: () => {},
+      }),
+    };
+
+    soundInternals._ctx = fakeCtx;
+    soundInternals._buffer = {};
+
+    // First click while suspended must await resume() before starting playback
+    Sound.click();
+    assert.equal(resumeCalls, 1);
+    assert.equal(bufferStarts, 0);
+    assert.equal(gainValues.length, 0);
+
+    resolveResume();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    assert.equal(bufferStarts, 1);
+    assert.deepEqual(gainValues, [0.55]);
+
+    // Sound.unlock also calls resume() when AudioContext is suspended
+    fakeCtx.state = 'suspended';
+    Sound.unlock();
+    assert.equal(resumeCalls, 2);
+  } finally {
+    soundInternals._ctx = origCtx;
+    soundInternals._buffer = origBuf;
+    s.clickVolume = origVol;
+    s.clickMuted = origMuted;
+  }
+});
+
 test('DropTargetCursor builds a valid SVG cursor with box color, label, and contrast text', () => {
   const darkSvg = buildDropTargetCursorSvg(3, { r: 30, g: 60, b: 180, a: 255 });
   assert.ok(darkSvg.includes('width="32" height="32"'));
