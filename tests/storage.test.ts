@@ -9,7 +9,7 @@ import {
   sanitizeFileName,
 } from '../src/storage/ImageUtils';
 import { evaluateImageSuitability, matchesOrientation } from '../src/images/ImageSource';
-import { isFreeLicense, stripHtmlTags } from '../src/images/WikimediaSource';
+import { isFreeLicense, stripHtmlTags, buildWikimediaSearchParams, shuffleArray } from '../src/images/WikimediaSource';
 
 test('SimpleZip round-trips UTF-8 filenames and binary payloads with CRC-32 verification', async () => {
   const textPayload = new TextEncoder().encode('Hallo Welt mit Umlauten: äöüß €');
@@ -118,4 +118,45 @@ test('Wikimedia license and HTML cleanup helpers', () => {
     stripHtmlTags('<a href="https://example.org">Max &amp; Moritz</a> &nbsp; <b>Foto</b>'),
     'Max & Moritz Foto'
   );
+});
+
+test('Wikimedia search params randomize browsing and shuffleArray preserves elements', () => {
+  // Empty query defaults to random with cache-busting requestid
+  const p1 = buildWikimediaSearchParams({ query: '' });
+  const p2 = buildWikimediaSearchParams({ query: '' });
+  assert.equal(p1.get('gsrsort'), 'random');
+  assert.ok(p1.get('requestid'));
+  assert.notEqual(p1.get('requestid'), p2.get('requestid'));
+
+  // Explicit requestId is respected
+  const pExplicit = buildWikimediaSearchParams({ query: '   ' }, 'req-123');
+  assert.equal(pExplicit.get('gsrsort'), 'random');
+  assert.equal(pExplicit.get('requestid'), 'req-123');
+
+  // Non-empty query defaults to relevance (no gsrsort / requestid)
+  const pText = buildWikimediaSearchParams({ query: 'alps' });
+  assert.equal(pText.get('gsrsort'), null);
+  assert.equal(pText.get('requestid'), null);
+
+  // Explicit sort: 'random' with non-empty query sets gsrsort and requestid
+  const pTextRandom = buildWikimediaSearchParams({ query: 'alps', sort: 'random' }, 'req-456');
+  assert.equal(pTextRandom.get('gsrsort'), 'random');
+  assert.equal(pTextRandom.get('requestid'), 'req-456');
+
+  // Explicit sort: 'relevance' with empty query omits gsrsort and requestid
+  const pEmptyRel = buildWikimediaSearchParams({ query: '', sort: 'relevance' });
+  assert.equal(pEmptyRel.get('gsrsort'), null);
+  assert.equal(pEmptyRel.get('requestid'), null);
+
+  // shuffleArray preserves all elements and shuffles deterministically with a seeded RNG
+  let seed = 42;
+  const rng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+  const input = [1, 2, 3, 4, 5, 6, 7, 8];
+  const shuffled = shuffleArray([...input], rng);
+  assert.equal(shuffled.length, input.length);
+  assert.deepEqual([...shuffled].sort((a, b) => a - b), input);
+  assert.notDeepEqual(shuffled, input);
 });

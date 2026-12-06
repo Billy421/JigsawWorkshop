@@ -3,12 +3,14 @@ import { estimateRecommendedPieces } from '../storage/ImageUtils';
 import { ImageAttribution, ImageProvider } from '../storage/types';
 
 export type ImageOrientation = 'any' | 'landscape' | 'portrait' | 'square';
+export type ImageSearchSort = 'relevance' | 'random';
 
 export interface ImageSearchFilter {
   query: string;
   minPieces?: number;
   orientation?: ImageOrientation;
   featuredOnly?: boolean;
+  sort?: ImageSearchSort;
   offset?: number;
   limit?: number;
 }

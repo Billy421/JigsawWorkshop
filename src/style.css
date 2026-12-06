@@ -992,6 +992,12 @@ html, body, #app {
   margin-bottom: 10px;
 }
 
+.stock-subbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .topic-chips {
   display: flex;
   flex-wrap: wrap;

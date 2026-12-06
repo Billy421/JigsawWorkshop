@@ -4,6 +4,7 @@ import { WHIMSY_THEMES, WhimsyThemeId, getWhimsyShapesForTheme } from '../core/W
 import {
   evaluateImageSuitability,
   ImageOrientation,
+  ImageSearchSort,
   RemoteImageCandidate,
 } from '../images/ImageSource';
 import { WIKIMEDIA_PRESET_TOPICS, WikimediaSource } from '../images/WikimediaSource';
@@ -57,6 +58,7 @@ export class NewPuzzleModal {
   private readonly stockMinPiecesSelect = document.getElementById('stock-min-pieces') as HTMLSelectElement;
   private readonly stockOrientationSelect = document.getElementById('stock-orientation') as HTMLSelectElement;
   private readonly stockFeaturedCheck = document.getElementById('stock-featured') as HTMLInputElement;
+  private readonly stockShuffleBtn = document.getElementById('btn-stock-shuffle') as HTMLButtonElement;
   private readonly stockChipsContainer = document.getElementById('stock-chips')!;
   private readonly stockStatus = document.getElementById('stock-status')!;
   private readonly stockGrid = document.getElementById('stock-grid')!;
@@ -88,6 +90,8 @@ export class NewPuzzleModal {
   private stockOffset = 0;
   private stockHasLoadedOnce = false;
   private stockLoading = false;
+  private stockSortMode: ImageSearchSort = 'random';
+  private seenStockIds = new Set<string>();
   private activeObjectUrls: string[] = [];
 
   // Pending image state for Step 2
@@ -299,14 +303,21 @@ export class NewPuzzleModal {
     });
 
     // Stock search triggers
-    document.getElementById('btn-stock-search')!.addEventListener('click', () => {
+    const triggerTextSearch = () => {
+      this.stockChipsContainer.querySelectorAll('.topic-chip').forEach((c) => c.classList.remove('active'));
+      this.stockSortMode = this.stockQueryInput.value.trim() ? 'relevance' : 'random';
       void this.runStockSearch(true);
-    });
+    };
+    document.getElementById('btn-stock-search')!.addEventListener('click', triggerTextSearch);
     this.stockQueryInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        void this.runStockSearch(true);
+        triggerTextSearch();
       }
+    });
+    this.stockShuffleBtn.addEventListener('click', () => {
+      this.stockSortMode = 'random';
+      void this.runStockSearch(true);
     });
     this.stockMinPiecesSelect.addEventListener('change', () => void this.runStockSearch(true));
     this.stockOrientationSelect.addEventListener('change', () => void this.runStockSearch(true));
@@ -542,11 +553,12 @@ export class NewPuzzleModal {
     for (const topic of WIKIMEDIA_PRESET_TOPICS) {
       const chip = document.createElement('button');
       chip.type = 'button';
-      chip.className = 'topic-chip';
+      chip.className = topic.query === '' ? 'topic-chip active' : 'topic-chip';
       chip.textContent = topic.label;
       chip.addEventListener('click', () => {
         this.stockQueryInput.value = topic.query;
         this.stockFeaturedCheck.checked = topic.featuredOnly;
+        this.stockSortMode = 'random';
         this.stockChipsContainer.querySelectorAll('.topic-chip').forEach((c) => c.classList.remove('active'));
         chip.classList.add('active');
         void this.runStockSearch(true);
@@ -565,6 +577,7 @@ export class NewPuzzleModal {
 
     if (reset) {
       this.stockOffset = 0;
+      this.seenStockIds.clear();
       this.stockGrid.innerHTML = '';
       this.stockMoreBtn.classList.add('hidden');
     }
@@ -584,6 +597,7 @@ export class NewPuzzleModal {
           minPieces,
           orientation,
           featuredOnly,
+          sort: this.stockSortMode,
           offset: this.stockOffset,
           limit: 30,
         },
@@ -593,14 +607,18 @@ export class NewPuzzleModal {
       this.stockOffset = result.nextOffset;
       this.stockMoreBtn.classList.toggle('hidden', !result.hasMore);
 
-      if (reset && result.items.length === 0) {
+      let appended = 0;
+      for (const item of result.items) {
+        if (this.seenStockIds.has(item.id)) continue;
+        this.seenStockIds.add(item.id);
+        this.stockGrid.appendChild(this.createStockCard(item, minPieces));
+        appended++;
+      }
+
+      if (reset && appended === 0) {
         this.stockStatus.textContent =
           'Keine passenden Bilder gefunden. Probiere einen englischen Suchbegriff, deaktiviere "Nur Qualitätsbilder" oder senke die Mindest-Teilezahl.';
         return;
-      }
-
-      for (const item of result.items) {
-        this.stockGrid.appendChild(this.createStockCard(item, minPieces));
       }
 
       const shown = this.stockGrid.children.length;

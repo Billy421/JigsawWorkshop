@@ -4,6 +4,7 @@ import { ImageAttribution } from '../storage/types';
 import {
   ImageSearchFilter,
   ImageSearchResult,
+  ImageSearchSort,
   ImageSource,
   matchesOrientation,
   RemoteImageCandidate,
@@ -113,6 +114,55 @@ async function fetchBlobWithProgress(
   return new Blob(chunks as BlobPart[], { type: contentType });
 }
 
+/** Build MediaWiki Action API query parameters for Wikimedia Commons search. */
+export function buildWikimediaSearchParams(filter: ImageSearchFilter, requestId?: string): URLSearchParams {
+  const rawQuery = filter.query.trim();
+  const limit = Math.min(40, Math.max(12, filter.limit ?? 28));
+  const offset = Math.max(0, filter.offset ?? 0);
+  const effectiveSort: ImageSearchSort = filter.sort ?? (rawQuery ? 'relevance' : 'random');
+
+  const searchParts: string[] = [];
+  if (rawQuery) {
+    searchParts.push(rawQuery);
+  }
+  if (filter.featuredOnly || !rawQuery) {
+    searchParts.push('incategory:"Featured pictures on Wikimedia Commons"');
+  }
+  searchParts.push('filetype:bitmap');
+
+  const params = new URLSearchParams({
+    action: 'query',
+    format: 'json',
+    origin: '*',
+    generator: 'search',
+    gsrnamespace: '6',
+    gsrsearch: searchParts.join(' '),
+    gsrlimit: String(limit),
+    gsroffset: String(offset),
+    prop: 'imageinfo',
+    iiprop: 'url|size|mime|extmetadata',
+    iiurlwidth: '440',
+  });
+
+  if (effectiveSort === 'random') {
+    params.set('gsrsort', 'random');
+    params.set('requestid', requestId ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+  }
+
+  return params;
+}
+
+/** In-place Fisher-Yates shuffle returning the array. */
+export function shuffleArray<T>(items: T[], rng: () => number = Math.random): T[] {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = items[i];
+    items[i] = items[j];
+    items[j] = tmp;
+  }
+  return items;
+}
+
 export class WikimediaSource implements ImageSource {
   public readonly id = 'wikimedia' as const;
   public readonly name = 'Wikimedia Commons';
@@ -121,29 +171,9 @@ export class WikimediaSource implements ImageSource {
     const rawQuery = filter.query.trim();
     const limit = Math.min(40, Math.max(12, filter.limit ?? 28));
     const offset = Math.max(0, filter.offset ?? 0);
+    const effectiveSort: ImageSearchSort = filter.sort ?? (rawQuery ? 'relevance' : 'random');
 
-    const searchParts: string[] = [];
-    if (rawQuery) {
-      searchParts.push(rawQuery);
-    }
-    if (filter.featuredOnly || !rawQuery) {
-      searchParts.push('incategory:"Featured pictures on Wikimedia Commons"');
-    }
-    searchParts.push('filetype:bitmap');
-
-    const params = new URLSearchParams({
-      action: 'query',
-      format: 'json',
-      origin: '*',
-      generator: 'search',
-      gsrnamespace: '6',
-      gsrsearch: searchParts.join(' '),
-      gsrlimit: String(limit),
-      gsroffset: String(offset),
-      prop: 'imageinfo',
-      iiprop: 'url|size|mime|extmetadata',
-      iiurlwidth: '440',
-    });
+    const params = buildWikimediaSearchParams(filter);
 
     const response = await fetch(`${WIKIMEDIA_API}?${params.toString()}`, {
       mode: 'cors',
@@ -210,8 +240,12 @@ export class WikimediaSource implements ImageSource {
       });
     }
 
-    // Prefer higher resolution images first when browsing
-    items.sort((a, b) => b.width * b.height - a.width * a.height);
+    if (effectiveSort === 'random') {
+      shuffleArray(items);
+    } else {
+      // Prefer higher resolution images first when browsing by relevance
+      items.sort((a, b) => b.width * b.height - a.width * a.height);
+    }
 
     const nextOffset = json.continue?.gsroffset ?? offset + limit;
     const hasMore = typeof json.continue?.gsroffset === 'number';
