@@ -41,7 +41,8 @@ export interface PuzzleRepository {
     jgwBytes: ArrayBuffer,
     groupsLeft: number,
     viewMatrix?: ViewMatrixTuple,
-    background?: PuzzleBackgroundConfig
+    background?: PuzzleBackgroundConfig,
+    totalTiles?: number
   ): Promise<StoredPuzzleMeta | null>;
   renamePuzzle(puzzleId: string, newTitle: string): Promise<StoredPuzzleMeta | null>;
   listPuzzles(): Promise<StoredPuzzleListItem[]>;
@@ -290,7 +291,8 @@ export class IndexedDbPuzzleRepository implements PuzzleRepository {
     jgwBytes: ArrayBuffer,
     groupsLeft: number,
     viewMatrix?: ViewMatrixTuple,
-    background?: PuzzleBackgroundConfig
+    background?: PuzzleBackgroundConfig,
+    totalTiles?: number
   ): Promise<StoredPuzzleMeta | null> {
     const db = await this.openDb();
     const tx = db.transaction([STORE_PUZZLES, STORE_STATES], 'readwrite');
@@ -301,10 +303,12 @@ export class IndexedDbPuzzleRepository implements PuzzleRepository {
       return null;
     }
 
+    const effectiveTotalTiles = totalTiles ?? existing.totalTiles;
     const updated: StoredPuzzleMeta = {
       ...existing,
+      totalTiles: effectiveTotalTiles,
       groupsLeft,
-      progress: calculateProgress(existing.totalTiles, groupsLeft),
+      progress: calculateProgress(effectiveTotalTiles, groupsLeft),
       updatedAt: Date.now(),
     };
     puzzleStore.put(updated);

@@ -7,6 +7,7 @@ import { Jigsaw } from '../src/core/Jigsaw';
 import { UndoHistory } from '../src/core/UndoHistory';
 import type { TileGroup } from '../src/core/TileGroup';
 import { TilePathMethod, TilePathMethodWoodcut } from '../src/core/TilePathMethod';
+import { calculateProgress } from '../src/storage/ImageUtils';
 
 test('Jigsaw.peekPictureName reads v1 and v0 .jgw headers and handles corrupt buffers', () => {
   const w1 = new BinaryWriter();
@@ -288,6 +289,8 @@ test('Jigsaw captureState and restoreState support undo/redo of moves, box trans
   const history = new UndoHistory<ReturnType<Jigsaw['captureState']>>(50);
 
   assert.equal(jigsaw.getTileGroupsLeft(), 6);
+  assert.equal(jigsaw.totalTiles, jigsaw.nx * jigsaw.ny);
+  assert.equal(calculateProgress(jigsaw.totalTiles, jigsaw.getTileGroupsLeft()), 0);
   const groups = (jigsaw as unknown as { _tileGroups: TileGroup[] })._tileGroups;
   const topLeftTile = groups.map((g) => g.tiles[0]).find((t) => !t.left && !t.top)!;
   const rightTile = topLeftTile.right!;
@@ -326,6 +329,8 @@ test('Jigsaw captureState and restoreState support undo/redo of moves, box trans
   assert.ok(beforeMerge);
   jigsaw.restoreState(beforeMerge);
   assert.equal(jigsaw.getTileGroupsLeft(), 6);
+  assert.equal(jigsaw.totalTiles, jigsaw.nx * jigsaw.ny);
+  assert.equal(calculateProgress(jigsaw.totalTiles, jigsaw.getTileGroupsLeft()), 0);
   assert.equal(topLeftTile.rightConnected, false);
   assert.equal(rightTile.leftConnected, false);
   assert.notEqual(topLeftTile.tileGroup, rightTile.tileGroup);
@@ -374,6 +379,8 @@ test('Whimsy Woodcut puzzle builds graph topology, snaps, supports undo/redo, ed
 
     const whimsyTiles = allTiles.filter((t) => t.isWhimsy);
     assert.ok(whimsyTiles.length >= 1, 'Expected at least 1 whimsy tile in 6x5 puzzle');
+    assert.equal(jigsaw.totalTiles, allTiles.length);
+    assert.equal(calculateProgress(jigsaw.totalTiles, jigsaw.getTileGroupsLeft()), 0);
 
     const computePolygonArea = (poly: { x: number; y: number }[]) => {
       let area = 0;
@@ -410,6 +417,8 @@ test('Whimsy Woodcut puzzle builds graph topology, snaps, supports undo/redo, ed
     const largeJigsaw = Jigsaw.createNew('whimsy-large.jpg', largeCanvas, 10, 8, false, false, false);
     const largeGroups = (largeJigsaw as unknown as { _tileGroups: TileGroup[] })._tileGroups;
     const largeTiles = largeGroups.map((g) => g.tiles[0]);
+    assert.equal(largeJigsaw.totalTiles, largeTiles.length);
+    assert.equal(calculateProgress(largeJigsaw.totalTiles, largeJigsaw.getTileGroupsLeft()), 0);
     const largeAvgArea = (1000 * 800) / largeTiles.length;
     for (const t of largeTiles) {
       const poly = (t as unknown as { _polygon: { x: number; y: number }[] })._polygon;
@@ -436,6 +445,8 @@ test('Whimsy Woodcut puzzle builds graph topology, snaps, supports undo/redo, ed
     assert.equal(firstNeighbor.tileGroup.checkMatch(jigsaw), true);
     assert.equal(jigsaw.getTileGroupsLeft(), initialCount - 1);
     assert.equal(whimsy.tileGroup, firstNeighbor.tileGroup);
+    assert.equal(jigsaw.totalTiles, allTiles.length);
+    assert.ok(calculateProgress(jigsaw.totalTiles, jigsaw.getTileGroupsLeft()) > 0);
 
     // Undo and redo the graph snap
     jigsaw.restoreState(history.undo(jigsaw.captureState())!);
@@ -479,6 +490,11 @@ test('Whimsy Woodcut puzzle builds graph topology, snaps, supports undo/redo, ed
     const restored = Jigsaw.deserialize('whimsy.jgw', bytes.buffer as ArrayBuffer, fakeCanvas).jigsaw;
     assert.equal(restored.getBoxCounts()[8], box9Count);
     assert.equal(restored.getTileGroupsLeft(), jigsaw.getTileGroupsLeft());
+    assert.equal(restored.totalTiles, jigsaw.totalTiles);
+    assert.equal(
+      calculateProgress(restored.totalTiles, restored.getTileGroupsLeft()),
+      calculateProgress(jigsaw.totalTiles, jigsaw.getTileGroupsLeft())
+    );
     const restoredGroups = Array.from(
       (restored as unknown as { allTileGroups(): Iterable<TileGroup> }).allTileGroups()
     );

@@ -205,7 +205,10 @@ export class LibraryModal {
 
       const subEl = document.createElement('div');
       subEl.className = 'puzzle-card-sub';
-      subEl.textContent = `${item.nx}×${item.ny} (${item.totalTiles} Teile) · ${formatRelativeTime(item.updatedAt)}`;
+      const pieceLabel = item.nx * item.ny === item.totalTiles
+        ? `${item.nx}×${item.ny} (${item.totalTiles} Teile)`
+        : `${item.totalTiles} Teile`;
+      subEl.textContent = `${pieceLabel} · ${formatRelativeTime(item.updatedAt)}`;
 
       const bar = document.createElement('div');
       bar.className = 'progress-bar';

@@ -423,7 +423,7 @@ class JigsawApp {
 
     const now = Date.now();
     const puzzleId = generateId();
-    const totalTiles = jigsaw.nx * jigsaw.ny;
+    const totalTiles = jigsaw.totalTiles;
     const groupsLeft = jigsaw.getTileGroupsLeft();
     const meta: StoredPuzzleMeta = {
       id: puzzleId,
@@ -470,13 +470,31 @@ class JigsawApp {
       const canvasImg = resizeImageIfTooBig(img, this.maxTextureSize);
       const { jigsaw } = Jigsaw.deserialize(loaded.meta.jgwFileName, loaded.state.jgwBytes, canvasImg);
 
-      this.currentPuzzleId = loaded.meta.id;
-      this.currentPuzzleMeta = loaded.meta;
+      const actualTotal = jigsaw.totalTiles;
+      const actualGroupsLeft = jigsaw.getTileGroupsLeft();
+      const actualProgress = calculateProgress(actualTotal, actualGroupsLeft);
+      let meta = loaded.meta;
+      if (
+        meta.totalTiles !== actualTotal ||
+        meta.groupsLeft !== actualGroupsLeft ||
+        meta.progress !== actualProgress
+      ) {
+        meta = {
+          ...meta,
+          totalTiles: actualTotal,
+          groupsLeft: actualGroupsLeft,
+          progress: actualProgress,
+        };
+        await this.repo.savePuzzle(meta, loaded.state);
+      }
+
+      this.currentPuzzleId = meta.id;
+      this.currentPuzzleMeta = meta;
       this.currentStoredImage = loaded.image;
       this.applyBackgroundConfig(loaded.state.background);
       this.setJigsaw(jigsaw, loaded.state.viewMatrix);
 
-      await this.repo.setLastOpenedPuzzleId(loaded.meta.id);
+      await this.repo.setLastOpenedPuzzleId(meta.id);
       this.autoSave.reset('saved');
       return true;
     } catch (err) {
@@ -539,7 +557,7 @@ class JigsawApp {
 
       const now = Date.now();
       const puzzleId = generateId();
-      const totalTiles = jigsaw.nx * jigsaw.ny;
+      const totalTiles = jigsaw.totalTiles;
       const groupsLeft = jigsaw.getTileGroupsLeft();
       const meta: StoredPuzzleMeta = {
         id: puzzleId,
@@ -698,7 +716,7 @@ class JigsawApp {
 
       const now = Date.now();
       const puzzleId = generateId();
-      const totalTiles = jigsaw.nx * jigsaw.ny;
+      const totalTiles = jigsaw.totalTiles;
       const groupsLeft = jigsaw.getTileGroupsLeft();
       const meta: StoredPuzzleMeta = {
         id: puzzleId,
@@ -961,7 +979,7 @@ class JigsawApp {
       return;
     }
     const name = this.currentPuzzleMeta?.title || this.jigsaw.filename.replace(/\.jgw$/i, '');
-    const total = this.jigsaw.nx * this.jigsaw.ny;
+    const total = this.jigsaw.totalTiles;
     const left = this.jigsaw.getTileGroupsLeft();
     const isDone = left <= 1;
     const pct = Math.round(calculateProgress(total, left) * 100);
@@ -975,7 +993,10 @@ class JigsawApp {
     this.statusPiecesEl.textContent = `${total} Teile`;
     this.statusProgressEl.textContent = isDone ? 'Fertig ✓' : `${pct}%`;
     this.statusProgressEl.classList.toggle('done', isDone);
-    this.statusText.title = `${name} · ${this.jigsaw.nx}×${this.jigsaw.ny} (${total} Teile) · ${left} ${left === 1 ? 'Gruppe' : 'Gruppen'} übrig`;
+    const pieceLabel = this.jigsaw.nx * this.jigsaw.ny === total
+      ? `${this.jigsaw.nx}×${this.jigsaw.ny} (${total} Teile)`
+      : `${total} Teile`;
+    this.statusText.title = `${name} · ${pieceLabel} · ${left} ${left === 1 ? 'Gruppe' : 'Gruppen'} übrig`;
   }
 
   private setDropTargetBox(boxId: number | null): void {

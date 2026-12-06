@@ -55,6 +55,7 @@ export class Jigsaw {
 
   public readonly nx: number;
   public readonly ny: number;
+  public readonly totalTiles: number;
   public readonly width: number;
   public readonly height: number;
 
@@ -116,6 +117,11 @@ export class Jigsaw {
     this._boxes = [...boxes];
     this._boxesOrdered = [...boxes];
     this.image = image;
+    let total = 0;
+    for (const tg of this.allTileGroups()) {
+      total += tg.tiles.length;
+    }
+    this.totalTiles = total;
   }
 
   public get matrix(): Matrix2D { return this._matrix; }

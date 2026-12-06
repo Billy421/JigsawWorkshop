@@ -91,7 +91,8 @@ export class AutoSaveController {
           bufferCopy,
           jigsaw.getTileGroupsLeft(),
           this.host.getViewMatrixTuple(),
-          this.host.getCurrentBackgroundConfig()
+          this.host.getCurrentBackgroundConfig(),
+          jigsaw.totalTiles
         );
         if (updated) this.host.setCurrentPuzzleMeta(updated);
       }
@@ -295,8 +296,9 @@ export class AutoSaveController {
     const groupsLeft = jigsaw.getTileGroupsLeft();
     const updatedMeta: StoredPuzzleMeta = {
       ...meta,
+      totalTiles: jigsaw.totalTiles,
       groupsLeft,
-      progress: calculateProgress(meta.totalTiles, groupsLeft),
+      progress: calculateProgress(jigsaw.totalTiles, groupsLeft),
       updatedAt: Date.now(),
     };
     return {
