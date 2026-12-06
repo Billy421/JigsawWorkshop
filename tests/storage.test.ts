@@ -11,6 +11,14 @@ import {
 import { evaluateImageSuitability, matchesMinPieces, matchesOrientation } from '../src/images/ImageSource';
 import { isFreeLicense, stripHtmlTags, buildWikimediaSearchParams, shuffleArray } from '../src/images/WikimediaSource';
 import { buildNasaSearchParams } from '../src/images/NasaSource';
+import { getApiKey, hasApiKey, setApiKey } from '../src/images/ApiKeyStore';
+import { buildPexelsSearchRequest, parsePexelsResponse } from '../src/images/PexelsSource';
+import {
+  buildPixabaySearchParams,
+  extractPixabayIdFromFileName,
+  findPixabayAttributionForFileName,
+  parsePixabayResponse,
+} from '../src/images/PixabaySource';
 import { buildSmkSearchParams } from '../src/images/SmkMuseumSource';
 
 test('SimpleZip round-trips UTF-8 filenames and binary payloads with CRC-32 verification', async () => {
@@ -211,4 +219,151 @@ test('SMK and NASA / Weltraum search params build valid public domain queries', 
   );
   assert.equal(nasaQueryRandom.get('gsrsort'), 'random');
   assert.equal(nasaQueryRandom.get('requestid'), 'nasa-req-3');
+});
+
+test('ApiKeyStore stores, trims, and clears provider keys', () => {
+  const origPexels = getApiKey('pexels');
+  const origPixabay = getApiKey('pixabay');
+  try {
+    setApiKey('pexels', '');
+    assert.equal(hasApiKey('pexels'), false);
+    assert.equal(getApiKey('pexels'), '');
+
+    setApiKey('pexels', '  pk-test-123  ');
+    assert.equal(hasApiKey('pexels'), true);
+    assert.equal(getApiKey('pexels'), 'pk-test-123');
+
+    setApiKey('pixabay', 'pb-key-456');
+    assert.equal(hasApiKey('pixabay'), true);
+    assert.equal(getApiKey('pixabay'), 'pb-key-456');
+
+    setApiKey('pexels', '   ');
+    assert.equal(hasApiKey('pexels'), false);
+    assert.equal(getApiKey('pixabay'), 'pb-key-456');
+  } finally {
+    setApiKey('pexels', origPexels);
+    setApiKey('pixabay', origPixabay);
+  }
+});
+
+test('Pexels and Pixabay search params and response parsing', () => {
+  // Pexels curated vs search
+  const curated = buildPexelsSearchRequest({ query: '', limit: 20 }, () => 0.2);
+  assert.ok(curated.url.startsWith('https://api.pexels.com/v1/curated?'));
+  assert.equal(curated.page, 3);
+
+  const pexelsSearch = buildPexelsSearchRequest({
+    query: 'mountains',
+    orientation: 'landscape',
+    sort: 'relevance',
+    limit: 24,
+  });
+  assert.ok(pexelsSearch.url.startsWith('https://api.pexels.com/v1/search?'));
+  assert.ok(pexelsSearch.url.includes('query=mountains'));
+  assert.ok(pexelsSearch.url.includes('orientation=landscape'));
+  assert.equal(pexelsSearch.page, 1);
+
+  const pexelsParsed = parsePexelsResponse(
+    {
+      photos: [
+        {
+          id: 101,
+          width: 4500,
+          height: 3000,
+          url: 'https://www.pexels.com/photo/101/',
+          photographer: 'Jane Doe',
+          photographer_url: 'https://www.pexels.com/@jane',
+          alt: 'Alpine lake',
+          src: {
+            original: 'https://images.pexels.com/photos/101/pexels-photo-101.jpeg',
+            medium: 'https://images.pexels.com/photos/101/pexels-photo-101.jpeg?w=350',
+          },
+        },
+        {
+          id: 102,
+          width: 1200,
+          height: 800,
+          url: 'https://www.pexels.com/photo/102/',
+          photographer: 'John',
+          src: { original: 'https://images.pexels.com/photos/102/pexels-photo-102.jpeg' },
+        },
+      ],
+    },
+    { query: 'lake', minPieces: 300 }
+  );
+  assert.equal(pexelsParsed.length, 1);
+  assert.equal(pexelsParsed[0].id, 'pexels-101');
+  assert.equal(pexelsParsed[0].attribution.provider, 'pexels');
+  assert.equal(pexelsParsed[0].attribution.author, 'Jane Doe');
+  assert.equal(pexelsParsed[0].attribution.authorUrl, 'https://www.pexels.com/@jane');
+  assert.equal(pexelsParsed[0].attribution.license, 'Pexels-Lizenz (Frei)');
+
+  // Pixabay params & response parsing
+  const pbParams = buildPixabaySearchParams(
+    { query: 'flowers', featuredOnly: true, orientation: 'portrait', sort: 'relevance' },
+    'test-key'
+  );
+  assert.equal(pbParams.params.get('key'), 'test-key');
+  assert.equal(pbParams.params.get('editors_choice'), 'true');
+  assert.equal(pbParams.params.get('orientation'), 'vertical');
+
+  const pbParsed = parsePixabayResponse(
+    {
+      hits: [
+        {
+          id: 20101,
+          pageURL: 'https://pixabay.com/photos/20101/',
+          tags: 'sunset, ocean',
+          webformatURL: 'https://pixabay.com/get/web-20101.jpg',
+          largeImageURL: 'https://pixabay.com/get/large-20101.jpg',
+          imageWidth: 4000,
+          imageHeight: 2000,
+          user_id: 77,
+          user: 'MaxUser',
+        },
+        {
+          id: 20202,
+          pageURL: 'https://pixabay.com/photos/20202/',
+          tags: 'fullres',
+          webformatURL: 'https://pixabay.com/get/web-20202.jpg',
+          largeImageURL: 'https://pixabay.com/get/large-20202.jpg',
+          imageURL: 'https://pixabay.com/get/orig-20202.jpg',
+          imageWidth: 4500,
+          imageHeight: 3000,
+          user_id: 88,
+          user: 'ProUser',
+        },
+      ],
+    },
+    { query: 'ocean', minPieces: 300 }
+  );
+  assert.equal(pbParsed.length, 2);
+  // 20101 has no imageURL -> filters by original 4000x2000 (passes minPieces=300), downloadWidth=1280
+  const item201 = pbParsed.find((i) => i.id === 'pixabay-20101')!;
+  assert.equal(item201.width, 4000);
+  assert.equal(item201.height, 2000);
+  assert.equal(item201.downloadWidth, 1280);
+  assert.equal(item201.downloadHeight, 640);
+  assert.equal(item201.attribution.originalWidth, 4000);
+  assert.equal(item201.attribution.originalHeight, 2000);
+  assert.equal(item201.attribution.license, 'Pixabay-Lizenz (Frei)');
+  assert.equal(item201.attribution.authorUrl, 'https://pixabay.com/users/MaxUser-77/');
+  // 20202 has imageURL -> full 4500x3000 without separate downloadWidth
+  const item202 = pbParsed.find((i) => i.id === 'pixabay-20202')!;
+  assert.equal(item202.width, 4500);
+  assert.equal(item202.height, 3000);
+  assert.equal(item202.downloadWidth, undefined);
+
+  // Pixabay filename ID extraction and attribution lookup
+  assert.equal(extractPixabayIdFromFileName('colorful-2468874.jpg'), '2468874');
+  assert.equal(extractPixabayIdFromFileName('colorful-painting-2468874_1920.jpg'), '2468874');
+  assert.equal(extractPixabayIdFromFileName('colorful-2468874 (1).jpg'), '2468874');
+  assert.equal(extractPixabayIdFromFileName('vacation.jpg'), null);
+
+  const matchedAttr = findPixabayAttributionForFileName('sunset-20101.jpg');
+  assert.ok(matchedAttr);
+  assert.equal(matchedAttr.provider, 'pixabay');
+  assert.equal(matchedAttr.title, 'sunset, ocean');
+  assert.equal(matchedAttr.author, 'MaxUser');
+  assert.equal(matchedAttr.sourceUrl, 'https://pixabay.com/photos/20101/');
 });

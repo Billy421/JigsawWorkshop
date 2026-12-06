@@ -1031,6 +1031,96 @@ html, body, #app {
   color: var(--muted);
 }
 
+.stock-apikey-panel {
+  margin-bottom: 10px;
+}
+
+.stock-apikey-setup {
+  background: #171b24;
+  border: 1px solid #323b4e;
+  border-radius: 8px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stock-apikey-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.stock-apikey-steps {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.stock-apikey-link-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.stock-apikey-link-row a,
+.stock-attribution-notice a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.stock-apikey-link-row a:hover,
+.stock-attribution-notice a:hover {
+  text-decoration: underline;
+}
+
+.stock-apikey-note {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.stock-apikey-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.stock-apikey-row .text-input {
+  flex: 1 1 240px;
+  min-width: 180px;
+}
+
+.stock-apikey-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: #171b24;
+  border: 1px solid #2c3342;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.stock-apikey-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.stock-attribution-notice {
+  color: var(--muted);
+}
+
 .stock-status {
   font-size: 12px;
   color: var(--muted);
@@ -1183,6 +1273,7 @@ html, body, #app {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   width: 100%;
   padding: 6px 10px;
@@ -1191,6 +1282,12 @@ html, body, #app {
   border-radius: 5px;
   font-size: 11px;
   color: var(--muted);
+}
+
+.attribution-hires-hint {
+  flex: 1 0 100%;
+  color: #b7c4da;
+  line-height: 1.35;
 }
 
 .attribution-bar.hidden {

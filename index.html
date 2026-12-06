@@ -237,6 +237,8 @@
                   <option value="wikimedia" selected>Wikimedia Commons</option>
                   <option value="smk">SMK Kunstmuseum (CC0)</option>
                   <option value="nasa">NASA / Weltraum (PD)</option>
+                  <option value="pexels">Pexels (API-Key)</option>
+                  <option value="pixabay">Pixabay (API-Key)</option>
                 </select>
                 <input type="search" id="stock-query" class="text-input" placeholder="Suchbegriff (z. B. alps, castle, van gogh, forest)…" />
                 <select id="stock-min-pieces" class="select-input" title="Mindestauflösung nach gewünschter Teilezahl">
@@ -261,6 +263,7 @@
                   <label class="check-field compact"><input type="checkbox" id="stock-featured" checked /> <span id="stock-featured-label">Nur Qualitätsbilder</span></label>
                 </div>
               </div>
+              <div id="stock-apikey-panel" class="stock-apikey-panel hidden"></div>
               <div id="stock-status" class="stock-status"></div>
               <div id="stock-grid" class="stock-grid"></div>
               <div class="stock-more-wrap">

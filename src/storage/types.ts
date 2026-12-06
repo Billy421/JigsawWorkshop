@@ -18,6 +18,8 @@ export interface ImageAttribution {
   authorUrl?: string;
   license?: string;
   sourceUrl?: string;
+  originalWidth?: number;
+  originalHeight?: number;
 }
 
 export interface StoredImage {

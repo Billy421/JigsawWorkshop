@@ -1,6 +1,7 @@
 import { Settings } from '../core/Settings';
 import { TilePathMethod, TilePathMethodWoodcut } from '../core/TilePathMethod';
 import { WHIMSY_THEMES, WhimsyThemeId, getWhimsyShapesForTheme } from '../core/WhimsyShapes';
+import { getApiKey, hasApiKey, setApiKey } from '../images/ApiKeyStore';
 import {
   evaluateImageSuitability,
   ImageOrientation,
@@ -9,6 +10,8 @@ import {
   RemoteImageCandidate,
 } from '../images/ImageSource';
 import { NasaSource } from '../images/NasaSource';
+import { PexelsSource } from '../images/PexelsSource';
+import { findPixabayAttributionForFileName, PixabaySource } from '../images/PixabaySource';
 import { SmkMuseumSource } from '../images/SmkMuseumSource';
 import { WikimediaSource } from '../images/WikimediaSource';
 import {
@@ -65,6 +68,7 @@ export class NewPuzzleModal {
   private readonly stockFeaturedLabel = document.getElementById('stock-featured-label')!;
   private readonly stockShuffleBtn = document.getElementById('btn-stock-shuffle') as HTMLButtonElement;
   private readonly stockChipsContainer = document.getElementById('stock-chips')!;
+  private readonly stockApiKeyPanel = document.getElementById('stock-apikey-panel')!;
   private readonly stockStatus = document.getElementById('stock-status')!;
   private readonly stockGrid = document.getElementById('stock-grid')!;
   private readonly stockMoreBtn = document.getElementById('btn-stock-more') as HTMLButtonElement;
@@ -89,10 +93,12 @@ export class NewPuzzleModal {
   private readonly previewCanvas = document.getElementById('new-preview-canvas') as HTMLCanvasElement;
   private readonly createBtn = document.getElementById('btn-create-puzzle') as HTMLButtonElement;
 
-  private readonly stockSources: Record<'wikimedia' | 'smk' | 'nasa', ImageSource> = {
+  private readonly stockSources: Record<'wikimedia' | 'smk' | 'nasa' | 'pexels' | 'pixabay', ImageSource> = {
     wikimedia: new WikimediaSource(),
     smk: new SmkMuseumSource(),
     nasa: new NasaSource(),
+    pexels: new PexelsSource(),
+    pixabay: new PixabaySource(),
   };
   private activeStockSource: ImageSource = this.stockSources.wikimedia;
   private searchAbort: AbortController | null = null;
@@ -200,7 +206,19 @@ export class NewPuzzleModal {
     this.modal.classList.remove('hidden');
     this.showStep('source');
     try {
-      const prepared = await prepareImageForStorage(blob, fileName, this.maxTextureSize, attribution);
+      let resolvedAttribution = attribution;
+      if (!resolvedAttribution || resolvedAttribution.provider === 'local') {
+        const matchedPixabay = findPixabayAttributionForFileName(fileName);
+        if (matchedPixabay) {
+          resolvedAttribution = matchedPixabay;
+        }
+      }
+      const prepared = await prepareImageForStorage(
+        blob,
+        fileName,
+        this.maxTextureSize,
+        resolvedAttribution
+      );
       const stored = await this.repo.saveImage(prepared);
       await this.openWithStoredImage(stored);
     } catch (err) {
@@ -314,7 +332,7 @@ export class NewPuzzleModal {
 
     // Stock search triggers
     this.stockProviderSelect.addEventListener('change', () => {
-      const key = this.stockProviderSelect.value as 'wikimedia' | 'smk' | 'nasa';
+      const key = this.stockProviderSelect.value as 'wikimedia' | 'smk' | 'nasa' | 'pexels' | 'pixabay';
       this.activeStockSource = this.stockSources[key] ?? this.stockSources.wikimedia;
       this.stockQueryInput.value = '';
       this.stockFeaturedCheck.checked = this.activeStockSource.topics[0]?.featuredOnly ?? true;
@@ -577,6 +595,151 @@ export class NewPuzzleModal {
       toggleWrap?.classList.add('hidden');
     }
     this.renderTopicChips();
+    this.renderApiKeyPanel(false);
+  }
+
+  private renderApiKeyPanel(editing: boolean): void {
+    const source = this.activeStockSource;
+    const help = source.apiKeyHelp;
+    const notice = source.attributionNotice;
+
+    if (!help && !notice) {
+      this.stockApiKeyPanel.classList.add('hidden');
+      this.stockApiKeyPanel.innerHTML = '';
+      return;
+    }
+
+    this.stockApiKeyPanel.classList.remove('hidden');
+    this.stockApiKeyPanel.innerHTML = '';
+
+    if (help && (!hasApiKey(help.provider) || editing)) {
+      const box = document.createElement('div');
+      box.className = 'stock-apikey-setup';
+
+      const title = document.createElement('div');
+      title.className = 'stock-apikey-title';
+      title.textContent = help.title;
+
+      const list = document.createElement('ol');
+      list.className = 'stock-apikey-steps';
+      for (const stepText of help.steps) {
+        const li = document.createElement('li');
+        li.textContent = stepText;
+        list.appendChild(li);
+      }
+
+      const linkRow = document.createElement('div');
+      linkRow.className = 'stock-apikey-link-row';
+      const signupLink = document.createElement('a');
+      signupLink.href = help.signupUrl;
+      signupLink.target = '_blank';
+      signupLink.rel = 'noopener noreferrer';
+      signupLink.textContent = help.signupLabel;
+      linkRow.appendChild(signupLink);
+
+      const inputRow = document.createElement('div');
+      inputRow.className = 'stock-apikey-row';
+      const input = document.createElement('input');
+      input.type = 'password';
+      input.className = 'text-input';
+      input.placeholder = `${source.name} API-Key hier einfügen…`;
+      input.value = editing ? getApiKey(help.provider) : '';
+
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'btn btn-primary btn-xs';
+      saveBtn.textContent = 'Speichern & laden';
+
+      const submitKey = () => {
+        const val = input.value.trim();
+        if (!val) {
+          input.focus();
+          return;
+        }
+        setApiKey(help.provider, val);
+        this.renderApiKeyPanel(false);
+        void this.runStockSearch(true);
+      };
+
+      saveBtn.addEventListener('click', submitKey);
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          submitKey();
+        }
+      });
+
+      inputRow.append(input, saveBtn);
+
+      if (editing) {
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'btn btn-xs';
+        cancelBtn.textContent = 'Abbrechen';
+        cancelBtn.addEventListener('click', () => this.renderApiKeyPanel(false));
+        inputRow.appendChild(cancelBtn);
+      }
+
+      box.append(title, list, linkRow, inputRow);
+
+      if (help.note) {
+        const note = document.createElement('div');
+        note.className = 'stock-apikey-note';
+        note.textContent = help.note;
+        box.appendChild(note);
+      }
+
+      this.stockApiKeyPanel.appendChild(box);
+      return;
+    }
+
+    const bar = document.createElement('div');
+    bar.className = 'stock-apikey-bar';
+
+    if (notice) {
+      const noticeEl = document.createElement('span');
+      noticeEl.className = 'stock-attribution-notice';
+      noticeEl.append(document.createTextNode(notice.prefix));
+      const link = document.createElement('a');
+      link.href = notice.url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = `${notice.linkLabel} ↗`;
+      noticeEl.appendChild(link);
+      bar.appendChild(noticeEl);
+    }
+
+    if (help) {
+      const actions = document.createElement('div');
+      actions.className = 'stock-apikey-bar-actions';
+
+      const status = document.createElement('span');
+      status.textContent = 'API-Key lokal gespeichert';
+
+      const changeBtn = document.createElement('button');
+      changeBtn.type = 'button';
+      changeBtn.className = 'btn btn-xs';
+      changeBtn.textContent = 'Key ändern';
+      changeBtn.addEventListener('click', () => this.renderApiKeyPanel(true));
+
+      const clearBtn = document.createElement('button');
+      clearBtn.type = 'button';
+      clearBtn.className = 'btn btn-xs';
+      clearBtn.textContent = 'Entfernen';
+      clearBtn.addEventListener('click', () => {
+        setApiKey(help.provider, '');
+        this.renderApiKeyPanel(false);
+        this.stockGrid.innerHTML = '';
+        this.stockMoreBtn.classList.add('hidden');
+        this.stockStatus.classList.remove('error');
+        this.stockStatus.textContent = `Bitte hinterlege zuerst deinen kostenlosen API-Key, um Bilder von ${source.name} zu laden.`;
+      });
+
+      actions.append(status, changeBtn, clearBtn);
+      bar.appendChild(actions);
+    }
+
+    this.stockApiKeyPanel.appendChild(bar);
   }
 
   private renderTopicChips(): void {
@@ -619,6 +782,16 @@ export class NewPuzzleModal {
     const query = this.stockQueryInput.value.trim();
 
     const source = this.activeStockSource;
+    if (source.apiKeyHelp && !hasApiKey(source.apiKeyHelp.provider)) {
+      this.stockGrid.innerHTML = '';
+      this.stockMoreBtn.classList.add('hidden');
+      this.stockStatus.classList.remove('error');
+      this.stockStatus.textContent = `Bitte hinterlege zuerst deinen kostenlosen API-Key, um Bilder von ${source.name} zu laden.`;
+      this.renderApiKeyPanel(false);
+      this.stockLoading = false;
+      return;
+    }
+
     this.stockStatus.textContent = `Suche hochauflösende, lizenzfreie Bilder (${source.name})…`;
     this.stockStatus.classList.remove('error');
 
@@ -681,9 +854,18 @@ export class NewPuzzleModal {
     img.loading = 'lazy';
     img.decoding = 'async';
 
+    const hasSmallerDownload = Boolean(
+      item.downloadWidth &&
+        item.downloadHeight &&
+        (item.downloadWidth < item.width || item.downloadHeight < item.height)
+    );
+
     const resBadge = document.createElement('span');
     resBadge.className = suit ? `res-badge res-${suit.level}` : 'res-badge res-good';
     resBadge.textContent = suit ? suit.label : 'Originalauflösung';
+    if (hasSmallerDownload) {
+      resBadge.title = `Original auf Pixabay: ${item.width} × ${item.height} px (API-Direktdownload: ${item.downloadWidth} × ${item.downloadHeight} px)`;
+    }
 
     const progressOverlay = document.createElement('div');
     progressOverlay.className = 'stock-download-overlay hidden';
@@ -701,9 +883,11 @@ export class NewPuzzleModal {
 
     const metaEl = document.createElement('div');
     metaEl.className = 'stock-card-meta';
-    metaEl.textContent = hasDimensions
-      ? `${item.width} × ${item.height} px · ${item.attribution.license ?? 'Frei'}`
-      : `${item.attribution.license ?? 'CC0 1.0'} · Originalauflösung`;
+    metaEl.textContent = hasSmallerDownload
+      ? `Original: ${item.width} × ${item.height} px · API: ${item.downloadWidth} × ${item.downloadHeight} px`
+      : hasDimensions
+        ? `${item.width} × ${item.height} px · ${item.attribution.license ?? 'Frei'}`
+        : `${item.attribution.license ?? 'CC0 1.0'} · Originalauflösung`;
 
     const authorEl = document.createElement('div');
     authorEl.className = 'stock-card-author';
@@ -736,7 +920,8 @@ export class NewPuzzleModal {
 
     try {
       const source =
-        this.stockSources[candidate.provider as 'wikimedia' | 'smk' | 'nasa'] ?? this.activeStockSource;
+        this.stockSources[candidate.provider as 'wikimedia' | 'smk' | 'nasa' | 'pexels' | 'pixabay'] ??
+        this.activeStockSource;
       const { blob, fileName, attribution } = await source.download(
         candidate,
         this.maxTextureSize,
@@ -848,13 +1033,28 @@ export class NewPuzzleModal {
     text.textContent = parts.join(' · ') || 'Quelle: ' + attr.provider;
     this.attributionInfo.appendChild(text);
 
+    const hasLargerOriginal = Boolean(
+      attr.provider === 'pixabay' &&
+        attr.sourceUrl &&
+        attr.originalWidth &&
+        attr.originalHeight &&
+        (stored.width < attr.originalWidth || stored.height < attr.originalHeight)
+    );
+
     if (attr.sourceUrl) {
       const link = document.createElement('a');
       link.href = attr.sourceUrl;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
-      link.textContent = 'Quelle öffnen ↗';
+      link.textContent = hasLargerOriginal ? 'Original laden ↗' : 'Quelle öffnen ↗';
       this.attributionInfo.appendChild(link);
+    }
+
+    if (hasLargerOriginal) {
+      const hint = document.createElement('div');
+      hint.className = 'attribution-hires-hint';
+      hint.textContent = `Original (${attr.originalWidth} × ${attr.originalHeight} px) auf Pixabay herunterladen und die Datei einfach hier ins Fenster ziehen – Titel & Lizenz werden automatisch übernommen.`;
+      this.attributionInfo.appendChild(hint);
     }
   }
 

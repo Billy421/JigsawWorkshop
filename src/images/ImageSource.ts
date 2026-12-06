@@ -28,6 +28,8 @@ export interface RemoteImageCandidate {
   fileName: string;
   width: number;
   height: number;
+  downloadWidth?: number;
+  downloadHeight?: number;
   mimeType: string;
   thumbUrl: string;
   fullUrl: string;
@@ -144,12 +146,29 @@ export async function fetchBlobWithProgress(
   return new Blob(chunks as BlobPart[], { type: contentType });
 }
 
+export interface ApiKeyHelpInfo {
+  provider: 'pexels' | 'pixabay';
+  title: string;
+  steps: readonly string[];
+  signupUrl: string;
+  signupLabel: string;
+  note?: string;
+}
+
+export interface SourceAttributionNotice {
+  prefix: string;
+  linkLabel: string;
+  url: string;
+}
+
 export interface ImageSource {
   readonly id: ImageProvider;
   readonly name: string;
   readonly topics: readonly ImageTopicPreset[];
   readonly featuredToggleLabel?: string;
   readonly searchPlaceholder: string;
+  readonly apiKeyHelp?: ApiKeyHelpInfo;
+  readonly attributionNotice?: SourceAttributionNotice;
   search(filter: ImageSearchFilter, signal?: AbortSignal): Promise<ImageSearchResult>;
   download(
     candidate: RemoteImageCandidate,
