@@ -184,6 +184,7 @@ class JigsawApp {
     });
     this.soundPopover = new SoundPopover({
       onBeforeOpen: () => this.backgroundPopover.close(),
+      getClickStyle: () => (this.jigsaw?.isWoodFinish ? 'wood' : 'cardboard'),
     });
 
     this.newPuzzleModal = new NewPuzzleModal(

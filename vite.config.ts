@@ -5,7 +5,7 @@ import { defineConfig, type Plugin } from 'vite';
 /**
  * Produces a portable, double-click-ready index.html (works over file:// without a web server):
  * - Bundles JS as classic IIFE (no type="module" / CORS restriction) and inlines JS + CSS into index.html
- * - Embeds public/styles/*.jpt and public/click1.wav directly into index.html
+ * - Embeds public/styles/*.jpt directly into index.html
  * - Emits sample-data.js alongside index.html so the large built-in sample image loads on demand over file://
  */
 function jigsawPortableSingleFilePlugin(): Plugin {
@@ -35,7 +35,7 @@ function jigsawPortableSingleFilePlugin(): Plugin {
         }
       }
 
-      // Collect embedded styles & click sound from public/
+      // Collect embedded styles from public/
       const publicDir = resolve(process.cwd(), 'public');
       const stylesDir = join(publicDir, 'styles');
       const embeddedStyles: Record<string, string> = {};
@@ -47,14 +47,8 @@ function jigsawPortableSingleFilePlugin(): Plugin {
         }
       }
 
-      const clickWavPath = join(publicDir, 'click1.wav');
-      const clickWavB64 = existsSync(clickWavPath)
-        ? readFileSync(clickWavPath).toString('base64')
-        : '';
-
       const embeddedBootstrap =
-        `window.__JIGSAW_EMBEDDED_STYLES__=${JSON.stringify(embeddedStyles)};` +
-        (clickWavB64 ? `window.__JIGSAW_CLICK_WAV_B64__=${JSON.stringify(clickWavB64)};` : '');
+        `window.__JIGSAW_EMBEDDED_STYLES__=${JSON.stringify(embeddedStyles)};`;
 
       // Inline entry JS chunk as a classic <script> before </body>
       for (const [fileName, item] of Object.entries(bundle)) {

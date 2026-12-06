@@ -1,8 +1,9 @@
 import { Settings } from '../core/Settings';
-import { Sound } from '../core/Sound';
+import { ClickSoundStyle, Sound } from '../core/Sound';
 
 export interface SoundPopoverCallbacks {
   onBeforeOpen: () => void;
+  getClickStyle?: () => ClickSoundStyle;
 }
 
 export class SoundPopover {
@@ -70,6 +71,10 @@ export class SoundPopover {
     this.btnTest.disabled = isMuted;
   }
 
+  private getClickStyle(): ClickSoundStyle {
+    return this.callbacks.getClickStyle?.() ?? 'cardboard';
+  }
+
   private setSoundEnabled(enabled: boolean): void {
     if (enabled) {
       Settings.instance.clickMuted = false;
@@ -125,12 +130,12 @@ export class SoundPopover {
 
     this.slider.addEventListener('change', () => {
       if (Settings.instance.effectiveClickVolume > 0) {
-        Sound.click();
+        Sound.click(undefined, this.getClickStyle());
       }
     });
 
     this.btnTest.addEventListener('click', () => {
-      Sound.click();
+      Sound.click(undefined, this.getClickStyle());
     });
   }
 }

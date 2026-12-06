@@ -1,18 +1,11 @@
 import { Settings } from './Settings';
 
-function decodeBase64ToArrayBuffer(b64: string): ArrayBuffer {
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    bytes[i] = bin.charCodeAt(i);
-  }
-  return bytes.buffer;
-}
+export type ClickSoundStyle = 'cardboard' | 'wood';
 
 export class Sound {
   private static _ctx: AudioContext | null = null;
-  private static _buffer: AudioBuffer | null = null;
-  private static _loading = false;
+  private static _noiseBuffer: AudioBuffer | null = null;
+  private static _noiseBufferCtx: AudioContext | null = null;
   private static _unlockListenersAttached = false;
   private static readonly _unlockEvents = ['pointerdown', 'mousedown', 'touchstart', 'keydown'] as const;
   private static readonly _onUserGesture = () => {
@@ -37,25 +30,6 @@ export class Sound {
 
   public static async preload(): Promise<void> {
     this.attachUnlockListeners();
-    if (this._buffer || this._loading) return;
-    this._loading = true;
-    try {
-      const ctx = this.getContext();
-      const embeddedB64 = (globalThis as { __JIGSAW_CLICK_WAV_B64__?: string }).__JIGSAW_CLICK_WAV_B64__;
-      if (embeddedB64) {
-        this._buffer = await ctx.decodeAudioData(decodeBase64ToArrayBuffer(embeddedB64));
-        return;
-      }
-      const resp = await fetch('./click1.wav');
-      if (resp.ok) {
-        const arr = await resp.arrayBuffer();
-        this._buffer = await ctx.decodeAudioData(arr);
-      }
-    } catch {
-      // fallback to synthesized click
-    } finally {
-      this._loading = false;
-    }
   }
 
   public static unlock(): void {
@@ -72,9 +46,6 @@ export class Sound {
           })
           .catch(() => {});
       }
-      if (!this._buffer && !this._loading) {
-        void this.preload();
-      }
     } catch {
       // ignore unlock errors when audio is unavailable
     }
@@ -88,15 +59,33 @@ export class Sound {
     return this._ctx;
   }
 
-  private static playOnContext(ctx: AudioContext, volume: number, style: 'cardboard' | 'wood'): void {
+  private static getNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this._noiseBuffer && this._noiseBufferCtx === ctx) {
+      return this._noiseBuffer;
+    }
+    const sampleRate = ctx.sampleRate || 44100;
+    const length = Math.max(1, Math.floor(sampleRate * 0.035));
+    const buffer = ctx.createBuffer(1, length, sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    this._noiseBuffer = buffer;
+    this._noiseBufferCtx = ctx;
+    return buffer;
+  }
+
+  private static playOnContext(ctx: AudioContext, volume: number, style: ClickSoundStyle): void {
     try {
+      const t0 = ctx.currentTime;
+      const jitter = 0.96 + Math.random() * 0.08;
+
       if (style === 'wood') {
-        const t0 = ctx.currentTime;
         const bodyOsc = ctx.createOscillator();
         const bodyGain = ctx.createGain();
         bodyOsc.type = 'triangle';
-        bodyOsc.frequency.setValueAtTime(520, t0);
-        bodyOsc.frequency.exponentialRampToValueAtTime(250, t0 + 0.055);
+        bodyOsc.frequency.setValueAtTime(520 * jitter, t0);
+        bodyOsc.frequency.exponentialRampToValueAtTime(250 * jitter, t0 + 0.055);
         bodyGain.gain.setValueAtTime(0.32 * volume, t0);
         bodyGain.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.001 * volume), t0 + 0.06);
         bodyOsc.connect(bodyGain);
@@ -107,8 +96,8 @@ export class Sound {
         const tapOsc = ctx.createOscillator();
         const tapGain = ctx.createGain();
         tapOsc.type = 'sine';
-        tapOsc.frequency.setValueAtTime(1180, t0);
-        tapOsc.frequency.exponentialRampToValueAtTime(620, t0 + 0.032);
+        tapOsc.frequency.setValueAtTime(1180 * jitter, t0);
+        tapOsc.frequency.exponentialRampToValueAtTime(620 * jitter, t0 + 0.032);
         tapGain.gain.setValueAtTime(0.16 * volume, t0);
         tapGain.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.001 * volume), t0 + 0.035);
         tapOsc.connect(tapGain);
@@ -118,34 +107,58 @@ export class Sound {
         return;
       }
 
-      if (this._buffer) {
-        const src = ctx.createBufferSource();
-        const gain = ctx.createGain();
-        src.buffer = this._buffer;
-        gain.gain.setValueAtTime(volume, ctx.currentTime);
-        src.connect(gain);
-        gain.connect(ctx.destination);
-        src.start(0);
-        return;
+      // Cardboard click: dry paper-edge friction + soft damped body + subtle snap impulse
+      if (typeof ctx.createBuffer === 'function' && typeof ctx.createBiquadFilter === 'function') {
+        const noiseSrc = ctx.createBufferSource();
+        noiseSrc.buffer = this.getNoiseBuffer(ctx);
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(1800 * jitter, t0);
+        filter.Q.setValueAtTime(1.4, t0);
+
+        const noiseGain = ctx.createGain();
+        noiseGain.gain.setValueAtTime(0.0001, t0);
+        noiseGain.gain.linearRampToValueAtTime(0.18 * volume, t0 + 0.003);
+        noiseGain.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.001 * volume), t0 + 0.028);
+
+        noiseSrc.connect(filter);
+        filter.connect(noiseGain);
+        noiseGain.connect(ctx.destination);
+        noiseSrc.start(t0);
+        noiseSrc.stop(t0 + 0.032);
       }
-      // Fallback: short crisp click
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(900, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(220, ctx.currentTime + 0.04);
-      gain.gain.setValueAtTime(0.25 * volume, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.001 * volume), ctx.currentTime + 0.045);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.05);
+
+      const bodyOsc = ctx.createOscillator();
+      const bodyGain = ctx.createGain();
+      bodyOsc.type = 'sine';
+      bodyOsc.frequency.setValueAtTime(280 * jitter, t0);
+      bodyOsc.frequency.exponentialRampToValueAtTime(115 * jitter, t0 + 0.035);
+      bodyGain.gain.setValueAtTime(0.24 * volume, t0);
+      bodyGain.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.001 * volume), t0 + 0.04);
+      bodyOsc.connect(bodyGain);
+      bodyGain.connect(ctx.destination);
+      bodyOsc.start(t0);
+      bodyOsc.stop(t0 + 0.045);
+
+      const tSnap = t0 + 0.005;
+      const snapOsc = ctx.createOscillator();
+      const snapGain = ctx.createGain();
+      snapOsc.type = 'triangle';
+      snapOsc.frequency.setValueAtTime(700 * jitter, tSnap);
+      snapOsc.frequency.exponentialRampToValueAtTime(320 * jitter, tSnap + 0.014);
+      snapGain.gain.setValueAtTime(0.1 * volume, tSnap);
+      snapGain.gain.exponentialRampToValueAtTime(Math.max(0.0001, 0.001 * volume), tSnap + 0.016);
+      snapOsc.connect(snapGain);
+      snapGain.connect(ctx.destination);
+      snapOsc.start(tSnap);
+      snapOsc.stop(tSnap + 0.02);
     } catch {
       // audio blocked before user gesture
     }
   }
 
-  public static click(volumeOverride?: number, style: 'cardboard' | 'wood' = 'cardboard'): void {
+  public static click(volumeOverride?: number, style: ClickSoundStyle = 'cardboard'): void {
     const rawVolume = volumeOverride !== undefined ? volumeOverride : Settings.instance.effectiveClickVolume;
     const volume = Number.isFinite(rawVolume) ? Math.max(0, Math.min(1, rawVolume)) : 0;
     if (volume <= 0) return;

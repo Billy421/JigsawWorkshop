@@ -100,10 +100,95 @@ test('Settings autoSaveEnabled defaults to true and can be toggled', () => {
   }
 });
 
-test('Settings clickVolume and clickMuted clamp values and drive Sound.click gain/mute', () => {
+function createFakeAudioContext(initialState: 'running' | 'suspended' = 'running') {
+  const peakGains: number[] = [];
+  let oscStarts = 0;
+  let noiseStarts = 0;
+  let resumeCalls = 0;
+  const oscTypes: string[] = [];
+  let resolveResume: (() => void) | null = null;
+
+  const makeAudioParam = (trackPeak = false) => ({
+    setValueAtTime: (v: number) => {
+      if (trackPeak && v > 0.001) peakGains.push(v);
+    },
+    linearRampToValueAtTime: (v: number) => {
+      if (trackPeak && v > 0.001) peakGains.push(v);
+    },
+    exponentialRampToValueAtTime: () => {},
+  });
+
+  const ctx = {
+    state: initialState,
+    currentTime: 0,
+    sampleRate: 44100,
+    destination: {},
+    resume: () => {
+      resumeCalls++;
+      return new Promise<void>((resolve) => {
+        resolveResume = () => {
+          ctx.state = 'running';
+          resolve();
+        };
+      });
+    },
+    createBuffer: (_channels: number, length: number) => ({
+      getChannelData: () => new Float32Array(length),
+    }),
+    createBufferSource: () => ({
+      buffer: null as unknown,
+      connect: () => {},
+      start: () => { noiseStarts++; },
+      stop: () => {},
+    }),
+    createBiquadFilter: () => ({
+      type: 'bandpass',
+      frequency: makeAudioParam(false),
+      Q: makeAudioParam(false),
+      connect: () => {},
+    }),
+    createOscillator: () => {
+      const osc = {
+        type: 'triangle',
+        frequency: makeAudioParam(false),
+        connect: () => {},
+        start: () => {
+          oscStarts++;
+          oscTypes.push(osc.type);
+        },
+        stop: () => {},
+      };
+      return osc;
+    },
+    createGain: () => ({
+      gain: makeAudioParam(true),
+      connect: () => {},
+    }),
+  };
+
+  return {
+    ctx,
+    get peakGains() { return peakGains; },
+    get oscStarts() { return oscStarts; },
+    get oscTypes() { return oscTypes; },
+    get noiseStarts() { return noiseStarts; },
+    get resumeCalls() { return resumeCalls; },
+    resolveResume: () => resolveResume?.(),
+  };
+}
+
+test('Settings clickVolume and clickMuted clamp values and drive Sound.click synthesis/mute', () => {
   const s = Settings.instance;
   const origVol = s.clickVolume;
   const origMuted = s.clickMuted;
+  const soundInternals = Sound as unknown as {
+    _ctx: unknown;
+    _noiseBuffer: unknown;
+    _noiseBufferCtx: unknown;
+  };
+  const origCtx = soundInternals._ctx;
+  const origNoiseBuf = soundInternals._noiseBuffer;
+  const origNoiseBufCtx = soundInternals._noiseBufferCtx;
 
   try {
     s.clickVolume = 0.65;
@@ -122,80 +207,49 @@ test('Settings clickVolume and clickMuted clamp values and drive Sound.click gai
     assert.equal(s.clickVolume, 0.4);
     assert.equal(s.effectiveClickVolume, 0);
 
-    const gainValues: number[] = [];
-    let bufferStarts = 0;
-    let oscStarts = 0;
-    const oscTypes: string[] = [];
-    const fakeCtx = {
-      state: 'running',
-      currentTime: 0,
-      destination: {},
-      resume: async () => {},
-      createBufferSource: () => ({
-        buffer: null as unknown,
-        connect: () => {},
-        start: () => { bufferStarts++; },
-      }),
-      createOscillator: () => {
-        const osc = {
-          type: 'sine',
-          frequency: {
-            setValueAtTime: () => {},
-            exponentialRampToValueAtTime: () => {},
-          },
-          connect: () => {},
-          start: () => {
-            oscStarts++;
-            oscTypes.push(osc.type);
-          },
-          stop: () => {},
-        };
-        return osc;
-      },
-      createGain: () => ({
-        gain: {
-          setValueAtTime: (v: number) => { gainValues.push(v); },
-          exponentialRampToValueAtTime: () => {},
-        },
-        connect: () => {},
-      }),
-    };
+    const fake = createFakeAudioContext('running');
+    soundInternals._ctx = fake.ctx;
+    soundInternals._noiseBuffer = null;
+    soundInternals._noiseBufferCtx = null;
 
-    const soundInternals = Sound as unknown as { _ctx: unknown; _buffer: unknown };
-    const origCtx = soundInternals._ctx;
-    const origBuf = soundInternals._buffer;
-    try {
-      soundInternals._ctx = fakeCtx;
-      soundInternals._buffer = {};
+    // Muted -> no audio nodes started
+    Sound.click();
+    Sound.click(undefined, 'wood');
+    assert.equal(fake.noiseStarts, 0);
+    assert.equal(fake.oscStarts, 0);
+    assert.equal(fake.peakGains.length, 0);
 
-      Sound.click();
-      Sound.click(undefined, 'wood');
-      assert.equal(bufferStarts, 0);
-      assert.equal(oscStarts, 0);
-      assert.equal(gainValues.length, 0);
+    // Unmuted cardboard -> 1 filtered noise burst + 2 oscillators (sine body + triangle snap)
+    s.clickMuted = false;
+    Sound.click(undefined, 'cardboard');
+    assert.equal(fake.noiseStarts, 1);
+    assert.equal(fake.oscStarts, 2);
+    assert.deepEqual(fake.oscTypes, ['sine', 'triangle']);
+    assert.equal(fake.peakGains.length, 3);
+    assert.ok(Math.abs(fake.peakGains[0] - 0.18 * 0.4) < 1e-6);
+    assert.ok(Math.abs(fake.peakGains[1] - 0.24 * 0.4) < 1e-6);
+    assert.ok(Math.abs(fake.peakGains[2] - 0.1 * 0.4) < 1e-6);
 
-      s.clickMuted = false;
-      Sound.click();
-      assert.equal(bufferStarts, 1);
-      assert.deepEqual(gainValues, [0.4]);
+    // Wood style -> 0 noise bursts + 2 oscillators (triangle body + sine tap)
+    Sound.click(undefined, 'wood');
+    assert.equal(fake.noiseStarts, 1);
+    assert.equal(fake.oscStarts, 4);
+    assert.deepEqual(fake.oscTypes, ['sine', 'triangle', 'triangle', 'sine']);
+    assert.equal(fake.peakGains.length, 5);
+    assert.ok(Math.abs(fake.peakGains[3] - 0.32 * 0.4) < 1e-6);
+    assert.ok(Math.abs(fake.peakGains[4] - 0.16 * 0.4) < 1e-6);
 
-      Sound.click(undefined, 'wood');
-      assert.equal(oscStarts, 2);
-      assert.deepEqual(oscTypes, ['triangle', 'sine']);
-      assert.ok(Math.abs(gainValues[1] - 0.32 * 0.4) < 1e-6);
-      assert.ok(Math.abs(gainValues[2] - 0.16 * 0.4) < 1e-6);
-
-      s.clickVolume = 0;
-      Sound.click();
-      Sound.click(undefined, 'wood');
-      assert.equal(bufferStarts, 1);
-      assert.equal(oscStarts, 2);
-      assert.equal(gainValues.length, 3);
-    } finally {
-      soundInternals._ctx = origCtx;
-      soundInternals._buffer = origBuf;
-    }
+    // Zero volume -> no further nodes started
+    s.clickVolume = 0;
+    Sound.click();
+    Sound.click(undefined, 'wood');
+    assert.equal(fake.noiseStarts, 1);
+    assert.equal(fake.oscStarts, 4);
+    assert.equal(fake.peakGains.length, 5);
   } finally {
+    soundInternals._ctx = origCtx;
+    soundInternals._noiseBuffer = origNoiseBuf;
+    soundInternals._noiseBufferCtx = origNoiseBufCtx;
     s.clickVolume = origVol;
     s.clickMuted = origMuted;
   }
@@ -205,69 +259,48 @@ test('Sound.click resumes a suspended AudioContext before playing and Sound.unlo
   const s = Settings.instance;
   const origVol = s.clickVolume;
   const origMuted = s.clickMuted;
-  const soundInternals = Sound as unknown as { _ctx: unknown; _buffer: unknown };
+  const soundInternals = Sound as unknown as {
+    _ctx: unknown;
+    _noiseBuffer: unknown;
+    _noiseBufferCtx: unknown;
+  };
   const origCtx = soundInternals._ctx;
-  const origBuf = soundInternals._buffer;
+  const origNoiseBuf = soundInternals._noiseBuffer;
+  const origNoiseBufCtx = soundInternals._noiseBufferCtx;
 
   try {
     s.clickVolume = 0.55;
     s.clickMuted = false;
 
-    let resolveResume!: () => void;
-    let resumeCalls = 0;
-    let bufferStarts = 0;
-    const gainValues: number[] = [];
-
-    const fakeCtx = {
-      state: 'suspended' as 'suspended' | 'running',
-      currentTime: 0,
-      destination: {},
-      resume: () => {
-        resumeCalls++;
-        return new Promise<void>((resolve) => {
-          resolveResume = () => {
-            fakeCtx.state = 'running';
-            resolve();
-          };
-        });
-      },
-      createBufferSource: () => ({
-        buffer: null as unknown,
-        connect: () => {},
-        start: () => { bufferStarts++; },
-      }),
-      createGain: () => ({
-        gain: {
-          setValueAtTime: (v: number) => { gainValues.push(v); },
-          exponentialRampToValueAtTime: () => {},
-        },
-        connect: () => {},
-      }),
-    };
-
-    soundInternals._ctx = fakeCtx;
-    soundInternals._buffer = {};
+    const fake = createFakeAudioContext('suspended');
+    soundInternals._ctx = fake.ctx;
+    soundInternals._noiseBuffer = null;
+    soundInternals._noiseBufferCtx = null;
 
     // First click while suspended must await resume() before starting playback
     Sound.click();
-    assert.equal(resumeCalls, 1);
-    assert.equal(bufferStarts, 0);
-    assert.equal(gainValues.length, 0);
+    assert.equal(fake.resumeCalls, 1);
+    assert.equal(fake.noiseStarts, 0);
+    assert.equal(fake.oscStarts, 0);
+    assert.equal(fake.peakGains.length, 0);
 
-    resolveResume();
+    fake.resolveResume();
     await Promise.resolve();
     await Promise.resolve();
 
-    assert.equal(bufferStarts, 1);
-    assert.deepEqual(gainValues, [0.55]);
+    assert.equal(fake.noiseStarts, 1);
+    assert.equal(fake.oscStarts, 2);
+    assert.equal(fake.peakGains.length, 3);
+    assert.ok(Math.abs(fake.peakGains[0] - 0.18 * 0.55) < 1e-6);
 
     // Sound.unlock also calls resume() when AudioContext is suspended
-    fakeCtx.state = 'suspended';
+    fake.ctx.state = 'suspended';
     Sound.unlock();
-    assert.equal(resumeCalls, 2);
+    assert.equal(fake.resumeCalls, 2);
   } finally {
     soundInternals._ctx = origCtx;
-    soundInternals._buffer = origBuf;
+    soundInternals._noiseBuffer = origNoiseBuf;
+    soundInternals._noiseBufferCtx = origNoiseBufCtx;
     s.clickVolume = origVol;
     s.clickMuted = origMuted;
   }

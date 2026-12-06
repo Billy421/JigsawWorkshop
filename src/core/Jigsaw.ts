@@ -125,6 +125,12 @@ export class Jigsaw {
   public get selected(): TileGroup | null { return this._selected; }
   public get selectedTile(): Tile | null { return this._selectedTile; }
   public get selectedBox(): Box | null { return this._selectedBox; }
+  public get isWoodFinish(): boolean {
+    for (const tile of this.allTiles()) {
+      return tile.isWoodFinish;
+    }
+    return false;
+  }
 
   public dispose(): void {
     for (const tile of this.allTiles()) {
