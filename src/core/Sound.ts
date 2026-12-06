@@ -13,8 +13,30 @@ export class Sound {
   private static _ctx: AudioContext | null = null;
   private static _buffer: AudioBuffer | null = null;
   private static _loading = false;
+  private static _unlockListenersAttached = false;
+  private static readonly _unlockEvents = ['pointerdown', 'mousedown', 'touchstart', 'keydown'] as const;
+  private static readonly _onUserGesture = () => {
+    Sound.unlock();
+  };
+
+  private static attachUnlockListeners(): void {
+    if (this._unlockListenersAttached || typeof window === 'undefined') return;
+    this._unlockListenersAttached = true;
+    for (const evt of this._unlockEvents) {
+      window.addEventListener(evt, this._onUserGesture, { capture: true, passive: true });
+    }
+  }
+
+  private static removeUnlockListeners(): void {
+    if (!this._unlockListenersAttached || typeof window === 'undefined') return;
+    this._unlockListenersAttached = false;
+    for (const evt of this._unlockEvents) {
+      window.removeEventListener(evt, this._onUserGesture, { capture: true });
+    }
+  }
 
   public static async preload(): Promise<void> {
+    this.attachUnlockListeners();
     if (this._buffer || this._loading) return;
     this._loading = true;
     try {
@@ -36,24 +58,38 @@ export class Sound {
     }
   }
 
+  public static unlock(): void {
+    try {
+      const ctx = this.getContext();
+      if (ctx.state === 'running') {
+        this.removeUnlockListeners();
+      } else if (ctx.state === 'suspended') {
+        ctx.resume()
+          .then(() => {
+            if (this._ctx?.state === 'running') {
+              this.removeUnlockListeners();
+            }
+          })
+          .catch(() => {});
+      }
+      if (!this._buffer && !this._loading) {
+        void this.preload();
+      }
+    } catch {
+      // ignore unlock errors when audio is unavailable
+    }
+  }
+
   private static getContext(): AudioContext {
     if (!this._ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this._ctx = new AudioCtx();
     }
-    if (this._ctx.state === 'suspended') {
-      this._ctx.resume().catch(() => {});
-    }
     return this._ctx;
   }
 
-  public static click(volumeOverride?: number, style: 'cardboard' | 'wood' = 'cardboard'): void {
-    const rawVolume = volumeOverride !== undefined ? volumeOverride : Settings.instance.effectiveClickVolume;
-    const volume = Number.isFinite(rawVolume) ? Math.max(0, Math.min(1, rawVolume)) : 0;
-    if (volume <= 0) return;
-
+  private static playOnContext(ctx: AudioContext, volume: number, style: 'cardboard' | 'wood'): void {
     try {
-      const ctx = this.getContext();
       if (style === 'wood') {
         const t0 = ctx.currentTime;
         const bodyOsc = ctx.createOscillator();
@@ -104,6 +140,30 @@ export class Sound {
       gain.connect(ctx.destination);
       osc.start();
       osc.stop(ctx.currentTime + 0.05);
+    } catch {
+      // audio blocked before user gesture
+    }
+  }
+
+  public static click(volumeOverride?: number, style: 'cardboard' | 'wood' = 'cardboard'): void {
+    const rawVolume = volumeOverride !== undefined ? volumeOverride : Settings.instance.effectiveClickVolume;
+    const volume = Number.isFinite(rawVolume) ? Math.max(0, Math.min(1, rawVolume)) : 0;
+    if (volume <= 0) return;
+
+    try {
+      const ctx = this.getContext();
+      if (ctx.state === 'suspended') {
+        ctx.resume()
+          .then(() => {
+            if (this._ctx?.state === 'running') {
+              this.removeUnlockListeners();
+            }
+            this.playOnContext(ctx, volume, style);
+          })
+          .catch(() => {});
+        return;
+      }
+      this.playOnContext(ctx, volume, style);
     } catch {
       // audio blocked before user gesture
     }
