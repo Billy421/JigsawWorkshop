@@ -5,9 +5,12 @@ import {
   evaluateImageSuitability,
   ImageOrientation,
   ImageSearchSort,
+  ImageSource,
   RemoteImageCandidate,
 } from '../images/ImageSource';
-import { WIKIMEDIA_PRESET_TOPICS, WikimediaSource } from '../images/WikimediaSource';
+import { NasaSource } from '../images/NasaSource';
+import { SmkMuseumSource } from '../images/SmkMuseumSource';
+import { WikimediaSource } from '../images/WikimediaSource';
 import {
   blobToImage,
   estimateRecommendedPieces,
@@ -54,10 +57,12 @@ export class NewPuzzleModal {
   };
 
   // Stock search controls
+  private readonly stockProviderSelect = document.getElementById('stock-provider') as HTMLSelectElement;
   private readonly stockQueryInput = document.getElementById('stock-query') as HTMLInputElement;
   private readonly stockMinPiecesSelect = document.getElementById('stock-min-pieces') as HTMLSelectElement;
   private readonly stockOrientationSelect = document.getElementById('stock-orientation') as HTMLSelectElement;
   private readonly stockFeaturedCheck = document.getElementById('stock-featured') as HTMLInputElement;
+  private readonly stockFeaturedLabel = document.getElementById('stock-featured-label')!;
   private readonly stockShuffleBtn = document.getElementById('btn-stock-shuffle') as HTMLButtonElement;
   private readonly stockChipsContainer = document.getElementById('stock-chips')!;
   private readonly stockStatus = document.getElementById('stock-status')!;
@@ -84,7 +89,12 @@ export class NewPuzzleModal {
   private readonly previewCanvas = document.getElementById('new-preview-canvas') as HTMLCanvasElement;
   private readonly createBtn = document.getElementById('btn-create-puzzle') as HTMLButtonElement;
 
-  private readonly wikimedia = new WikimediaSource();
+  private readonly stockSources: Record<'wikimedia' | 'smk' | 'nasa', ImageSource> = {
+    wikimedia: new WikimediaSource(),
+    smk: new SmkMuseumSource(),
+    nasa: new NasaSource(),
+  };
+  private activeStockSource: ImageSource = this.stockSources.wikimedia;
   private searchAbort: AbortController | null = null;
   private downloadAbort: AbortController | null = null;
   private stockOffset = 0;
@@ -113,7 +123,7 @@ export class NewPuzzleModal {
   ) {
     this.initEvents();
     this.populateWhimsyThemes();
-    this.renderTopicChips();
+    this.syncStockSourceUI();
   }
 
   private populateWhimsyThemes(): void {
@@ -303,6 +313,15 @@ export class NewPuzzleModal {
     });
 
     // Stock search triggers
+    this.stockProviderSelect.addEventListener('change', () => {
+      const key = this.stockProviderSelect.value as 'wikimedia' | 'smk' | 'nasa';
+      this.activeStockSource = this.stockSources[key] ?? this.stockSources.wikimedia;
+      this.stockQueryInput.value = '';
+      this.stockFeaturedCheck.checked = this.activeStockSource.topics[0]?.featuredOnly ?? true;
+      this.stockSortMode = 'random';
+      this.syncStockSourceUI();
+      void this.runStockSearch(true);
+    });
     const triggerTextSearch = () => {
       this.stockChipsContainer.querySelectorAll('.topic-chip').forEach((c) => c.classList.remove('active'));
       this.stockSortMode = this.stockQueryInput.value.trim() ? 'relevance' : 'random';
@@ -548,9 +567,21 @@ export class NewPuzzleModal {
     }
   }
 
+  private syncStockSourceUI(): void {
+    this.stockQueryInput.placeholder = this.activeStockSource.searchPlaceholder;
+    const toggleWrap = this.stockFeaturedCheck.closest('label');
+    if (this.activeStockSource.featuredToggleLabel) {
+      toggleWrap?.classList.remove('hidden');
+      this.stockFeaturedLabel.textContent = this.activeStockSource.featuredToggleLabel;
+    } else {
+      toggleWrap?.classList.add('hidden');
+    }
+    this.renderTopicChips();
+  }
+
   private renderTopicChips(): void {
     this.stockChipsContainer.innerHTML = '';
-    for (const topic of WIKIMEDIA_PRESET_TOPICS) {
+    for (const topic of this.activeStockSource.topics) {
       const chip = document.createElement('button');
       chip.type = 'button';
       chip.className = topic.query === '' ? 'topic-chip active' : 'topic-chip';
@@ -587,11 +618,12 @@ export class NewPuzzleModal {
     const featuredOnly = this.stockFeaturedCheck.checked;
     const query = this.stockQueryInput.value.trim();
 
-    this.stockStatus.textContent = 'Suche hochauflösende, lizenzfreie Bilder auf Wikimedia Commons…';
+    const source = this.activeStockSource;
+    this.stockStatus.textContent = `Suche hochauflösende, lizenzfreie Bilder (${source.name})…`;
     this.stockStatus.classList.remove('error');
 
     try {
-      const result = await this.wikimedia.search(
+      const result = await source.search(
         {
           query,
           minPieces,
@@ -616,13 +648,14 @@ export class NewPuzzleModal {
       }
 
       if (reset && appended === 0) {
+        const featuredHint = source.featuredToggleLabel ? `, deaktiviere „${source.featuredToggleLabel}“` : '';
         this.stockStatus.textContent =
-          'Keine passenden Bilder gefunden. Probiere einen englischen Suchbegriff, deaktiviere "Nur Qualitätsbilder" oder senke die Mindest-Teilezahl.';
+          `Keine passenden Bilder gefunden. Probiere einen englischen Suchbegriff${featuredHint} oder senke die Mindest-Teilezahl.`;
         return;
       }
 
       const shown = this.stockGrid.children.length;
-      this.stockStatus.textContent = `${shown} lizenzfreie Bilder gefunden (Wikimedia Commons · max. GPU-Textur: ${this.maxTextureSize} px). Klicke ein Bild zum Laden.`;
+      this.stockStatus.textContent = `${shown} lizenzfreie Bilder gefunden (${source.name} · max. GPU-Textur: ${this.maxTextureSize} px). Klicke ein Bild zum Laden.`;
     } catch (err) {
       if ((err as DOMException)?.name === 'AbortError') return;
       this.stockStatus.textContent =
@@ -634,7 +667,8 @@ export class NewPuzzleModal {
   }
 
   private createStockCard(item: RemoteImageCandidate, targetPieces: number): HTMLElement {
-    const suit = evaluateImageSuitability(item.width, item.height, targetPieces);
+    const hasDimensions = item.width > 0 && item.height > 0;
+    const suit = hasDimensions ? evaluateImageSuitability(item.width, item.height, targetPieces) : null;
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'stock-card';
@@ -648,8 +682,8 @@ export class NewPuzzleModal {
     img.decoding = 'async';
 
     const resBadge = document.createElement('span');
-    resBadge.className = `res-badge res-${suit.level}`;
-    resBadge.textContent = suit.label;
+    resBadge.className = suit ? `res-badge res-${suit.level}` : 'res-badge res-good';
+    resBadge.textContent = suit ? suit.label : 'Originalauflösung';
 
     const progressOverlay = document.createElement('div');
     progressOverlay.className = 'stock-download-overlay hidden';
@@ -667,11 +701,15 @@ export class NewPuzzleModal {
 
     const metaEl = document.createElement('div');
     metaEl.className = 'stock-card-meta';
-    metaEl.textContent = `${item.width} × ${item.height} px · ${item.attribution.license ?? 'Frei'}`;
+    metaEl.textContent = hasDimensions
+      ? `${item.width} × ${item.height} px · ${item.attribution.license ?? 'Frei'}`
+      : `${item.attribution.license ?? 'CC0 1.0'} · Originalauflösung`;
 
     const authorEl = document.createElement('div');
     authorEl.className = 'stock-card-author';
-    authorEl.textContent = item.attribution.author ? `© ${item.attribution.author}` : 'Wikimedia Commons';
+    authorEl.textContent = item.attribution.author
+      ? `© ${item.attribution.author}`
+      : this.activeStockSource.name;
 
     body.append(titleEl, metaEl, authorEl);
     card.append(thumbWrap, body);
@@ -697,7 +735,9 @@ export class NewPuzzleModal {
     overlay.textContent = 'Lade Bild…';
 
     try {
-      const { blob, fileName, attribution } = await this.wikimedia.download(
+      const source =
+        this.stockSources[candidate.provider as 'wikimedia' | 'smk' | 'nasa'] ?? this.activeStockSource;
+      const { blob, fileName, attribution } = await source.download(
         candidate,
         this.maxTextureSize,
         (fraction) => {
@@ -710,7 +750,7 @@ export class NewPuzzleModal {
       overlay.textContent = 'Speichere…';
       const prepared = await prepareImageForStorage(
         blob,
-        sanitizeFileName(fileName, 'wikimedia.jpg'),
+        sanitizeFileName(fileName, `${source.id}.jpg`),
         this.maxTextureSize,
         attribution
       );

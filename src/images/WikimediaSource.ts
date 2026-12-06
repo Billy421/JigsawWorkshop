@@ -1,14 +1,19 @@
-import { Settings } from '../core/Settings';
-import { estimateRecommendedPieces, sanitizeFileName } from '../storage/ImageUtils';
-import { ImageAttribution } from '../storage/types';
+import { sanitizeFileName } from '../storage/ImageUtils';
+import { ImageAttribution, ImageProvider } from '../storage/types';
 import {
+  fetchBlobWithProgress,
   ImageSearchFilter,
   ImageSearchResult,
   ImageSearchSort,
   ImageSource,
+  ImageTopicPreset,
+  matchesMinPieces,
   matchesOrientation,
   RemoteImageCandidate,
+  shuffleArray,
 } from './ImageSource';
+
+export { shuffleArray };
 
 const WIKIMEDIA_API = 'https://commons.wikimedia.org/w/api.php';
 
@@ -80,40 +85,6 @@ function cleanTitleFromFilePage(pageTitle: string): string {
     .trim();
 }
 
-async function fetchBlobWithProgress(
-  url: string,
-  onProgress?: (fraction: number | null) => void,
-  signal?: AbortSignal
-): Promise<Blob> {
-  const res = await fetch(url, { mode: 'cors', signal });
-  if (!res.ok) {
-    throw new Error(`Bild-Download fehlgeschlagen (HTTP ${res.status}).`);
-  }
-
-  const contentLength = Number(res.headers.get('content-length') || '0');
-  const contentType = res.headers.get('content-type') || 'image/jpeg';
-
-  if (!res.body || !onProgress) {
-    return await res.blob();
-  }
-
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let received = 0;
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value) {
-      chunks.push(value);
-      received += value.byteLength;
-      onProgress(contentLength > 0 ? Math.min(1, received / contentLength) : null);
-    }
-  }
-
-  return new Blob(chunks as BlobPart[], { type: contentType });
-}
-
 /** Build MediaWiki Action API query parameters for Wikimedia Commons search. */
 export function buildWikimediaSearchParams(filter: ImageSearchFilter, requestId?: string): URLSearchParams {
   const rawQuery = filter.query.trim();
@@ -152,20 +123,27 @@ export function buildWikimediaSearchParams(filter: ImageSearchFilter, requestId?
   return params;
 }
 
-/** In-place Fisher-Yates shuffle returning the array. */
-export function shuffleArray<T>(items: T[], rng: () => number = Math.random): T[] {
-  for (let i = items.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    const tmp = items[i];
-    items[i] = items[j];
-    items[j] = tmp;
-  }
-  return items;
-}
+export const WIKIMEDIA_PRESET_TOPICS: readonly ImageTopicPreset[] = [
+  { label: 'Highlights', query: '', featuredOnly: true },
+  { label: 'Landschaften', query: 'landscape mountain lake', featuredOnly: true },
+  { label: 'Architektur', query: 'architecture castle cathedral', featuredOnly: true },
+  { label: 'Kunst & Gemälde', query: 'oil painting', featuredOnly: true },
+  { label: 'Tiere', query: 'wildlife bird animal', featuredOnly: true },
+  { label: 'Städte', query: 'cityscape skyline bridge', featuredOnly: true },
+  { label: 'Blumen & Natur', query: 'flowers garden forest', featuredOnly: true },
+];
 
 export class WikimediaSource implements ImageSource {
-  public readonly id = 'wikimedia' as const;
-  public readonly name = 'Wikimedia Commons';
+  public readonly id: ImageProvider = 'wikimedia';
+  public readonly name: string = 'Wikimedia Commons';
+  public readonly topics: readonly ImageTopicPreset[] = WIKIMEDIA_PRESET_TOPICS;
+  public readonly featuredToggleLabel: string = 'Nur Qualitätsbilder';
+  public readonly searchPlaceholder: string = 'Suchbegriff (z. B. alps, castle, van gogh, forest)…';
+  protected readonly idPrefix: string = 'wiki';
+
+  protected buildSearchParams(filter: ImageSearchFilter): URLSearchParams {
+    return buildWikimediaSearchParams(filter);
+  }
 
   public async search(filter: ImageSearchFilter, signal?: AbortSignal): Promise<ImageSearchResult> {
     const rawQuery = filter.query.trim();
@@ -173,7 +151,7 @@ export class WikimediaSource implements ImageSource {
     const offset = Math.max(0, filter.offset ?? 0);
     const effectiveSort: ImageSearchSort = filter.sort ?? (rawQuery ? 'relevance' : 'random');
 
-    const params = buildWikimediaSearchParams(filter);
+    const params = this.buildSearchParams(filter);
 
     const response = await fetch(`${WIKIMEDIA_API}?${params.toString()}`, {
       mode: 'cors',
@@ -187,7 +165,6 @@ export class WikimediaSource implements ImageSource {
     const pages = Object.values(json.query?.pages ?? {});
     const minPieces = filter.minPieces ?? 0;
     const orientation = filter.orientation ?? 'any';
-    const targetRes = Settings.instance.mediumPieceResolution;
 
     const items: RemoteImageCandidate[] = [];
     for (const page of pages) {
@@ -200,11 +177,7 @@ export class WikimediaSource implements ImageSource {
       // Minimum sensible puzzle size (avoid tiny icons/diagrams)
       if (info.width < 800 || info.height < 600) continue;
       if (!matchesOrientation(info.width, info.height, orientation)) continue;
-
-      if (minPieces > 0) {
-        const supported = estimateRecommendedPieces(info.width, info.height, targetRes);
-        if (supported < minPieces) continue;
-      }
+      if (!matchesMinPieces(info.width, info.height, minPieces)) continue;
 
       const ext = info.extmetadata ?? {};
       const license = stripHtmlTags(ext.LicenseShortName?.value ?? '');
@@ -218,7 +191,7 @@ export class WikimediaSource implements ImageSource {
       const fileName = sanitizeFileName(page.title.replace(/^File:/i, ''), `${title}.jpg`);
 
       const attribution: ImageAttribution = {
-        provider: 'wikimedia',
+        provider: this.id,
         title,
         author,
         license,
@@ -226,8 +199,8 @@ export class WikimediaSource implements ImageSource {
       };
 
       items.push({
-        id: `wiki-${page.pageid}`,
-        provider: 'wikimedia',
+        id: `${this.idPrefix}-${page.pageid}`,
+        provider: this.id,
         title,
         fileName,
         width: info.width,
@@ -300,13 +273,3 @@ export class WikimediaSource implements ImageSource {
     };
   }
 }
-
-export const WIKIMEDIA_PRESET_TOPICS: Array<{ label: string; query: string; featuredOnly: boolean }> = [
-  { label: 'Highlights', query: '', featuredOnly: true },
-  { label: 'Landschaften', query: 'landscape mountain lake', featuredOnly: true },
-  { label: 'Architektur', query: 'architecture castle cathedral', featuredOnly: true },
-  { label: 'Kunst & Gemälde', query: 'oil painting', featuredOnly: true },
-  { label: 'Tiere', query: 'wildlife bird animal', featuredOnly: true },
-  { label: 'Städte', query: 'cityscape skyline bridge', featuredOnly: true },
-  { label: 'Blumen & Natur', query: 'flowers garden forest', featuredOnly: true },
-];

@@ -8,8 +8,10 @@ import {
   estimateRecommendedPieces,
   sanitizeFileName,
 } from '../src/storage/ImageUtils';
-import { evaluateImageSuitability, matchesOrientation } from '../src/images/ImageSource';
+import { evaluateImageSuitability, matchesMinPieces, matchesOrientation } from '../src/images/ImageSource';
 import { isFreeLicense, stripHtmlTags, buildWikimediaSearchParams, shuffleArray } from '../src/images/WikimediaSource';
+import { buildNasaSearchParams } from '../src/images/NasaSource';
+import { buildSmkSearchParams } from '../src/images/SmkMuseumSource';
 
 test('SimpleZip round-trips UTF-8 filenames and binary payloads with CRC-32 verification', async () => {
   const textPayload = new TextEncoder().encode('Hallo Welt mit Umlauten: äöüß €');
@@ -96,6 +98,13 @@ test('Resolution suitability, progress, hashing, and filename sanitization', asy
   assert.equal(matchesOrientation(4000, 2500, 'portrait'), false);
   assert.equal(matchesOrientation(2000, 2000, 'square'), true);
 
+  // matchesMinPieces aligns with goodPieceResolution (150 px/piece)
+  assert.equal(matchesMinPieces(2400, 1600, 0), true);
+  assert.equal(matchesMinPieces(2400, 1600, 150), true); // 16 * 10 = 160
+  assert.equal(matchesMinPieces(2400, 1600, 300), false);
+  assert.equal(matchesMinPieces(0, 0, 0), true);
+  assert.equal(matchesMinPieces(0, 0, 150), false);
+
   assert.equal(sanitizeFileName('Bad:Name/With*Chars?.jpg'), 'Bad_Name_With_Chars_.jpg');
 
   const h1 = await computeSha256(new TextEncoder().encode('same'));
@@ -159,4 +168,47 @@ test('Wikimedia search params randomize browsing and shuffleArray preserves elem
   assert.equal(shuffled.length, input.length);
   assert.deepEqual([...shuffled].sort((a, b) => a - b), input);
   assert.notDeepEqual(shuffled, input);
+});
+
+test('SMK and NASA / Weltraum search params build valid public domain queries', () => {
+  const smkPaintings = buildSmkSearchParams({ query: '', featuredOnly: true }, 5, 25);
+  assert.equal(smkPaintings.get('keys'), '*');
+  assert.equal(smkPaintings.get('filters'), '[public_domain:true],[has_image:true],[object_names:maleri]');
+  assert.equal(smkPaintings.get('offset'), '5');
+  assert.equal(smkPaintings.get('rows'), '25');
+
+  const smkAll = buildSmkSearchParams({ query: 'landscape', featuredOnly: false });
+  assert.equal(smkAll.get('keys'), 'landscape');
+  assert.equal(smkAll.get('filters'), '[public_domain:true],[has_image:true]');
+
+  // Empty query + featuredOnly: true -> Featured NASA pictures, random sort
+  const nasaFeatured = buildNasaSearchParams({ query: '', featuredOnly: true }, 'nasa-req-1');
+  const featuredSearch = nasaFeatured.get('gsrsearch') ?? '';
+  assert.ok(featuredSearch.includes('NASA'));
+  assert.ok(featuredSearch.includes('incategory:"Featured pictures on Wikimedia Commons"'));
+  assert.ok(featuredSearch.includes('filetype:bitmap'));
+  assert.equal(nasaFeatured.get('gsrsort'), 'random');
+  assert.equal(nasaFeatured.get('requestid'), 'nasa-req-1');
+
+  // Empty query + featuredOnly: false -> Broad NASA space query without Featured category, random sort
+  const nasaBrowse = buildNasaSearchParams({ query: '', featuredOnly: false }, 'nasa-req-2');
+  const browseSearch = nasaBrowse.get('gsrsearch') ?? '';
+  assert.ok(browseSearch.includes('NASA (Hubble OR Webb'));
+  assert.ok(!browseSearch.includes('incategory:"Featured pictures on Wikimedia Commons"'));
+  assert.equal(nasaBrowse.get('gsrsort'), 'random');
+  assert.equal(nasaBrowse.get('requestid'), 'nasa-req-2');
+
+  // Non-empty query defaults to relevance
+  const nasaQuery = buildNasaSearchParams({ query: 'saturn', featuredOnly: false });
+  assert.ok((nasaQuery.get('gsrsearch') ?? '').includes('NASA saturn'));
+  assert.equal(nasaQuery.get('gsrsort'), null);
+  assert.equal(nasaQuery.get('requestid'), null);
+
+  // Explicit sort: 'random' with query sets gsrsort=random and requestid
+  const nasaQueryRandom = buildNasaSearchParams(
+    { query: 'saturn', featuredOnly: false, sort: 'random' },
+    'nasa-req-3'
+  );
+  assert.equal(nasaQueryRandom.get('gsrsort'), 'random');
+  assert.equal(nasaQueryRandom.get('requestid'), 'nasa-req-3');
 });

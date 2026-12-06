@@ -5,6 +5,8 @@ export type ImageProvider =
   | 'local'
   | 'sample'
   | 'wikimedia'
+  | 'nasa'
+  | 'smk'
   | 'pexels'
   | 'unsplash'
   | 'pixabay';

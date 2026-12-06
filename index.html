@@ -213,7 +213,7 @@
           <div id="new-step-source">
             <div class="tab-bar">
               <button type="button" class="tab-btn active" data-tab="local">Eigenes Bild</button>
-              <button type="button" class="tab-btn" data-tab="stock">Lizenzfreie Bilder (Wikimedia)</button>
+              <button type="button" class="tab-btn" data-tab="stock">Lizenzfreie Bilder</button>
               <button type="button" class="tab-btn" data-tab="saved">Gespeicherte Bilder &amp; Beispiele</button>
             </div>
 
@@ -233,6 +233,11 @@
             <!-- Tab: License-free Stock Images -->
             <div id="new-tab-stock" class="tab-panel hidden">
               <div class="stock-toolbar">
+                <select id="stock-provider" class="select-input" title="Bildquelle">
+                  <option value="wikimedia" selected>Wikimedia Commons</option>
+                  <option value="smk">SMK Kunstmuseum (CC0)</option>
+                  <option value="nasa">NASA / Weltraum (PD)</option>
+                </select>
                 <input type="search" id="stock-query" class="text-input" placeholder="Suchbegriff (z. B. alps, castle, van gogh, forest)…" />
                 <select id="stock-min-pieces" class="select-input" title="Mindestauflösung nach gewünschter Teilezahl">
                   <option value="0">Alle Auflösungen</option>
@@ -253,7 +258,7 @@
                 <div id="stock-chips" class="topic-chips"></div>
                 <div class="stock-subbar-actions">
                   <button type="button" id="btn-stock-shuffle" class="btn btn-xs" title="Neue zufällige Bildauswahl laden">↻ Neu mischen</button>
-                  <label class="check-field compact"><input type="checkbox" id="stock-featured" checked /> Nur Qualitätsbilder</label>
+                  <label class="check-field compact"><input type="checkbox" id="stock-featured" checked /> <span id="stock-featured-label">Nur Qualitätsbilder</span></label>
                 </div>
               </div>
               <div id="stock-status" class="stock-status"></div>

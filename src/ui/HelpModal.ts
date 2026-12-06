@@ -27,7 +27,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     icon: '🚀',
     title: 'Schnellstart',
     subtitle: 'In wenigen Sekunden zum ersten Puzzle',
-    keywords: ['start', 'neu', 'bild', 'wikimedia', 'beispiel', 'einfügen', 'drag', 'drop', 'teile'],
+    keywords: ['start', 'neu', 'bild', 'wikimedia', 'smk', 'nasa', 'museum', 'beispiel', 'einfügen', 'drag', 'drop', 'teile'],
     blocks: [
       {
         heading: 'Neues Puzzle erstellen',
@@ -36,7 +36,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
         ],
         bullets: [
           'Eigenes Bild: Wähle eine Datei (JPEG, PNG, WebP, AVIF) von deinem Gerät, ziehe sie direkt ins Browserfenster oder füge ein Bild mit Strg+V aus der Zwischenablage ein.',
-          'Lizenzfreie Bilder (Wikimedia): Durchsuche tausende freie Fotos und Gemälde nach Stichworten oder Themen-Chips. Beim Öffnen und über Themen-Chips wird eine abwechslungsreiche zufällige Bildauswahl geladen; über „↻ Neu mischen“ kannst du jederzeit neue Bilder anzeigen lassen. Filtere nach gewünschter Teilezahl-Eignung, Bildformat (Quer-, Hochformat, Quadratisch) und „Nur Qualitätsbilder“.',
+          'Lizenzfreie Bilder: Wähle zwischen Wikimedia Commons, dem SMK Kunstmuseum (CC0) und NASA / Weltraum (Public Domain via Wikimedia) und durchsuche tausende freie Fotos, Gemälde und Weltraumaufnahmen per Stichwort oder Themen-Chips. Beim Öffnen und über Themen-Chips wird eine abwechslungsreiche zufällige Bildauswahl geladen; über „↻ Neu mischen“ kannst du jederzeit neue Bilder anzeigen lassen. Filtere nach gewünschter Teilezahl-Eignung, Bildformat (Quer-, Hochformat, Quadratisch) sowie „Nur Qualitätsbilder“ / „Nur Gemälde“.',
           'Gespeicherte Bilder & Beispiele: Starte erneut mit einem bereits geladenen Bild oder teste sofort das integrierte Beispielbild (Toskana).',
         ],
       },
