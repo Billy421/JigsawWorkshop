@@ -166,7 +166,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
           '1:1: Setzt den Zoom exakt auf die Originalgröße (100 %) rund um die Bildschirmmitte.',
           'Stanzkanten: Blendet die plastischen Licht- und Schattenkanten der Puzzleteile ein oder aus.',
           'Boxen: Blendet die farbigen Flächen der Sortierboxen ein oder aus.',
-          'Unterlage: Öffnet die Auswahl für Tischoberflächen (Filz-Varianten, Schneidematte, Schieferstein, Holz, Kork, Leinen, Travertin, Aquarellpapier oder Einfarbig), optionale Tischbeleuchtung (Vignette) sowie den automatischen Kontrast für neue und aktuelle Puzzles. Die gewählte Unterlage wird zusammen mit jedem Puzzle gespeichert.',
+          'Unterlage: Öffnet die Auswahl für Tischoberflächen (Filz-Varianten, Schneidematte, Schieferstein, Holz, Kork, Leinen, Travertin, Aquarellpapier oder Einfarbig), optionale Tischbeleuchtung (Vignette), ein-/ausschaltbare Kontaktschatten für liegende Teile (bei schwächerer Grafik oder sehr großen Puzzles abschaltbar) sowie den automatischen Kontrast für neue und aktuelle Puzzles. Die gewählte Unterlage wird zusammen mit jedem Puzzle gespeichert.',
           'Auto-Save: Über das Disketten-Symbol in der Werkzeugleiste schaltest du das automatische Speichern direkt ein oder aus (die Einstellung wird lokal gespeichert). Ein Klick auf die Statusanzeige daneben („✓ Auto“, Countdown, „Speichern“ oder „Aus“) speichert den aktuellen Spielstand sofort.',
           'Klickton: Über das Lautsprecher-Symbol in der Werkzeugleiste schaltest du den Klickton beim Zusammenfügen direkt ein oder aus. Ein Klick auf die Prozentanzeige daneben öffnet den Lautstärkeregler (0–100 %) inkl. „Klick testen“-Button; die Einstellung wird lokal gespeichert.',
         ],
@@ -254,7 +254,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     icon: '🧩',
     title: 'Stanzformen & Extras',
     subtitle: 'Form-Editor, .jpt-Vorlagen und erweiterte Optionen',
-    keywords: ['stanzform', 'stil', 'editor', 'jpt', 'classic', 'woodcut', 'one point', 'wentworth', 'liberty', 'whimsies', 'whimsy-thema', 'thema', 'figurenteile', 'voronoi', 'holzschnitt', 'vorlage', 'einfach', 'erweitert', 'verbund', '2x2', '3x3', 'cheat', 'hinweis', 'ränder', 'ausrichten', 'farben', 'perf', 'debug', 'bounds', 'unterlage', 'hintergrund', 'filz', 'holz', 'leinen', 'vignette', 'kontrast'],
+    keywords: ['stanzform', 'stil', 'editor', 'jpt', 'classic', 'woodcut', 'one point', 'wentworth', 'liberty', 'whimsies', 'whimsy-thema', 'thema', 'figurenteile', 'voronoi', 'holzschnitt', 'vorlage', 'einfach', 'erweitert', 'verbund', '2x2', '3x3', 'cheat', 'hinweis', 'ränder', 'ausrichten', 'farben', 'perf', 'debug', 'bounds', 'unterlage', 'hintergrund', 'filz', 'holz', 'leinen', 'vignette', 'kontaktschatten', 'schatten', 'kontrast'],
     blocks: [
       {
         heading: 'Stanzform-Editor (.jpt)',

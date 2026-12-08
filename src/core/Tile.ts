@@ -511,13 +511,9 @@ void main(void) {
     if (!this._triangles) this.triangulate();
     if (this._glPrepared !== gl) this.prepare(gl);
     const vertexCount = this._triangles!.length * 3;
-    PrimitiveRenderer.drawVaoTrianglesBatched(
+    PrimitiveRenderer.drawShadowVaoBatched(
       gl,
       context.computeOffsetTileMvp(this.getRenderPuzzleMatrix(), offsetX, offsetY),
-      0,
-      0,
-      0,
-      1,
       this._trianglesVAO!,
       vertexCount
     );

@@ -50,6 +50,7 @@ interface PersistedSettings {
   backColor: Color;
   backgroundPreset: BackgroundPresetId;
   backgroundVignette: boolean;
+  contactShadows: boolean;
   autoContrastBackground: boolean;
   showCutLines: boolean;
   autoSaveEnabled: boolean;
@@ -70,6 +71,7 @@ export class Settings {
   private _backColor: Color = rgba(164, 164, 169, 100);
   private _backgroundPreset: BackgroundPresetId = DEFAULT_BACKGROUND_PRESET;
   private _backgroundVignette = true;
+  private _contactShadows = true;
   private _autoContrastBackground = true;
   private _showCutLines = true;
   private _autoSaveEnabled = true;
@@ -103,6 +105,9 @@ export class Settings {
       if (typeof data.backgroundVignette === 'boolean') {
         this._backgroundVignette = data.backgroundVignette;
       }
+      if (typeof data.contactShadows === 'boolean') {
+        this._contactShadows = data.contactShadows;
+      }
       if (typeof data.autoContrastBackground === 'boolean') {
         this._autoContrastBackground = data.autoContrastBackground;
       }
@@ -131,6 +136,7 @@ export class Settings {
         backColor: this._backColor,
         backgroundPreset: this._backgroundPreset,
         backgroundVignette: this._backgroundVignette,
+        contactShadows: this._contactShadows,
         autoContrastBackground: this._autoContrastBackground,
         showCutLines: this._showCutLines,
         autoSaveEnabled: this._autoSaveEnabled,
@@ -155,6 +161,9 @@ export class Settings {
 
   public get backgroundVignette(): boolean { return this._backgroundVignette; }
   public set backgroundVignette(v: boolean) { this._backgroundVignette = v; this.save(); }
+
+  public get contactShadows(): boolean { return this._contactShadows; }
+  public set contactShadows(v: boolean) { this._contactShadows = v; this.save(); }
 
   public get autoContrastBackground(): boolean { return this._autoContrastBackground; }
   public set autoContrastBackground(v: boolean) { this._autoContrastBackground = v; this.save(); }

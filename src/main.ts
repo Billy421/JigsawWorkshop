@@ -178,6 +178,7 @@ class JigsawApp {
       onBeforeOpen: () => this.soundPopover.close(),
       onChanged: (dirty) => {
         if (dirty) this.autoSave.markDirty();
+        this.invalidateSceneCache();
         this.draw();
       },
       getActiveImage: () => this.jigsaw?.image ?? null,

@@ -100,6 +100,20 @@ test('Settings autoSaveEnabled defaults to true and can be toggled', () => {
   }
 });
 
+test('Settings contactShadows defaults to true and can be toggled', () => {
+  const s = Settings.instance;
+  const orig = s.contactShadows;
+  try {
+    assert.equal(s.contactShadows, true);
+    s.contactShadows = false;
+    assert.equal(s.contactShadows, false);
+    s.contactShadows = true;
+    assert.equal(s.contactShadows, true);
+  } finally {
+    s.contactShadows = orig;
+  }
+});
+
 function createFakeAudioContext(initialState: 'running' | 'suspended' = 'running') {
   const peakGains: number[] = [];
   let oscStarts = 0;

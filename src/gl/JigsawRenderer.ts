@@ -19,6 +19,7 @@ export class JigsawRenderer {
   private readonly _batchSelectedGroups: TileGroup[] = [];
   private readonly _batchSelectedDepths: number[] = [];
   private readonly _liftedGroupsArray: TileGroup[] = [];
+  private readonly _shadowTiles: Tile[] = [];
   private readonly _emptyGroups: ReadonlySet<TileGroup> = new Set<TileGroup>();
 
   constructor(private readonly jigsaw: Jigsaw) {}
@@ -81,8 +82,29 @@ export class JigsawRenderer {
 
     const texture = this.getImageTexture(gl);
 
+    if (Settings.instance.contactShadows) {
+      const shadowTiles = this._shadowTiles;
+      shadowTiles.length = 0;
+      for (const tg of this.jigsaw.tileGroups) {
+        if (tg.box || liftedGroups.has(tg)) continue;
+        for (const tile of tg.tiles) {
+          if (context.isVisible(tile.calculateBounds())) shadowTiles.push(tile);
+        }
+      }
+      for (const box of this.jigsaw.boxes) {
+        if (JigsawRenderer.boxHasLifted(box, liftedGroups)) continue;
+        for (const tg of box.tileGroups) {
+          if (liftedGroups.has(tg)) continue;
+          for (const tile of tg.tiles) {
+            if (context.isVisible(tile.calculateBounds())) shadowTiles.push(tile);
+          }
+        }
+      }
+      this.drawContactShadows(context, shadowTiles);
+    }
+
     // 1. Resting tile groups on table (2-pass depth-batched)
-    this.drawGroupsDepthBatched(context, this.jigsaw.tileGroups, liftedGroups, texture, drawCutLines, true);
+    this.drawGroupsDepthBatched(context, this.jigsaw.tileGroups, liftedGroups, texture, drawCutLines, true, false);
 
     // 2. Non-lifted boxes' borders and resting tiles (2-pass depth-batched per box)
     for (const box of this.jigsaw.boxes) {
@@ -90,7 +112,7 @@ export class JigsawRenderer {
       box.recalculateBounds();
       box.drawBorder(context, box === this.jigsaw.selectedBox, box.index === this.jigsaw.dropTargetBoxId);
       if (box.tileGroups.length > 0) {
-        this.drawGroupsDepthBatched(context, box.tileGroups, liftedGroups, texture, drawCutLines, false);
+        this.drawGroupsDepthBatched(context, box.tileGroups, liftedGroups, texture, drawCutLines, false, false);
       }
     }
   }
@@ -109,7 +131,15 @@ export class JigsawRenderer {
       for (const box of this.jigsaw.boxes) {
         if (!JigsawRenderer.boxHasLifted(box, liftedGroups)) continue;
         box.drawBorder(context, box === this.jigsaw.selectedBox, box.index === this.jigsaw.dropTargetBoxId);
-        this.drawGroupsDepthBatched(context, box.tileGroups, liftedGroups, texture, drawCutLines, false);
+        this.drawGroupsDepthBatched(
+          context,
+          box.tileGroups,
+          liftedGroups,
+          texture,
+          drawCutLines,
+          false,
+          Settings.instance.contactShadows
+        );
       }
     }
 
@@ -261,9 +291,17 @@ export class JigsawRenderer {
   }
 
   private drawContactShadows(context: RenderContext, tiles: readonly Tile[]): void {
-    const gl = context.gl;
+    if (tiles.length === 0) return;
     const tileSize = (this.jigsaw.width + this.jigsaw.height) * 0.5;
     const viewScale = Math.max(Math.hypot(context.view[0], context.view[1]), 1e-4);
+    const tilePx = tileSize * viewScale;
+    if (tilePx <= 18) return;
+
+    const zoomFade = Math.min(1, (tilePx - 18) / 16);
+    const alpha = Math.round(110 * zoomFade);
+    if (alpha <= 0) return;
+
+    const gl = context.gl;
     const offsetX = Math.min(Math.max(tileSize * 0.014, 1.0 / viewScale), 3.5 / viewScale);
     const offsetY = Math.min(Math.max(tileSize * 0.018, 1.4 / viewScale), 4.5 / viewScale);
     const blurCssPx = Math.min(Math.max(tileSize * 0.028 * viewScale, 2.0), 5.0);
@@ -277,7 +315,7 @@ export class JigsawRenderer {
         gl.drawingBufferWidth,
         gl.drawingBufferHeight,
         blurCssPx,
-        rgba(0, 0, 0, 110)
+        rgba(0, 0, 0, alpha)
       );
       return;
     }

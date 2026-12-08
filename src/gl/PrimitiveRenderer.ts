@@ -555,12 +555,14 @@ float sampleAlpha(vec2 uv) {
 void main() {
   float sigma = max(uBlurTexels / 2.2, 0.75);
   float invTwoSigma2 = 1.0 / (2.0 * sigma * sigma);
-  float stepSize = max(uBlurTexels / 7.0, 0.5);
+  float stepSize = max(uBlurTexels / 6.0, 0.75);
+  int maxTap = min(10, int(ceil((sigma * 2.6) / stepSize)));
 
   float acc = sampleAlpha(vTexCoord);
   float wSum = 1.0;
 
   for (int i = 1; i <= 10; i++) {
+    if (i > maxTap) break;
     float dist = float(i) * stepSize;
     float w = exp(-dist * dist * invTwoSigma2);
     vec2 off = uDirection * (dist * uTexelSize);
@@ -721,6 +723,7 @@ void main() {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(this._colorProgram);
+    gl.uniform4f(this._colorColorLoc, 0, 0, 0, 1);
     return true;
   }
 
@@ -907,6 +910,18 @@ void main() {
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this._colorProgram);
+  }
+
+  public static drawShadowVaoBatched(
+    gl: WebGL2RenderingContext,
+    mvp: Float32Array,
+    vao: WebGLVertexArrayObject,
+    vertexCount: number
+  ): void {
+    if (vertexCount <= 0) return;
+    gl.uniformMatrix4fv(this._colorMvpLoc, false, mvp);
+    gl.bindVertexArray(vao);
+    gl.drawArrays(gl.TRIANGLES, 0, vertexCount);
   }
 
   public static drawVaoTrianglesBatched(
