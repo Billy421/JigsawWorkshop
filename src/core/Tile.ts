@@ -73,7 +73,7 @@ export class Tile {
   private _outlineGl: WebGL2RenderingContext | null = null;
   private _outlineVAO: WebGLVertexArrayObject | null = null;
   private _outlineVBO: WebGLBuffer | null = null;
-  private _outlineRanges: number[] = [];
+  private _outlineVertexCount = 0;
   private _outlineKey = '';
   private _cutEdgeGl: WebGL2RenderingContext | null = null;
   private _cutEdgeVAO: WebGLVertexArrayObject | null = null;
@@ -173,7 +173,7 @@ void main(void) {
     return this.tileGroup ? this.tileGroup.getPuzzleMatrix() : this.getPuzzleMatrixInto(Tile._fallbackPuzzleMat);
   }
 
-  private get tileSize(): number {
+  public get tileSize(): number {
     const avg = (this._width + this._height) * 0.5;
     return avg > 0 ? avg : 180;
   }
@@ -560,6 +560,31 @@ void main(void) {
     );
   }
 
+  public appendUnconnectedPuzzleEdges(out: Point[][]): void {
+    const ox = this.puzzleOffsetX;
+    const oy = this.puzzleOffsetY;
+    const pushShifted = (path: Point[]) => {
+      if (path.length < 2) return;
+      const shifted: Point[] = new Array(path.length);
+      for (let i = 0; i < path.length; i++) {
+        shifted[i] = { x: path[i].x + ox, y: path[i].y + oy };
+      }
+      out.push(shifted);
+    };
+
+    if (this.edges) {
+      for (const e of this.edges) {
+        if (!e.connected && e.path.length >= 2) pushShifted(e.path);
+      }
+      return;
+    }
+
+    if (!this.topConnected && this.topPath.length >= 2) pushShifted(this.topPath);
+    if (!this.rightConnected && this.rightPath.length >= 2) pushShifted(this.rightPath);
+    if (!this.bottomConnected && this.bottomPath.length >= 2) pushShifted(this.bottomPath);
+    if (!this.leftConnected && this.leftPath.length >= 2) pushShifted(this.leftPath);
+  }
+
   public drawSelectionOutline(context: RenderContext, depth = 0): void {
     PrimitiveRenderer.beginVertexColorBatch(context.gl);
     this.drawSelectionOutlineBatched(context, depth);
@@ -569,12 +594,12 @@ void main(void) {
   public drawSelectionOutlineBatched(context: RenderContext, depth = 0): void {
     const gl = context.gl;
     if (this._outlineGl !== gl || this._outlineKey !== this.outlineKey()) this.buildOutlineMesh(gl);
-    if (!this._outlineVAO || this._outlineRanges.length === 0) return;
+    if (!this._outlineVAO || this._outlineVertexCount === 0) return;
     const { mvp } = context.computeTileMatrices(this.matrix);
-    PrimitiveRenderer.drawVertexColorStripRanges(gl, mvp, this._outlineVAO, this._outlineRanges, depth);
+    PrimitiveRenderer.drawVertexColorTrianglesVao(gl, mvp, this._outlineVAO, this._outlineVertexCount, depth);
   }
 
-  private outlineKey(): string {
+  public outlineKey(): string {
     if (this.edges) {
       let bits = '';
       for (let i = 0; i < this.edges.length; i++) bits += this.edges[i].connected ? '1' : '0';
@@ -595,7 +620,7 @@ void main(void) {
     }
     this._outlineVAO = null;
     this._outlineVBO = null;
-    this._outlineRanges = [];
+    this._outlineVertexCount = 0;
     this._outlineGl = null;
     this._outlineKey = '';
   }
@@ -611,9 +636,10 @@ void main(void) {
     const glowWidth = Math.max(1.0, s * 0.03);
     const coreWidth = Math.max(0.5, s * 0.012);
 
-    const strips: Float32Array[] = [];
+    const chunks: Float32Array[] = [];
     const add = (points: Point[], isLoop: boolean) => {
-      strips.push(...PrimitiveRenderer.buildGlowPolylineStrips(points, isLoop, glowWidth, glowColor, coreWidth, coreColor));
+      const mesh = PrimitiveRenderer.buildGlowPolylineTriangles(points, isLoop, glowWidth, glowColor, coreWidth, coreColor);
+      if (mesh.length > 0) chunks.push(mesh);
     };
 
     if (this.edges) {
@@ -636,17 +662,15 @@ void main(void) {
 
     this._outlineGl = gl;
     this._outlineKey = this.outlineKey();
-    if (strips.length === 0) return;
+    if (chunks.length === 0) return;
 
     let totalFloats = 0;
-    for (const strip of strips) totalFloats += strip.length;
+    for (const chunk of chunks) totalFloats += chunk.length;
     const data = new Float32Array(totalFloats);
-    const ranges: number[] = [];
     let offset = 0;
-    for (const strip of strips) {
-      data.set(strip, offset);
-      ranges.push(offset / 6, strip.length / 6);
-      offset += strip.length;
+    for (const chunk of chunks) {
+      data.set(chunk, offset);
+      offset += chunk.length;
     }
 
     const vbo = gl.createBuffer()!;
@@ -654,7 +678,7 @@ void main(void) {
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
     this._outlineVBO = vbo;
     this._outlineVAO = PrimitiveRenderer.createVertexColorVao(gl, vbo);
-    this._outlineRanges = ranges;
+    this._outlineVertexCount = totalFloats / 6;
   }
 
   private disposeCutEdgeMesh(): void {

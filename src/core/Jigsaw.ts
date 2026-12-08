@@ -139,6 +139,9 @@ export class Jigsaw {
   }
 
   public dispose(): void {
+    for (const tg of this.allTileGroups()) {
+      tg.dispose();
+    }
     for (const tile of this.allTiles()) {
       tile.dispose();
     }
@@ -542,6 +545,10 @@ export class Jigsaw {
     this._selected = null;
     this._selectedTile = null;
     this._selectedBox = null;
+
+    for (const tg of this.allTileGroups()) {
+      tg.dispose();
+    }
 
     this._tileGroups.length = 0;
     for (const box of this._boxesOrdered) {

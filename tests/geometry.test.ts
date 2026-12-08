@@ -18,7 +18,10 @@ import {
   isStrictlyStarShaped,
   transformWhimsyPolygon,
 } from '../src/core/WhimsyShapes';
-import { Point } from '../src/core/types';
+import { Point, rgba } from '../src/core/types';
+import { Tile } from '../src/core/Tile';
+import { chainBoundaryPolylines } from '../src/core/TileGroup';
+import { PrimitiveRenderer } from '../src/gl/PrimitiveRenderer';
 import {
   PREVIEW_COLS,
   PREVIEW_PIECE_COUNT,
@@ -538,4 +541,236 @@ test('WHIMSY_THEMES and TilePathMethodWoodcut whimsyTheme XML round-trip', () =>
   assert.ok(!xmlMix.includes('whimsyTheme='), 'mix theme should omit whimsyTheme attribute for backward compatibility');
   const parsedMix = TilePathMethodWoodcut.fromElement(parseMockElement(xmlMix));
   assert.equal(parsedMix._whimsyTheme, 'mix');
+});
+
+function makeSquareGridTile(gx: number, gy: number, size = 100): Tile {
+  const tile = new Tile();
+  const ox = gx * size;
+  const oy = gy * size;
+  tile.setDimensions(size, size, { x: ox, y: oy, width: size, height: size }, { x: 0, y: 0, width: size, height: size });
+  tile.topPath = [{ x: 0, y: 0 }, { x: size * 0.5, y: 0 }, { x: size, y: 0 }];
+  tile.rightPath = [{ x: size, y: 0 }, { x: size, y: size * 0.5 }, { x: size, y: size }];
+  tile.bottomPath = [{ x: size, y: size }, { x: size * 0.5, y: size }, { x: 0, y: size }];
+  tile.leftPath = [{ x: 0, y: size }, { x: 0, y: size * 0.5 }, { x: 0, y: 0 }];
+  return tile;
+}
+
+test('chainBoundaryPolylines: single tile 4 edges chain into 1 closed loop without duplicate vertices', () => {
+  const tile = makeSquareGridTile(0, 0, 100);
+  const segs: Point[][] = [];
+  tile.appendUnconnectedPuzzleEdges(segs);
+  assert.equal(segs.length, 4);
+
+  const loops = chainBoundaryPolylines(segs);
+  assert.equal(loops.length, 1);
+  assert.equal(loops[0].isLoop, true);
+  assert.equal(loops[0].points.length, 8);
+  const first = loops[0].points[0];
+  const last = loops[0].points[loops[0].points.length - 1];
+  assert.ok(Math.hypot(first.x - last.x, first.y - last.y) > 1);
+});
+
+test('chainBoundaryPolylines: connected 2-tile group (grid and graph) chains into 1 closed loop', () => {
+  // Grid 2-tile group
+  const t1 = makeSquareGridTile(0, 0, 100);
+  const t2 = makeSquareGridTile(1, 0, 100);
+  t1.rightConnected = true;
+  t2.leftConnected = true;
+
+  const gridSegs: Point[][] = [];
+  t1.appendUnconnectedPuzzleEdges(gridSegs);
+  t2.appendUnconnectedPuzzleEdges(gridSegs);
+  assert.equal(gridSegs.length, 6);
+
+  const gridLoops = chainBoundaryPolylines(gridSegs);
+  assert.equal(gridLoops.length, 1);
+  assert.equal(gridLoops[0].isLoop, true);
+  assert.equal(gridLoops[0].points.length, 12);
+
+  // Graph/edge 2-tile group
+  const g1 = new Tile();
+  g1.setDimensions(100, 100, { x: 0, y: 0, width: 100, height: 100 }, { x: 0, y: 0, width: 100, height: 100 });
+  const g2 = new Tile();
+  g2.setDimensions(100, 100, { x: 100, y: 0, width: 100, height: 100 }, { x: 0, y: 0, width: 100, height: 100 });
+  g1.edges = [
+    { neighbor: null, connected: false, isBorder: true, path: [{ x: 0, y: 0 }, { x: 100, y: 0 }] },
+    { neighbor: g2, connected: true, isBorder: false, neighborEdgeIndex: 3, path: [{ x: 100, y: 0 }, { x: 100, y: 100 }] },
+    { neighbor: null, connected: false, isBorder: true, path: [{ x: 100, y: 100 }, { x: 0, y: 100 }] },
+    { neighbor: null, connected: false, isBorder: true, path: [{ x: 0, y: 100 }, { x: 0, y: 0 }] },
+  ];
+  g2.edges = [
+    { neighbor: null, connected: false, isBorder: true, path: [{ x: 0, y: 0 }, { x: 100, y: 0 }] },
+    { neighbor: null, connected: false, isBorder: true, path: [{ x: 100, y: 0 }, { x: 100, y: 100 }] },
+    { neighbor: null, connected: false, isBorder: true, path: [{ x: 100, y: 100 }, { x: 0, y: 100 }] },
+    { neighbor: g1, connected: true, isBorder: false, neighborEdgeIndex: 1, path: [{ x: 0, y: 100 }, { x: 0, y: 0 }] },
+  ];
+
+  const graphSegs: Point[][] = [];
+  g1.appendUnconnectedPuzzleEdges(graphSegs);
+  g2.appendUnconnectedPuzzleEdges(graphSegs);
+  assert.equal(graphSegs.length, 6);
+
+  const graphLoops = chainBoundaryPolylines(graphSegs);
+  assert.equal(graphLoops.length, 1);
+  assert.equal(graphLoops[0].isLoop, true);
+  assert.equal(graphLoops[0].points.length, 6);
+});
+
+test('chainBoundaryPolylines: 3x3 ring with center hole chains into 2 closed loops', () => {
+  const tiles: (Tile | null)[][] = [];
+  for (let y = 0; y < 3; y++) {
+    const row: (Tile | null)[] = [];
+    for (let x = 0; x < 3; x++) {
+      row.push(x === 1 && y === 1 ? null : makeSquareGridTile(x, y, 100));
+    }
+    tiles.push(row);
+  }
+  for (let y = 0; y < 3; y++) {
+    for (let x = 0; x < 3; x++) {
+      const t = tiles[y][x];
+      if (!t) continue;
+      if (x + 1 < 3 && tiles[y][x + 1]) {
+        t.rightConnected = true;
+        tiles[y][x + 1]!.leftConnected = true;
+      }
+      if (y + 1 < 3 && tiles[y + 1][x]) {
+        t.bottomConnected = true;
+        tiles[y + 1][x]!.topConnected = true;
+      }
+    }
+  }
+
+  const segs: Point[][] = [];
+  for (let y = 0; y < 3; y++) {
+    for (let x = 0; x < 3; x++) {
+      tiles[y][x]?.appendUnconnectedPuzzleEdges(segs);
+    }
+  }
+
+  const loops = chainBoundaryPolylines(segs);
+  assert.equal(loops.length, 2);
+  assert.ok(loops.every((l) => l.isLoop));
+  const lengths = loops.map((l) => l.points.length).sort((a, b) => a - b);
+  assert.deepEqual(lengths, [8, 24]);
+});
+
+test('chainBoundaryPolylines: Float32 endpoint jitter snaps and chains into 1 closed loop', () => {
+  const segs: Point[][] = [
+    [{ x: 0, y: 0 }, { x: 100.0001, y: -0.0001 }],
+    [{ x: 99.9999, y: 0.0001 }, { x: 100, y: 100 }],
+    [{ x: 100.0001, y: 99.9999 }, { x: 0, y: 100 }],
+    [{ x: -0.0001, y: 100.0001 }, { x: 0.0001, y: -0.0001 }],
+  ];
+  const loops = chainBoundaryPolylines(segs);
+  assert.equal(loops.length, 1);
+  assert.equal(loops[0].isLoop, true);
+  assert.equal(loops[0].points.length, 4);
+});
+
+test('chainBoundaryPolylines: pinch vertex chains cleanly into closed loops without unused segments', () => {
+  // Two diagonally touching squares at (100, 100), both oriented CW in Y-down coordinates
+  const t1 = makeSquareGridTile(0, 0, 100);
+  const t2 = makeSquareGridTile(1, 1, 100);
+  const segs: Point[][] = [];
+  t1.appendUnconnectedPuzzleEdges(segs);
+  t2.appendUnconnectedPuzzleEdges(segs);
+
+  const loops = chainBoundaryPolylines(segs);
+  assert.equal(loops.length, 2);
+  assert.ok(loops.every((l) => l.isLoop));
+  assert.equal(loops[0].points.length + loops[1].points.length, 16);
+});
+
+test('PrimitiveRenderer.buildGlowPolylineTriangles: 90-degree corner with short segments has no foldovers or overshoot', () => {
+  const pts: Point[] = [
+    { x: 0, y: 0 },
+    { x: 20, y: 0 },
+    { x: 22, y: 0 },
+    { x: 24, y: 0 },
+    { x: 24, y: 2 },
+    { x: 24, y: 4 },
+    { x: 24, y: 24 },
+    { x: 0, y: 24 },
+  ];
+  const glowWidth = 8;
+  const data = PrimitiveRenderer.buildGlowPolylineTriangles(
+    pts,
+    true,
+    glowWidth,
+    rgba(255, 195, 25, 120),
+    2,
+    rgba(255, 250, 190, 245)
+  );
+  assert.ok(data.length > 0 && data.length % 18 === 0);
+
+  for (let i = 0; i < data.length; i += 18) {
+    const ax = data[i], ay = data[i + 1];
+    const bx = data[i + 6], by = data[i + 7];
+    const cx = data[i + 12], cy = data[i + 13];
+    const area2 = Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
+    assert.ok(area2 > 1e-6, 'triangle must have positive area');
+  }
+
+  for (let i = 0; i < data.length; i += 6) {
+    const x = data[i];
+    const y = data[i + 1];
+    assert.ok(Number.isFinite(x) && Number.isFinite(y));
+    assert.ok(x >= -glowWidth * 1.5 && x <= 24 + glowWidth * 1.5, `x=${x} out of bounds`);
+    assert.ok(y >= -glowWidth * 1.5 && y <= 24 + glowWidth * 1.5, `y=${y} out of bounds`);
+  }
+});
+
+test('PrimitiveRenderer.buildGlowPolylineTriangles: tight concave curve (R < glowWidth) does not shoot past center', () => {
+  // U-shaped concave semicircle of radius 4 centered at (20, 0), indented downward into CW top edge
+  const pts: Point[] = [{ x: 0, y: 0 }, { x: 16, y: 0 }];
+  const steps = 12;
+  for (let s = 1; s < steps; s++) {
+    const angle = Math.PI - (Math.PI * s) / steps; // PI -> 0
+    pts.push({ x: 20 - 4 * Math.cos(angle), y: 4 * Math.sin(angle) });
+  }
+  pts.push({ x: 24, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 30 }, { x: 0, y: 30 });
+
+  const glowWidth = 8;
+  const data = PrimitiveRenderer.buildGlowPolylineTriangles(
+    pts,
+    true,
+    glowWidth,
+    rgba(255, 195, 25, 120),
+    2,
+    rgba(255, 250, 190, 245)
+  );
+  assert.ok(data.length > 0 && data.length % 18 === 0);
+
+  for (let i = 0; i < data.length; i += 6) {
+    const x = data[i];
+    const y = data[i + 1];
+    assert.ok(Number.isFinite(x) && Number.isFinite(y));
+    // Outer glow vertices above the concave arc must not shoot far below y = 4 + glowWidth
+    assert.ok(y >= -glowWidth * 1.5 && y <= 30 + glowWidth * 1.5, `y=${y} out of bounds`);
+  }
+});
+
+test('PrimitiveRenderer.buildGlowPolylineTriangles: real classic tile polygon produces valid finite triangles', () => {
+  const method = TilePathMethodClassic.instance();
+  const top = method.getPath({ x: 0, y: 0 }, { x: 100, y: 0 }, 100, 100, 20, 20, false);
+  const right = method.getPath({ x: 100, y: 0 }, { x: 100, y: 100 }, 100, 100, 20, 20, true);
+  const bottom = method.getPath({ x: 100, y: 100 }, { x: 0, y: 100 }, 100, 100, 20, 20, false);
+  const left = method.getPath({ x: 0, y: 100 }, { x: 0, y: 0 }, 100, 100, 20, 20, true);
+  const poly = [...top.slice(0, -1), ...right.slice(0, -1), ...bottom.slice(0, -1), ...left.slice(0, -1)];
+
+  const data = PrimitiveRenderer.buildGlowPolylineTriangles(
+    poly,
+    true,
+    6,
+    rgba(255, 195, 25, 120),
+    2,
+    rgba(255, 250, 190, 245)
+  );
+  assert.ok(data.length > 0 && data.length % 18 === 0);
+
+  for (let i = 0; i < data.length; i += 6) {
+    assert.ok(Number.isFinite(data[i]) && Number.isFinite(data[i + 1]));
+    const a = data[i + 5];
+    assert.ok(a >= 0 && a <= 1, `alpha=${a} out of [0, 1]`);
+  }
 });

@@ -1064,6 +1064,20 @@ void main() {
     gl.useProgram(this._vcProgram);
   }
 
+  /** Draws pre-built vertex-color triangles; `vertexCount` is the number of vertices. */
+  public static drawVertexColorTrianglesVao(
+    gl: WebGL2RenderingContext,
+    mvp: Float32Array,
+    vao: WebGLVertexArrayObject,
+    vertexCount: number,
+    depth = 0
+  ): void {
+    gl.uniformMatrix4fv(this._vcMvpLoc, false, mvp);
+    gl.uniform1f(this._vcDepthLoc, depth);
+    gl.bindVertexArray(vao);
+    gl.drawArrays(gl.TRIANGLES, 0, vertexCount);
+  }
+
   /** Draws pre-built vertex-color triangle strips; `ranges` holds (first, count) pairs. */
   public static drawVertexColorStripRanges(
     gl: WebGL2RenderingContext,
@@ -1315,10 +1329,42 @@ void main() {
     coreWidth: number,
     coreColor: Color
   ): void {
-    const strips = this.buildGlowPolylineStrips(points, isLoop, glowWidth, glowColor, coreWidth, coreColor);
-    for (const strip of strips) {
-      this.drawVertexColorTriangles(gl, mvp, strip, gl.TRIANGLE_STRIP);
+    const data = this.buildGlowPolylineTriangles(points, isLoop, glowWidth, glowColor, coreWidth, coreColor);
+    if (data.length > 0) {
+      this.drawVertexColorTriangles(gl, mvp, data, gl.TRIANGLES);
     }
+  }
+
+  /**
+   * Builds fold-free vertex-color triangles (outer glow, inner glow, core) for a polyline outline
+   * using a wavefront edge-collapse offset so tight concave curves and sharp corners never self-intersect.
+   */
+  public static buildGlowPolylineTriangles(
+    points: readonly Point[],
+    isLoop: boolean,
+    glowWidth: number,
+    glowColor: Color,
+    coreWidth: number,
+    coreColor: Color
+  ): Float32Array {
+    if (!points || points.length < 2) return new Float32Array(0);
+
+    const out: number[] = [];
+    const gr = glowColor.r / 255, gg = glowColor.g / 255, gb = glowColor.b / 255, ga = glowColor.a / 255;
+    const cr = coreColor.r / 255, cg = coreColor.g / 255, cb = coreColor.b / 255, ca = coreColor.a / 255;
+
+    if (glowWidth > 0 && ga > 0) {
+      buildOffsetRibbonTriangles(points, isLoop, 1, glowWidth, gr, gg, gb, ga, 0, out);
+      buildOffsetRibbonTriangles(points, isLoop, -1, glowWidth, gr, gg, gb, ga, 0, out);
+    }
+
+    const coreHalf = coreWidth * 0.5;
+    if (coreHalf > 0 && ca > 0) {
+      buildOffsetRibbonTriangles(points, isLoop, 1, coreHalf, cr, cg, cb, ca, ca, out);
+      buildOffsetRibbonTriangles(points, isLoop, -1, coreHalf, cr, cg, cb, ca, ca, out);
+    }
+
+    return new Float32Array(out);
   }
 
   /** Builds the vertex-color triangle strips (outer glow, inner glow, core) for a polyline outline. */
@@ -1434,5 +1480,333 @@ void main() {
     }
     result.push(coreData);
     return result;
+  }
+}
+
+interface RibbonChainPoint {
+  x: number;
+  y: number;
+  t: number;
+}
+
+interface RibbonNode {
+  x: number;
+  y: number;
+  refT: number;
+  vx: number;
+  vy: number;
+}
+
+interface RibbonEdge {
+  p0: Point;
+  p1: Point;
+  tx: number;
+  ty: number;
+  nx: number;
+  ny: number;
+  startNode: RibbonNode;
+  endNode: RibbonNode;
+  leftChain: RibbonChainPoint[];
+  rightChain: RibbonChainPoint[];
+  prev: RibbonEdge | null;
+  next: RibbonEdge | null;
+  collapseT: number;
+  alive: boolean;
+}
+
+function buildOffsetRibbonTriangles(
+  points: readonly Point[],
+  isLoop: boolean,
+  side: 1 | -1,
+  width: number,
+  r: number,
+  g: number,
+  b: number,
+  innerAlpha: number,
+  outerAlpha: number,
+  out: number[]
+): void {
+  if (width <= 1e-5 || points.length < 2) return;
+
+  const pts: Point[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    if (pts.length === 0) {
+      pts.push({ x: p.x, y: p.y });
+    } else {
+      const prev = pts[pts.length - 1];
+      if (Math.hypot(p.x - prev.x, p.y - prev.y) > 1e-4) {
+        pts.push({ x: p.x, y: p.y });
+      }
+    }
+  }
+  if (isLoop) {
+    while (pts.length > 1) {
+      const first = pts[0];
+      const last = pts[pts.length - 1];
+      if (Math.hypot(first.x - last.x, first.y - last.y) <= 1e-4) {
+        pts.pop();
+      } else {
+        break;
+      }
+    }
+    if (pts.length < 3) return;
+  } else if (pts.length < 2) {
+    return;
+  }
+
+  interface RawEdge {
+    p0: Point;
+    p1: Point;
+    tx: number;
+    ty: number;
+    nx: number;
+    ny: number;
+  }
+
+  const baseEdges: RawEdge[] = [];
+  const segCount = isLoop ? pts.length : pts.length - 1;
+  for (let i = 0; i < segCount; i++) {
+    const p0 = pts[i];
+    const p1 = pts[(i + 1) % pts.length];
+    const dx = p1.x - p0.x;
+    const dy = p1.y - p0.y;
+    const len = Math.hypot(dx, dy);
+    if (len <= 1e-5) continue;
+    const tx = dx / len;
+    const ty = dy / len;
+    baseEdges.push({
+      p0,
+      p1,
+      tx,
+      ty,
+      nx: side * -ty,
+      ny: side * tx,
+    });
+  }
+  if (baseEdges.length === 0) return;
+
+  const expanded: RawEdge[] = [];
+  const maxBevelStep = Math.PI / 4;
+  for (let i = 0; i < baseEdges.length; i++) {
+    const e1 = baseEdges[i];
+    expanded.push(e1);
+    const hasNext = isLoop || i < baseEdges.length - 1;
+    if (!hasNext) continue;
+    const e2 = baseEdges[(i + 1) % baseEdges.length];
+    const expandDot = e1.nx * e2.tx + e1.ny * e2.ty;
+    const normDot = e1.nx * e2.nx + e1.ny * e2.ny;
+    if (expandDot < -1e-4 && normDot < 0) {
+      const clamped = Math.max(-1, Math.min(1, normDot));
+      const angle = Math.acos(clamped);
+      const steps = Math.max(2, Math.ceil(angle / maxBevelStep));
+      const cross = e1.nx * e2.ny - e1.ny * e2.nx;
+      const rotSign = cross >= 0 ? 1 : -1;
+      for (let k = 1; k < steps; k++) {
+        const a = rotSign * angle * (k / steps);
+        const ca = Math.cos(a);
+        const sa = Math.sin(a);
+        const nx = e1.nx * ca - e1.ny * sa;
+        const ny = e1.nx * sa + e1.ny * ca;
+        expanded.push({
+          p0: e1.p1,
+          p1: e1.p1,
+          tx: side * ny,
+          ty: -side * nx,
+          nx,
+          ny,
+        });
+      }
+    }
+  }
+
+  const miterVelocity = (e1: RawEdge | RibbonEdge, e2: RawEdge | RibbonEdge): { vx: number; vy: number } => {
+    const denom = 1 + e1.nx * e2.nx + e1.ny * e2.ny;
+    if (denom > 1e-4) {
+      return {
+        vx: (e1.nx + e2.nx) / denom,
+        vy: (e1.ny + e2.ny) / denom,
+      };
+    }
+    return { vx: 0, vy: 0 };
+  };
+
+  const m = expanded.length;
+  const edges: RibbonEdge[] = new Array(m);
+  for (let i = 0; i < m; i++) {
+    const re = expanded[i];
+    edges[i] = {
+      p0: re.p0,
+      p1: re.p1,
+      tx: re.tx,
+      ty: re.ty,
+      nx: re.nx,
+      ny: re.ny,
+      startNode: null!,
+      endNode: null!,
+      leftChain: [{ x: re.p0.x, y: re.p0.y, t: 0 }],
+      rightChain: [{ x: re.p1.x, y: re.p1.y, t: 0 }],
+      prev: null,
+      next: null,
+      collapseT: Infinity,
+      alive: true,
+    };
+  }
+
+  for (let i = 0; i < m; i++) {
+    const e = edges[i];
+    if (isLoop || i < m - 1) {
+      const next = edges[(i + 1) % m];
+      e.next = next;
+      next.prev = e;
+      const v = miterVelocity(e, next);
+      const node: RibbonNode = {
+        x: e.p1.x,
+        y: e.p1.y,
+        refT: 0,
+        vx: v.vx,
+        vy: v.vy,
+      };
+      e.endNode = node;
+      next.startNode = node;
+    }
+  }
+
+  if (!isLoop) {
+    const first = edges[0];
+    first.startNode = { x: first.p0.x, y: first.p0.y, refT: 0, vx: first.nx, vy: first.ny };
+    const last = edges[m - 1];
+    last.endNode = { x: last.p1.x, y: last.p1.y, refT: 0, vx: last.nx, vy: last.ny };
+  }
+
+  const posX = (n: RibbonNode, t: number) => n.x + n.vx * (t - n.refT);
+  const posY = (n: RibbonNode, t: number) => n.y + n.vy * (t - n.refT);
+
+  const updateCollapseT = (e: RibbonEdge, tNow: number) => {
+    if (!e.alive) {
+      e.collapseT = Infinity;
+      return;
+    }
+    const u = e.startNode;
+    const v = e.endNode;
+    const ux = posX(u, tNow);
+    const uy = posY(u, tNow);
+    const vx = posX(v, tNow);
+    const vy = posY(v, tNow);
+    const L = (vx - ux) * e.tx + (vy - uy) * e.ty;
+    const dL = (v.vx - u.vx) * e.tx + (v.vy - u.vy) * e.ty;
+    if (L <= 1e-6) {
+      e.collapseT = tNow;
+    } else if (dL < -1e-6) {
+      e.collapseT = tNow + L / -dL;
+    } else {
+      e.collapseT = Infinity;
+    }
+  };
+
+  for (let i = 0; i < m; i++) {
+    updateCollapseT(edges[i], 0);
+  }
+
+  const emitVertex = (p: RibbonChainPoint) => {
+    const u = Math.max(0, Math.min(1, p.t / width));
+    const a = innerAlpha + (outerAlpha - innerAlpha) * u;
+    out.push(p.x, p.y, r, g, b, a);
+  };
+
+  const emitTriangle = (a: RibbonChainPoint, bPt: RibbonChainPoint, c: RibbonChainPoint) => {
+    const cross = (bPt.x - a.x) * (c.y - a.y) - (bPt.y - a.y) * (c.x - a.x);
+    if (cross * side <= 1e-6) return;
+    emitVertex(a);
+    emitVertex(bPt);
+    emitVertex(c);
+  };
+
+  const emitEdgeTriangles = (e: RibbonEdge) => {
+    const L = e.leftChain;
+    const R = e.rightChain;
+    let li = 0;
+    let ri = 0;
+    while (li < L.length - 1 || ri < R.length - 1) {
+      if (li < L.length - 1 && (ri === R.length - 1 || L[li + 1].t <= R[ri + 1].t)) {
+        emitTriangle(L[li], R[ri], L[li + 1]);
+        li++;
+      } else {
+        emitTriangle(L[li], R[ri], R[ri + 1]);
+        ri++;
+      }
+    }
+  };
+
+  let aliveCount = m;
+  let tNow = 0;
+  const maxIter = m * 2 + 16;
+
+  for (let iter = 0; iter < maxIter; iter++) {
+    if (isLoop && aliveCount <= 2) break;
+
+    let minE: RibbonEdge | null = null;
+    let minT = width;
+    for (let i = 0; i < m; i++) {
+      const e = edges[i];
+      if (e.alive && e.collapseT < minT) {
+        minT = e.collapseT;
+        minE = e;
+      }
+    }
+    if (!minE) break;
+
+    tNow = Math.max(tNow, minT);
+    const u = minE.startNode;
+    const v = minE.endNode;
+    const cx = 0.5 * (posX(u, tNow) + posX(v, tNow));
+    const cy = 0.5 * (posY(u, tNow) + posY(v, tNow));
+    const cPt: RibbonChainPoint = { x: cx, y: cy, t: tNow };
+
+    minE.leftChain.push(cPt);
+    minE.rightChain.push(cPt);
+    emitEdgeTriangles(minE);
+    minE.alive = false;
+    aliveCount--;
+
+    const prevE = minE.prev;
+    const nextE = minE.next;
+    if (prevE && nextE && prevE !== nextE) {
+      prevE.next = nextE;
+      nextE.prev = prevE;
+      prevE.rightChain.push(cPt);
+      nextE.leftChain.push(cPt);
+      const mv = miterVelocity(prevE, nextE);
+      const mNode: RibbonNode = { x: cx, y: cy, refT: tNow, vx: mv.vx, vy: mv.vy };
+      prevE.endNode = mNode;
+      nextE.startNode = mNode;
+      updateCollapseT(prevE, tNow);
+      updateCollapseT(nextE, tNow);
+    } else if (prevE && !nextE) {
+      prevE.next = null;
+      prevE.rightChain.push(cPt);
+      prevE.endNode = { x: cx, y: cy, refT: tNow, vx: prevE.nx, vy: prevE.ny };
+      updateCollapseT(prevE, tNow);
+    } else if (nextE && !prevE) {
+      nextE.prev = null;
+      nextE.leftChain.push(cPt);
+      nextE.startNode = { x: cx, y: cy, refT: tNow, vx: nextE.nx, vy: nextE.ny };
+      updateCollapseT(nextE, tNow);
+    } else {
+      if (prevE) {
+        prevE.alive = false;
+        aliveCount--;
+      }
+      break;
+    }
+  }
+
+  const tEnd = isLoop && aliveCount <= 2 ? tNow : width;
+  for (let i = 0; i < m; i++) {
+    const e = edges[i];
+    if (!e.alive) continue;
+    e.leftChain.push({ x: posX(e.startNode, tEnd), y: posY(e.startNode, tEnd), t: tEnd });
+    e.rightChain.push({ x: posX(e.endNode, tEnd), y: posY(e.endNode, tEnd), t: tEnd });
+    emitEdgeTriangles(e);
   }
 }
