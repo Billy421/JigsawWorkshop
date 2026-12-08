@@ -152,7 +152,7 @@ export class JigsawRenderer {
         const lifted = this._liftedGroupsArray;
         lifted.length = 0;
         for (const g of liftedGroups) lifted.push(g);
-        this.drawGroupsDepthBatched(context, lifted, this._emptyGroups, texture, drawCutLines, false);
+        this.drawGroupsDepthBatched(context, lifted, this._emptyGroups, texture, drawCutLines, false, false);
       }
     }
 
@@ -180,7 +180,8 @@ export class JigsawRenderer {
     liftedGroups: ReadonlySet<TileGroup>,
     texture: Texture,
     drawCutLines: boolean,
-    excludeBoxed: boolean
+    excludeBoxed: boolean,
+    drawContactShadow = true
   ): void {
     const tiles = this._batchTiles;
     const depths = this._batchDepths;
@@ -214,6 +215,10 @@ export class JigsawRenderer {
 
     const count = tiles.length;
     if (count === 0) return;
+
+    if (drawContactShadow) {
+      this.drawContactShadows(context, tiles);
+    }
 
     const gl = context.gl;
     gl.clearDepth(1.0);
@@ -252,6 +257,34 @@ export class JigsawRenderer {
       for (let i = 0; i < count; i++) {
         tiles[i].drawBoundings(context);
       }
+    }
+  }
+
+  private drawContactShadows(context: RenderContext, tiles: readonly Tile[]): void {
+    const gl = context.gl;
+    const tileSize = (this.jigsaw.width + this.jigsaw.height) * 0.5;
+    const viewScale = Math.max(Math.hypot(context.view[0], context.view[1]), 1e-4);
+    const offsetX = Math.min(Math.max(tileSize * 0.014, 1.0 / viewScale), 3.5 / viewScale);
+    const offsetY = Math.min(Math.max(tileSize * 0.018, 1.4 / viewScale), 4.5 / viewScale);
+    const blurCssPx = Math.min(Math.max(tileSize * 0.028 * viewScale, 2.0), 5.0);
+
+    if (PrimitiveRenderer.beginSoftShadowPass(gl, context.viewportWidth, context.viewportHeight)) {
+      for (let i = 0; i < tiles.length; i++) {
+        tiles[i].drawShadowMaskBatched(context, offsetX, offsetY);
+      }
+      PrimitiveRenderer.endSoftShadowPass(
+        gl,
+        gl.drawingBufferWidth,
+        gl.drawingBufferHeight,
+        blurCssPx,
+        rgba(0, 0, 0, 110)
+      );
+      return;
+    }
+
+    PrimitiveRenderer.beginColorBatch(gl);
+    for (let i = 0; i < tiles.length; i++) {
+      tiles[i].drawShadowBatched(context);
     }
   }
 

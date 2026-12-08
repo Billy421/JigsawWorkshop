@@ -120,6 +120,9 @@ export class PrimitiveRenderer {
   private static _shadowTexB: WebGLTexture | null = null;
   private static _shadowW = 0;
   private static _shadowH = 0;
+  private static _shadowTargetFbo: WebGLFramebuffer | null = null;
+  private static _shadowMsaaFbo: WebGLFramebuffer | null = null;
+  private static _shadowMsaaRb: WebGLRenderbuffer | null = null;
 
   public static resetContext(): void {
     this._gl = null;
@@ -129,6 +132,9 @@ export class PrimitiveRenderer {
     this._shadowTexB = null;
     this._shadowW = 0;
     this._shadowH = 0;
+    this._shadowTargetFbo = null;
+    this._shadowMsaaFbo = null;
+    this._shadowMsaaRb = null;
   }
 
   public static ensureInitialized(gl: WebGL2RenderingContext): void {
@@ -140,6 +146,9 @@ export class PrimitiveRenderer {
     this._shadowTexB = null;
     this._shadowW = 0;
     this._shadowH = 0;
+    this._shadowTargetFbo = null;
+    this._shadowMsaaFbo = null;
+    this._shadowMsaaRb = null;
 
     this.initColorPipeline(gl);
     this.initTexturePipeline(gl);
@@ -546,7 +555,7 @@ float sampleAlpha(vec2 uv) {
 void main() {
   float sigma = max(uBlurTexels / 2.2, 0.75);
   float invTwoSigma2 = 1.0 / (2.0 * sigma * sigma);
-  float stepSize = max(uBlurTexels / 7.0, 0.75);
+  float stepSize = max(uBlurTexels / 7.0, 0.5);
 
   float acc = sampleAlpha(vTexCoord);
   float wSum = 1.0;
@@ -631,10 +640,14 @@ void main() {
     if (this._shadowTexA) gl.deleteTexture(this._shadowTexA);
     if (this._shadowFboB) gl.deleteFramebuffer(this._shadowFboB);
     if (this._shadowTexB) gl.deleteTexture(this._shadowTexB);
+    if (this._shadowMsaaFbo) gl.deleteFramebuffer(this._shadowMsaaFbo);
+    if (this._shadowMsaaRb) gl.deleteRenderbuffer(this._shadowMsaaRb);
     this._shadowFboA = null;
     this._shadowTexA = null;
     this._shadowFboB = null;
     this._shadowTexB = null;
+    this._shadowMsaaFbo = null;
+    this._shadowMsaaRb = null;
     this._shadowW = 0;
     this._shadowH = 0;
 
@@ -647,6 +660,32 @@ void main() {
       }
       return false;
     }
+
+    const maxSamples = gl.getParameter(gl.MAX_SAMPLES) || 0;
+    const samples = Math.min(4, maxSamples);
+    if (samples > 0) {
+      const msaaFbo = gl.createFramebuffer();
+      const msaaRb = gl.createRenderbuffer();
+      if (msaaFbo && msaaRb) {
+        gl.bindRenderbuffer(gl.RENDERBUFFER, msaaRb);
+        gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, width, height);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, msaaFbo);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, msaaRb);
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
+          this._shadowMsaaFbo = msaaFbo;
+          this._shadowMsaaRb = msaaRb;
+        } else {
+          gl.deleteFramebuffer(msaaFbo);
+          gl.deleteRenderbuffer(msaaRb);
+        }
+      } else {
+        if (msaaFbo) gl.deleteFramebuffer(msaaFbo);
+        if (msaaRb) gl.deleteRenderbuffer(msaaRb);
+      }
+      gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+
     this._shadowFboA = a.fbo;
     this._shadowTexA = a.tex;
     this._shadowFboB = b.fbo;
@@ -666,11 +705,16 @@ void main() {
     cssHeight: number
   ): boolean {
     this.ensureInitialized(gl);
-    const sw = Math.max(1, Math.ceil(cssWidth * 0.5));
-    const sh = Math.max(1, Math.ceil(cssHeight * 0.5));
-    if (!this.ensureShadowFbos(gl, sw, sh)) return false;
+    const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+    const sw = Math.max(1, Math.ceil(cssWidth));
+    const sh = Math.max(1, Math.ceil(cssHeight));
+    if (!this.ensureShadowFbos(gl, sw, sh)) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo);
+      return false;
+    }
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this._shadowFboA);
+    this._shadowTargetFbo = prevFbo;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this._shadowMsaaFbo ?? this._shadowFboA);
     gl.viewport(0, 0, sw, sh);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
@@ -682,7 +726,7 @@ void main() {
 
   /**
    * Applies a 2-pass separable Gaussian blur to the captured shadow silhouette
-   * and composites the resulting soft shadow onto the default framebuffer.
+   * and composites the resulting soft shadow onto the previously active framebuffer.
    */
   public static endSoftShadowPass(
     gl: WebGL2RenderingContext,
@@ -693,7 +737,13 @@ void main() {
   ): void {
     const sw = this._shadowW;
     const sh = this._shadowH;
-    const blurTexels = Math.max(1.0, blurCssPx * 0.5);
+    const blurTexels = Math.max(1.0, blurCssPx);
+
+    if (this._shadowMsaaFbo) {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this._shadowMsaaFbo);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this._shadowFboA);
+      gl.blitFramebuffer(0, 0, sw, sh, 0, 0, sw, sh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    }
 
     gl.useProgram(this._blurProgram);
     gl.bindVertexArray(this._blurQuadVao);
@@ -713,8 +763,9 @@ void main() {
     gl.uniform4f(this._blurColorLoc, 1, 1, 1, 1);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-    // Pass 2: Vertical Gaussian blur + composite (_shadowTexB -> default framebuffer)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    // Pass 2: Vertical Gaussian blur + composite (_shadowTexB -> previous framebuffer)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this._shadowTargetFbo);
+    this._shadowTargetFbo = null;
     gl.viewport(0, 0, fbWidth, fbHeight);
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
