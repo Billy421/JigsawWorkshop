@@ -75,6 +75,11 @@ export class Tile {
   private _outlineVBO: WebGLBuffer | null = null;
   private _outlineRanges: number[] = [];
   private _outlineKey = '';
+  private _cutEdgeGl: WebGL2RenderingContext | null = null;
+  private _cutEdgeVAO: WebGLVertexArrayObject | null = null;
+  private _cutEdgeVBO: WebGLBuffer | null = null;
+  private _cutEdgeVertexCount = 0;
+  private _cutEdgeKey = '';
   private _dieCutVertices: Float32Array = new Float32Array(0);
   private _dieCutVertexCount = 0;
 
@@ -393,6 +398,7 @@ void main(void) {
 
   public dispose(): void {
     this.disposeOutlineMesh();
+    this.disposeCutEdgeMesh();
     if (this._glPrepared) {
       if (this._trianglesVAO) this._glPrepared.deleteVertexArray(this._trianglesVAO);
       if (this._trianglesVBO) this._glPrepared.deleteBuffer(this._trianglesVBO);
@@ -462,6 +468,22 @@ void main(void) {
       this._dieCutVAO,
       this._dieCutVertexCount,
       depth
+    );
+  }
+
+  public drawCutEdgeOnly(context: RenderContext, depth = 0, depthSpan = 0): void {
+    const gl = context.gl;
+    if (this._cutEdgeGl !== gl || this._cutEdgeKey !== this.outlineKey()) this.buildCutEdgeMesh(gl);
+    if (!this._cutEdgeVAO || this._cutEdgeVertexCount === 0) return;
+    const { model, mvp } = context.computeTileMatrices(this.matrix);
+    PrimitiveRenderer.drawCutEdgeVaoBatched(
+      gl,
+      mvp,
+      model,
+      this._cutEdgeVAO,
+      this._cutEdgeVertexCount,
+      depth,
+      depthSpan
     );
   }
 
@@ -633,6 +655,87 @@ void main(void) {
     this._outlineVBO = vbo;
     this._outlineVAO = PrimitiveRenderer.createVertexColorVao(gl, vbo);
     this._outlineRanges = ranges;
+  }
+
+  private disposeCutEdgeMesh(): void {
+    if (this._cutEdgeGl) {
+      if (this._cutEdgeVAO) this._cutEdgeGl.deleteVertexArray(this._cutEdgeVAO);
+      if (this._cutEdgeVBO) this._cutEdgeGl.deleteBuffer(this._cutEdgeVBO);
+    }
+    this._cutEdgeVAO = null;
+    this._cutEdgeVBO = null;
+    this._cutEdgeVertexCount = 0;
+    this._cutEdgeGl = null;
+    this._cutEdgeKey = '';
+  }
+
+  private buildCutEdgeMesh(gl: WebGL2RenderingContext): void {
+    this.disposeCutEdgeMesh();
+    if (!this._triangles) this.triangulate();
+
+    const polylines: { points: Point[]; isLoop: boolean }[] = [];
+    if (this.edges) {
+      const anyConnected = this.edges.some((e) => e.connected);
+      if (!anyConnected && this._polygon.length > 0) {
+        polylines.push({ points: this._polygon, isLoop: true });
+      } else {
+        for (const e of this.edges) {
+          if (!e.connected && e.path.length > 1) polylines.push({ points: e.path, isLoop: false });
+        }
+      }
+    } else if (!this.topConnected && !this.rightConnected && !this.bottomConnected && !this.leftConnected && this._polygon.length > 0) {
+      polylines.push({ points: this._polygon, isLoop: true });
+    } else {
+      if (!this.topConnected && this.topPath.length > 1) polylines.push({ points: this.topPath, isLoop: false });
+      if (!this.rightConnected && this.rightPath.length > 1) polylines.push({ points: this.rightPath, isLoop: false });
+      if (!this.bottomConnected && this.bottomPath.length > 1) polylines.push({ points: this.bottomPath, isLoop: false });
+      if (!this.leftConnected && this.leftPath.length > 1) polylines.push({ points: this.leftPath, isLoop: false });
+    }
+
+    this._cutEdgeGl = gl;
+    this._cutEdgeKey = this.outlineKey();
+
+    let segmentCount = 0;
+    for (const pl of polylines) {
+      segmentCount += pl.isLoop ? pl.points.length : pl.points.length - 1;
+    }
+    if (segmentCount <= 0) return;
+
+    const data = new Float32Array(segmentCount * 6 * 5);
+    let vi = 0;
+    for (const pl of polylines) {
+      const pts = pl.points;
+      const count = pl.isLoop ? pts.length : pts.length - 1;
+      for (let i = 0; i < count; i++) {
+        const a = pts[i];
+        const b = pts[(i + 1) % pts.length];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len = Math.hypot(dx, dy);
+        if (len < 1e-4) continue;
+        // Clockwise tile perimeter in Y-down space: outward normal is (dy, -dx) / len
+        const nx = dy / len;
+        const ny = -dx / len;
+
+        data[vi] = a.x; data[vi + 1] = a.y; data[vi + 2] = nx; data[vi + 3] = ny; data[vi + 4] = 0;
+        data[vi + 5] = b.x; data[vi + 6] = b.y; data[vi + 7] = nx; data[vi + 8] = ny; data[vi + 9] = 0;
+        data[vi + 10] = a.x; data[vi + 11] = a.y; data[vi + 12] = nx; data[vi + 13] = ny; data[vi + 14] = 1;
+
+        data[vi + 15] = b.x; data[vi + 16] = b.y; data[vi + 17] = nx; data[vi + 18] = ny; data[vi + 19] = 0;
+        data[vi + 20] = b.x; data[vi + 21] = b.y; data[vi + 22] = nx; data[vi + 23] = ny; data[vi + 24] = 1;
+        data[vi + 25] = a.x; data[vi + 26] = a.y; data[vi + 27] = nx; data[vi + 28] = ny; data[vi + 29] = 1;
+        vi += 30;
+      }
+    }
+
+    if (vi === 0) return;
+    const finalData = vi === data.length ? data : data.subarray(0, vi);
+    const vbo = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, finalData, gl.STATIC_DRAW);
+    this._cutEdgeVBO = vbo;
+    this._cutEdgeVAO = PrimitiveRenderer.createCutEdgeVao(gl, vbo);
+    this._cutEdgeVertexCount = vi / 5;
   }
 
   public drawConnections(context: RenderContext): void {

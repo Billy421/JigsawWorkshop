@@ -52,6 +52,7 @@ interface PersistedSettings {
   backgroundVignette: boolean;
   contactShadows: boolean;
   liftAnimation: boolean;
+  cutEdgeThickness: boolean;
   autoContrastBackground: boolean;
   showCutLines: boolean;
   autoSaveEnabled: boolean;
@@ -74,6 +75,7 @@ export class Settings {
   private _backgroundVignette = true;
   private _contactShadows = true;
   private _liftAnimation = true;
+  private _cutEdgeThickness = true;
   private _autoContrastBackground = true;
   private _showCutLines = true;
   private _autoSaveEnabled = true;
@@ -113,6 +115,9 @@ export class Settings {
       if (typeof data.liftAnimation === 'boolean') {
         this._liftAnimation = data.liftAnimation;
       }
+      if (typeof data.cutEdgeThickness === 'boolean') {
+        this._cutEdgeThickness = data.cutEdgeThickness;
+      }
       if (typeof data.autoContrastBackground === 'boolean') {
         this._autoContrastBackground = data.autoContrastBackground;
       }
@@ -143,6 +148,7 @@ export class Settings {
         backgroundVignette: this._backgroundVignette,
         contactShadows: this._contactShadows,
         liftAnimation: this._liftAnimation,
+        cutEdgeThickness: this._cutEdgeThickness,
         autoContrastBackground: this._autoContrastBackground,
         showCutLines: this._showCutLines,
         autoSaveEnabled: this._autoSaveEnabled,
@@ -173,6 +179,9 @@ export class Settings {
 
   public get liftAnimation(): boolean { return this._liftAnimation; }
   public set liftAnimation(v: boolean) { this._liftAnimation = v; this.save(); }
+
+  public get cutEdgeThickness(): boolean { return this._cutEdgeThickness; }
+  public set cutEdgeThickness(v: boolean) { this._cutEdgeThickness = v; this.save(); }
 
   public get autoContrastBackground(): boolean { return this._autoContrastBackground; }
   public set autoContrastBackground(v: boolean) { this._autoContrastBackground = v; this.save(); }

@@ -88,6 +88,15 @@ export class PrimitiveRenderer {
   private static _dcVao: WebGLVertexArrayObject = null!;
   private static _dcVbo: WebGLBuffer = null!;
 
+  private static _ceProgram: WebGLProgram = null!;
+  private static _ceMvpLoc: WebGLUniformLocation | null = null;
+  private static _ceDepthLoc: WebGLUniformLocation | null = null;
+  private static _ceDepthSpanLoc: WebGLUniformLocation | null = null;
+  private static _ceModelLoc: WebGLUniformLocation | null = null;
+  private static _ceExtrudeClipLoc: WebGLUniformLocation | null = null;
+  private static _ceLightDirLoc: WebGLUniformLocation | null = null;
+  private static _ceWoodFinishLoc: WebGLUniformLocation | null = null;
+
   private static _rbProgram: WebGLProgram = null!;
   private static _rbMvpLoc: WebGLUniformLocation | null = null;
   private static _rbCenterLoc: WebGLUniformLocation | null = null;
@@ -154,6 +163,7 @@ export class PrimitiveRenderer {
     this.initTexturePipeline(gl);
     this.initVertexColorPipeline(gl);
     this.initDieCutPipeline(gl);
+    this.initCutEdgePipeline(gl);
     this.initRoundedBoxPipeline(gl);
     this.initShadowBlurPipeline(gl);
   }
@@ -353,6 +363,64 @@ void main() {
     gl.enableVertexAttribArray(3);
     gl.vertexAttribPointer(3, 1, gl.FLOAT, false, stride, 5 * 4);
     gl.bindVertexArray(null);
+  }
+
+  private static initCutEdgePipeline(gl: WebGL2RenderingContext): void {
+    const vs = `#version 300 es
+layout(location = 0) in vec2 aPosition;
+layout(location = 1) in vec2 aNormal;
+layout(location = 2) in float aExtrude;
+
+uniform mat4 uMVP;
+uniform float uDepth;
+uniform float uDepthSpan;
+uniform vec4 uModelRot;
+uniform vec2 uExtrudeClip;
+
+out vec2 vWorldNormal;
+out float vExtrude;
+
+void main() {
+  vec2 clipPos = (uMVP * vec4(aPosition, 0.0, 1.0)).xy + aExtrude * uExtrudeClip;
+  gl_Position = vec4(clipPos, uDepth + aExtrude * uDepthSpan, 1.0);
+  vec2 wn = vec2(
+    uModelRot.x * aNormal.x + uModelRot.z * aNormal.y,
+    uModelRot.y * aNormal.x + uModelRot.w * aNormal.y
+  );
+  float rotScale = length(uModelRot.xy);
+  vWorldNormal = rotScale > 1e-5 ? wn / rotScale : aNormal;
+  vExtrude = aExtrude;
+}`;
+    const fs = `#version 300 es
+precision highp float;
+in vec2 vWorldNormal;
+in float vExtrude;
+
+uniform vec2 uLightDir;
+uniform float uWoodFinish;
+out vec4 FragColor;
+
+void main() {
+  float ndl = clamp(dot(normalize(vWorldNormal), uLightDir), -1.0, 1.0);
+  float vertAO = 1.0 - 0.24 * vExtrude;
+  if (uWoodFinish >= 0.5) {
+    vec3 base = vec3(0.30, 0.20, 0.13);
+    float shade = (0.78 + 0.34 * ndl) * vertAO;
+    FragColor = vec4(clamp(base * shade, 0.0, 1.0), 1.0);
+  } else {
+    vec3 base = vec3(0.56, 0.53, 0.48);
+    float shade = (0.76 + 0.32 * ndl) * vertAO;
+    FragColor = vec4(clamp(base * shade, 0.0, 1.0), 1.0);
+  }
+}`;
+    this._ceProgram = createShaderProgram(gl, vs, fs);
+    this._ceMvpLoc = gl.getUniformLocation(this._ceProgram, 'uMVP');
+    this._ceDepthLoc = gl.getUniformLocation(this._ceProgram, 'uDepth');
+    this._ceDepthSpanLoc = gl.getUniformLocation(this._ceProgram, 'uDepthSpan');
+    this._ceModelLoc = gl.getUniformLocation(this._ceProgram, 'uModelRot');
+    this._ceExtrudeClipLoc = gl.getUniformLocation(this._ceProgram, 'uExtrudeClip');
+    this._ceLightDirLoc = gl.getUniformLocation(this._ceProgram, 'uLightDir');
+    this._ceWoodFinishLoc = gl.getUniformLocation(this._ceProgram, 'uWoodFinish');
   }
 
   private static initRoundedBoxPipeline(gl: WebGL2RenderingContext): void {
@@ -881,6 +949,54 @@ void main() {
     if (vertexCount < 2) return;
     this.beginDieCutBatch(gl, lightDirX, lightDirY, woodFinish);
     this.drawDieCutBevelVaoBatched(gl, mvp, modelMatrix, vao, vertexCount);
+  }
+
+  public static createCutEdgeVao(gl: WebGL2RenderingContext, vbo: WebGLBuffer): WebGLVertexArrayObject {
+    const vao = gl.createVertexArray()!;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    const stride = 5 * 4;
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, stride, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, stride, 2 * 4);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 1, gl.FLOAT, false, stride, 4 * 4);
+    gl.bindVertexArray(null);
+    return vao;
+  }
+
+  public static beginCutEdgeBatch(
+    gl: WebGL2RenderingContext,
+    extrudeClipX: number,
+    extrudeClipY: number,
+    lightDirX: number,
+    lightDirY: number,
+    woodFinish = false
+  ): void {
+    this.ensureInitialized(gl);
+    gl.useProgram(this._ceProgram);
+    gl.uniform2f(this._ceExtrudeClipLoc, extrudeClipX, extrudeClipY);
+    gl.uniform2f(this._ceLightDirLoc, lightDirX, lightDirY);
+    gl.uniform1f(this._ceWoodFinishLoc, woodFinish ? 1.0 : 0.0);
+  }
+
+  public static drawCutEdgeVaoBatched(
+    gl: WebGL2RenderingContext,
+    mvp: Float32Array,
+    modelMatrix: Float32Array,
+    vao: WebGLVertexArrayObject,
+    vertexCount: number,
+    depth = 0,
+    depthSpan = 0
+  ): void {
+    if (vertexCount < 3) return;
+    gl.uniformMatrix4fv(this._ceMvpLoc, false, mvp);
+    gl.uniform1f(this._ceDepthLoc, depth);
+    gl.uniform1f(this._ceDepthSpanLoc, depthSpan);
+    gl.uniform4f(this._ceModelLoc, modelMatrix[0], modelMatrix[1], modelMatrix[4], modelMatrix[5]);
+    gl.bindVertexArray(vao);
+    gl.drawArrays(gl.TRIANGLES, 0, vertexCount);
   }
 
   public static drawVaoTriangles(

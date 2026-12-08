@@ -128,6 +128,20 @@ test('Settings liftAnimation defaults to true and can be toggled', () => {
   }
 });
 
+test('Settings cutEdgeThickness defaults to true and can be toggled', () => {
+  const s = Settings.instance;
+  const orig = s.cutEdgeThickness;
+  try {
+    assert.equal(s.cutEdgeThickness, true);
+    s.cutEdgeThickness = false;
+    assert.equal(s.cutEdgeThickness, false);
+    s.cutEdgeThickness = true;
+    assert.equal(s.cutEdgeThickness, true);
+  } finally {
+    s.cutEdgeThickness = orig;
+  }
+});
+
 function createFakeAudioContext(initialState: 'running' | 'suspended' = 'running') {
   const peakGains: number[] = [];
   let oscStarts = 0;

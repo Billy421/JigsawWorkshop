@@ -225,6 +225,20 @@ export class JigsawRenderer {
       }
 
       if (liftedGroups.size === 1) {
+        let isWood = false;
+        for (const g of liftedGroups) {
+          if (g.tiles.length > 0) {
+            isWood = g.tiles[0].isWoodFinish;
+            break;
+          }
+        }
+        if (this.beginCutEdgePass(liftedContext, isWood)) {
+          for (const g of liftedGroups) {
+            for (const t of g.tiles) {
+              if (liftedContext.isVisible(t.calculateBounds())) t.drawCutEdgeOnly(liftedContext, 0, 0);
+            }
+          }
+        }
         Tile.beginTextureBatch(gl, texture);
         for (const g of liftedGroups) {
           for (const t of g.tiles) {
@@ -232,13 +246,6 @@ export class JigsawRenderer {
           }
         }
         if (drawCutLines) {
-          let isWood = false;
-          for (const g of liftedGroups) {
-            if (g.tiles.length > 0) {
-              isWood = g.tiles[0].isWoodFinish;
-              break;
-            }
-          }
           PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071, isWood);
           for (const g of liftedGroups) {
             for (const t of g.tiles) {
@@ -341,6 +348,15 @@ export class JigsawRenderer {
       tiles[i].drawTextureOnly(context, texture, depths[i]);
     }
 
+    // Pass 1b: Opaque 2.5D cut-edge thickness along unconnected perimeters
+    const rimOffset = invTotal * 0.2;
+    const rimSpan = invTotal * 0.25;
+    if (this.beginCutEdgePass(context, tiles[0]?.isWoodFinish ?? false)) {
+      for (let i = count - 1; i >= 0; i--) {
+        tiles[i].drawCutEdgeOnly(context, depths[i] + rimOffset, rimSpan);
+      }
+    }
+
     // Pass 2: Semi-transparent die-cut bevels clipped by upper tiles' depth
     if (drawCutLines) {
       gl.depthMask(false);
@@ -368,6 +384,31 @@ export class JigsawRenderer {
     }
   }
 
+  private getCutEdgeExtrusion(tileSize: number, viewScale: number, isWood: boolean): { x: number; y: number } {
+    if (!Settings.instance.cutEdgeThickness || tileSize * viewScale <= 14) {
+      return { x: 0, y: 0 };
+    }
+    const woodMul = isWood ? 1.25 : 1.0;
+    return {
+      x: Math.min(Math.max(tileSize * 0.015, 1.2 / viewScale), 4.0 / viewScale) * woodMul,
+      y: Math.min(Math.max(tileSize * 0.020, 1.6 / viewScale), 5.2 / viewScale) * woodMul,
+    };
+  }
+
+  private beginCutEdgePass(context: RenderContext, isWood: boolean): boolean {
+    if (!Settings.instance.cutEdgeThickness) return false;
+    const tileSize = (this.jigsaw.width + this.jigsaw.height) * 0.5;
+    const viewScale = Math.max(Math.hypot(context.view[0], context.view[1]), 1e-4);
+    const ext = this.getCutEdgeExtrusion(tileSize, viewScale, isWood);
+    if (ext.x === 0 && ext.y === 0) return false;
+
+    const vp = context.viewProjection;
+    const clipOffX = ext.x * vp[0] + ext.y * vp[4];
+    const clipOffY = ext.x * vp[1] + ext.y * vp[5];
+    PrimitiveRenderer.beginCutEdgeBatch(context.gl, clipOffX, clipOffY, -0.7071, -0.7071, isWood);
+    return true;
+  }
+
   private drawContactShadows(context: RenderContext, tiles: readonly Tile[]): void {
     if (tiles.length === 0) return;
     const tileSize = (this.jigsaw.width + this.jigsaw.height) * 0.5;
@@ -380,8 +421,9 @@ export class JigsawRenderer {
     if (alpha <= 0) return;
 
     const gl = context.gl;
-    const offsetX = Math.min(Math.max(tileSize * 0.014, 1.0 / viewScale), 3.5 / viewScale);
-    const offsetY = Math.min(Math.max(tileSize * 0.018, 1.4 / viewScale), 4.5 / viewScale);
+    const ext = this.getCutEdgeExtrusion(tileSize, viewScale, tiles[0]?.isWoodFinish ?? false);
+    const offsetX = Math.min(Math.max(tileSize * 0.014, 1.0 / viewScale), 3.5 / viewScale) + ext.x;
+    const offsetY = Math.min(Math.max(tileSize * 0.018, 1.4 / viewScale), 4.5 / viewScale) + ext.y;
     const blurCssPx = Math.min(Math.max(tileSize * 0.028 * viewScale, 2.0), 5.0);
 
     if (PrimitiveRenderer.beginSoftShadowPass(gl, context.viewportWidth, context.viewportHeight)) {
@@ -414,11 +456,20 @@ export class JigsawRenderer {
     const viewScale = Math.max(Math.hypot(context.view[0], context.view[1]), 1e-4);
     const f = Math.max(0, Math.min(1, liftFactor));
 
-    const restOffX = Math.min(Math.max(tileSize * 0.014, 1.0 / viewScale), 3.5 / viewScale);
-    const restOffY = Math.min(Math.max(tileSize * 0.018, 1.4 / viewScale), 4.5 / viewScale);
+    let isWood = false;
+    for (const g of liftedGroups) {
+      if (g.tiles.length > 0) {
+        isWood = g.tiles[0].isWoodFinish;
+        break;
+      }
+    }
+    const ext = this.getCutEdgeExtrusion(tileSize, viewScale, isWood);
+
+    const restOffX = Math.min(Math.max(tileSize * 0.014, 1.0 / viewScale), 3.5 / viewScale) + ext.x;
+    const restOffY = Math.min(Math.max(tileSize * 0.018, 1.4 / viewScale), 4.5 / viewScale) + ext.y;
     const restBlur = Math.min(Math.max(tileSize * 0.028 * viewScale, 2.0), 5.0);
-    const fullOffX = Math.min(Math.max(tileSize * 0.045, 4 / viewScale), 12 / viewScale);
-    const fullOffY = Math.min(Math.max(tileSize * 0.065, 6 / viewScale), 16 / viewScale);
+    const fullOffX = Math.min(Math.max(tileSize * 0.045, 4 / viewScale), 12 / viewScale) + ext.x * 0.5;
+    const fullOffY = Math.min(Math.max(tileSize * 0.065, 6 / viewScale), 16 / viewScale) + ext.y * 0.5;
     const fullBlur = Math.min(Math.max(tileSize * 0.075 * viewScale, 5), 16);
 
     const offsetX = restOffX + (fullOffX - restOffX) * f;
