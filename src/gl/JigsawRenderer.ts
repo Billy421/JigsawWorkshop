@@ -19,6 +19,7 @@ export class JigsawRenderer {
   private readonly _batchSelectedGroups: TileGroup[] = [];
   private readonly _batchSelectedDepths: number[] = [];
   private readonly _liftedGroupsArray: TileGroup[] = [];
+  private readonly _liftedBoxGroups = new Set<TileGroup>();
   private readonly _shadowTiles: Tile[] = [];
   private readonly _emptyGroups: ReadonlySet<TileGroup> = new Set<TileGroup>();
 
@@ -41,7 +42,8 @@ export class JigsawRenderer {
   public drawBackgroundLayer(
     context: RenderContext,
     showImage: boolean,
-    showBoxBackground: boolean
+    showBoxBackground: boolean,
+    liftedBox: Box | null = null
   ): void {
     const gl = context.gl;
     BackgroundRenderer.drawSurface(
@@ -62,6 +64,7 @@ export class JigsawRenderer {
     // All box backgrounds (including boxes containing a lifted group) are drawn behind all tiles
     const heldGroup = Settings.instance.drawBoundings ? this.jigsaw.selected : null;
     for (const box of this.jigsaw.boxes) {
+      if (box === liftedBox) continue;
       box.drawBackground(context, showBoxBackground, heldGroup);
     }
   }
@@ -70,7 +73,8 @@ export class JigsawRenderer {
     context: RenderContext,
     drawCutLines: boolean,
     liftedGroups: Set<TileGroup>,
-    clearTransparent = false
+    clearTransparent = false,
+    liftedBox: Box | null = null
   ): void {
     const gl = context.gl;
     if (clearTransparent) {
@@ -92,7 +96,7 @@ export class JigsawRenderer {
         }
       }
       for (const box of this.jigsaw.boxes) {
-        if (JigsawRenderer.boxHasLifted(box, liftedGroups)) continue;
+        if (box === liftedBox || JigsawRenderer.boxHasLifted(box, liftedGroups)) continue;
         for (const tg of box.tileGroups) {
           if (liftedGroups.has(tg)) continue;
           for (const tile of tg.tiles) {
@@ -108,7 +112,7 @@ export class JigsawRenderer {
 
     // 2. Non-lifted boxes' borders and resting tiles (2-pass depth-batched per box)
     for (const box of this.jigsaw.boxes) {
-      if (JigsawRenderer.boxHasLifted(box, liftedGroups)) continue;
+      if (box === liftedBox || JigsawRenderer.boxHasLifted(box, liftedGroups)) continue;
       box.recalculateBounds();
       box.drawBorder(context, box === this.jigsaw.selectedBox, box.index === this.jigsaw.dropTargetBoxId);
       if (box.tileGroups.length > 0) {
@@ -123,15 +127,57 @@ export class JigsawRenderer {
     drawConnections: boolean,
     liftedGroups: Set<TileGroup>,
     liftFactor = 1,
-    liftPivot: Point | null = null
+    liftPivot: Point | null = null,
+    liftedBox: Box | null = null,
+    showBoxBackground = true
   ): void {
     const gl = context.gl;
     const texture = this.getImageTexture(gl);
 
+    // Lifted box on top of static scene (with lifted shadow and lift transform)
+    if (liftedBox && liftedBox.tileGroups.length > 0) {
+      liftedBox.recalculateBounds();
+      const f = Math.max(0, Math.min(1, liftFactor));
+
+      let boxLiftedContext = context;
+      if (Settings.instance.liftAnimation && f > 0.001) {
+        const b = liftedBox.calculateBounds();
+        const viewScale = Math.max(Math.hypot(context.view[0], context.view[1]), 1e-4);
+        const diagPx = Math.hypot(b.width, b.height) * viewScale;
+        const extraScale = Math.min(0.028, 14 / Math.max(diagPx, 1)) * f;
+        const shiftX = (-2.0 * f) / viewScale;
+        const shiftY = (-3.5 * f) / viewScale;
+        const px = liftPivot ? liftPivot.x : (b.xMin + b.xMax) * 0.5;
+        const py = liftPivot ? liftPivot.y : (b.yMin + b.yMax) * 0.5;
+        boxLiftedContext = context.withLiftTransform(px, py, 1 + extraScale, shiftX, shiftY);
+      }
+
+      if (showBoxBackground) {
+        liftedBox.drawLiftedShadow(context, f);
+      }
+      this._liftedBoxGroups.clear();
+      for (const tg of liftedBox.tileGroups) this._liftedBoxGroups.add(tg);
+      this.drawLiftedShadows(context, this._liftedBoxGroups, f);
+      this._liftedBoxGroups.clear();
+
+      const heldGroup = Settings.instance.drawBoundings ? this.jigsaw.selected : null;
+      liftedBox.drawBackground(boxLiftedContext, showBoxBackground, heldGroup, false);
+      liftedBox.drawBorder(boxLiftedContext, liftedBox === this.jigsaw.selectedBox, liftedBox.index === this.jigsaw.dropTargetBoxId);
+      this.drawGroupsDepthBatched(
+        boxLiftedContext,
+        liftedBox.tileGroups,
+        liftedGroups,
+        texture,
+        drawCutLines,
+        false,
+        showBoxBackground && Settings.instance.contactShadows
+      );
+    }
+
     // Boxes containing a lifted group: border and resting tiles
     if (liftedGroups.size > 0) {
       for (const box of this.jigsaw.boxes) {
-        if (!JigsawRenderer.boxHasLifted(box, liftedGroups)) continue;
+        if (box === liftedBox || !JigsawRenderer.boxHasLifted(box, liftedGroups)) continue;
         box.drawBorder(context, box === this.jigsaw.selectedBox, box.index === this.jigsaw.dropTargetBoxId);
         this.drawGroupsDepthBatched(
           context,

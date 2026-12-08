@@ -111,6 +111,7 @@ class JigsawApp {
 
   // Lift / settle animation state (purely visual; never mutates tile matrices)
   private readonly settlingGroups = new Set<TileGroup>();
+  private settlingBox: Box | null = null;
   private liftStartTime = 0;
   private liftStartValue = 0;
   private liftTargetValue = 0;
@@ -1369,9 +1370,13 @@ class JigsawApp {
         if (this.jigsaw.selected) {
           this.startLiftUp(posWorld);
         } else {
-          this.clearLiftAnimation();
           this.jigsaw.unselectAll();
           this.jigsaw.selectBox(posWorld);
+          if (this.jigsaw.selectedBox) {
+            this.startLiftUp(posWorld);
+          } else {
+            this.clearLiftAnimation();
+          }
         }
         if (this.jigsaw.selected || this.jigsaw.selectedBox) {
           this.captureDragAnchor(posWorld);
@@ -1457,6 +1462,7 @@ class JigsawApp {
         const dx = targetWorld.x - lastWorld.x;
         const dy = targetWorld.y - lastWorld.y;
         this.moveDraggedToWorld(targetWorld, dx, dy);
+        this.liftPivotWorld = { ...targetWorld };
         this.lastPosDevice = posDev;
         this.draw();
         return;
@@ -1567,7 +1573,9 @@ class JigsawApp {
       }
     }
     if (this.jigsaw.selectedBox) {
+      const droppedBox = this.jigsaw.selectedBox;
       this.jigsaw.unselectBox();
+      this.startSettleDownBox(droppedBox);
     }
     if (this.pendingDragSnapshot && this.dragDidMutate) {
       this.pushUndoSnapshot(this.pendingDragSnapshot);
@@ -1817,6 +1825,7 @@ class JigsawApp {
 
   private clearLiftAnimation(): void {
     this.settlingGroups.clear();
+    this.settlingBox = null;
     this.liftStartValue = 0;
     this.liftTargetValue = 0;
     this.liftCurrentValue = 0;
@@ -1829,6 +1838,7 @@ class JigsawApp {
       return;
     }
     this.settlingGroups.clear();
+    this.settlingBox = null;
     this.liftStartTime = performance.now();
     this.liftStartValue = this.liftCurrentValue;
     this.liftTargetValue = 1;
@@ -1841,6 +1851,7 @@ class JigsawApp {
       return;
     }
     this.settlingGroups.clear();
+    this.settlingBox = null;
     for (const g of groups) {
       if (g.tiles.length > 0) this.settlingGroups.add(g);
     }
@@ -1848,6 +1859,18 @@ class JigsawApp {
       this.clearLiftAnimation();
       return;
     }
+    this.liftStartTime = performance.now();
+    this.liftStartValue = this.liftCurrentValue;
+    this.liftTargetValue = 0;
+  }
+
+  private startSettleDownBox(box: Box): void {
+    if (!Settings.instance.liftAnimation || box.tileGroups.length === 0 || this.liftCurrentValue <= 0.01) {
+      this.clearLiftAnimation();
+      return;
+    }
+    this.settlingGroups.clear();
+    this.settlingBox = box;
     this.liftStartTime = performance.now();
     this.liftStartValue = this.liftCurrentValue;
     this.liftTargetValue = 0;
@@ -1913,16 +1936,19 @@ class JigsawApp {
       const context = new RenderContext(gl, proj, view, width, height, viewBounds, inv);
 
       const rawLifted = this.jigsaw.getLiftedGroups();
+      const rawLiftedBox = this.jigsaw.selectedBox;
       let liftedGroups = rawLifted;
+      let liftedBox = rawLiftedBox ?? this.settlingBox;
       if (!Settings.instance.liftAnimation) {
         if (this.settlingGroups.size > 0) this.settlingGroups.clear();
-        this.liftCurrentValue = rawLifted.size > 0 ? 1 : 0;
+        this.settlingBox = null;
+        this.liftCurrentValue = (rawLifted.size > 0 || rawLiftedBox !== null) ? 1 : 0;
       } else {
         if (rawLifted.size === 0 && this.settlingGroups.size > 0) {
           liftedGroups = this.settlingGroups;
         }
 
-        if (liftedGroups.size > 0) {
+        if (liftedGroups.size > 0 || liftedBox !== null) {
           const duration = this.liftTargetValue > this.liftStartValue ? 110 : 120;
           const rawT = duration > 0 ? Math.min(1, Math.max(0, (performance.now() - this.liftStartTime) / duration)) : 1;
           const eased = 1 - (1 - rawT) * (1 - rawT) * (1 - rawT);
@@ -1931,9 +1957,11 @@ class JigsawApp {
             liftAnimating = true;
           } else if (this.liftTargetValue === 0) {
             this.settlingGroups.clear();
+            this.settlingBox = null;
             this.liftCurrentValue = 0;
             this.liftPivotWorld = null;
             liftedGroups = rawLifted;
+            liftedBox = rawLiftedBox;
             this.invalidateSceneCache();
           }
         } else {
@@ -1942,9 +1970,10 @@ class JigsawApp {
       }
 
       const isAutoScrolling = Math.abs(this.tdx) >= 1e-6 || Math.abs(this.tdy) >= 1e-6;
-      const canUseCache = liftedGroups.size > 0 && !this.rightDown && !isAutoScrolling;
+      const canUseCache = (liftedGroups.size > 0 || liftedBox !== null) && !this.rightDown && !isAutoScrolling;
 
       if (canUseCache && this.sceneCache.ensure(gl, this.canvas.width, this.canvas.height)) {
+        const cacheLiftedKey = liftedGroups.size + (liftedBox ? 10000 + liftedBox.index : 0);
         this.sceneCache.updateIfNeeded(
           gl,
           this.canvas.width,
@@ -1952,10 +1981,10 @@ class JigsawApp {
           this.viewMatrix,
           this.showCutLines,
           Settings.instance.drawBoundings,
-          liftedGroups.size,
-          () => renderer.drawStaticForeground(context, this.showCutLines, liftedGroups, true)
+          cacheLiftedKey,
+          () => renderer.drawStaticForeground(context, this.showCutLines, liftedGroups, true, liftedBox)
         );
-        renderer.drawBackgroundLayer(context, this.showImage, this.showBoxBackground);
+        renderer.drawBackgroundLayer(context, this.showImage, this.showBoxBackground, liftedBox);
         PrimitiveRenderer.drawFullscreenTexture(gl, this.sceneCache.colorTexture!, true);
         renderer.drawDynamicOverlay(
           context,
@@ -1963,19 +1992,23 @@ class JigsawApp {
           this.showConnections,
           liftedGroups,
           this.liftCurrentValue,
-          this.liftPivotWorld
+          this.liftPivotWorld,
+          liftedBox,
+          this.showBoxBackground
         );
       } else {
         this.sceneCache.invalidate();
-        renderer.drawBackgroundLayer(context, this.showImage, this.showBoxBackground);
-        renderer.drawStaticForeground(context, this.showCutLines, liftedGroups, false);
+        renderer.drawBackgroundLayer(context, this.showImage, this.showBoxBackground, liftedBox);
+        renderer.drawStaticForeground(context, this.showCutLines, liftedGroups, false, liftedBox);
         renderer.drawDynamicOverlay(
           context,
           this.showCutLines,
           this.showConnections,
           liftedGroups,
           this.liftCurrentValue,
-          this.liftPivotWorld
+          this.liftPivotWorld,
+          liftedBox,
+          this.showBoxBackground
         );
       }
     } else {

@@ -268,7 +268,8 @@ export class Box {
   public drawBackground(
     context: RenderContext,
     showBoxBackground: boolean,
-    heldGroup: TileGroup | null = null
+    heldGroup: TileGroup | null = null,
+    drawShadow = true
   ): void {
     if (this.tileGroups.length === 0) return;
     this.recalculateBounds();
@@ -276,8 +277,8 @@ export class Box {
 
     if (showBoxBackground) {
       const radius = this.getCornerRadius();
-      const shadowBlur = Math.min(Math.max(radius * 1.15, 10 / viewScale), 26 / viewScale);
-      const shadowOffsetY = Math.min(Math.max(radius * 0.35, 3 / viewScale), 9 / viewScale);
+      const shadowBlur = drawShadow ? Math.min(Math.max(radius * 1.15, 10 / viewScale), 26 / viewScale) : 0;
+      const shadowOffsetY = drawShadow ? Math.min(Math.max(radius * 0.35, 3 / viewScale), 9 / viewScale) : 0;
 
       PrimitiveRenderer.drawRoundedBox(context.gl, context.viewProjection, {
         x: this._bounds.xMin,
@@ -287,7 +288,7 @@ export class Box {
         radius,
         fillColor: this.color,
         sheenStrength: 1.0,
-        shadowColor: rgba(0, 0, 0, 72),
+        shadowColor: drawShadow ? rgba(0, 0, 0, 72) : undefined,
         shadowOffsetX: 0,
         shadowOffsetY,
         shadowBlur,
@@ -346,6 +347,37 @@ export class Box {
         }
       }
     }
+  }
+
+  public drawLiftedShadow(context: RenderContext, liftFactor: number): void {
+    if (this.tileGroups.length === 0) return;
+    this.recalculateBounds();
+    const f = Math.max(0, Math.min(1, liftFactor));
+    const viewScale = Math.max(Math.hypot(context.view[0], context.view[1]), 1e-4);
+    const radius = this.getCornerRadius();
+
+    const restBlur = Math.min(Math.max(radius * 1.15, 10 / viewScale), 26 / viewScale);
+    const restOffY = Math.min(Math.max(radius * 0.35, 3 / viewScale), 9 / viewScale);
+    const fullBlur = Math.min(Math.max(radius * 2.0, 18 / viewScale), 38 / viewScale);
+    const fullOffX = Math.min(Math.max(this._d * 0.045, 5 / viewScale), 14 / viewScale);
+    const fullOffY = Math.min(Math.max(this._d * 0.065, 8 / viewScale), 20 / viewScale);
+
+    const shadowBlur = restBlur + (fullBlur - restBlur) * f;
+    const shadowOffsetX = fullOffX * f;
+    const shadowOffsetY = restOffY + (fullOffY - restOffY) * f;
+    const alpha = Math.round(72 + 44 * f);
+
+    PrimitiveRenderer.drawRoundedBox(context.gl, context.viewProjection, {
+      x: this._bounds.xMin,
+      y: this._bounds.yMin,
+      width: this._bounds.width,
+      height: this._bounds.height,
+      radius,
+      shadowColor: rgba(0, 0, 0, alpha),
+      shadowOffsetX,
+      shadowOffsetY,
+      shadowBlur,
+    });
   }
 
   public drawBorder(context: RenderContext, isSelected = false, isDropTarget = false): void {
