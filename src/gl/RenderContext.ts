@@ -65,4 +65,29 @@ export class RenderContext {
   public getScreenMVP(model: Float32Array): Float32Array {
     return mat4Multiply(model, this.projection);
   }
+
+  /** Returns a derived RenderContext with a world-space scale around (pivotX, pivotY) and shift (shiftX, shiftY). */
+  public withLiftTransform(
+    pivotX: number,
+    pivotY: number,
+    scale: number,
+    shiftX: number,
+    shiftY: number
+  ): RenderContext {
+    const liftMat = new Float32Array([
+      scale, 0, 0, 0,
+      0, scale, 0, 0,
+      0, 0, 1, 0,
+      pivotX * (1 - scale) + shiftX, pivotY * (1 - scale) + shiftY, 0, 1,
+    ]);
+    return new RenderContext(
+      this.gl,
+      this.projection,
+      mat4Multiply(liftMat, this.view),
+      this.viewportWidth,
+      this.viewportHeight,
+      this.viewBounds,
+      this.invViewMatrix
+    );
+  }
 }

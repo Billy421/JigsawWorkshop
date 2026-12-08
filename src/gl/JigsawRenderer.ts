@@ -3,7 +3,7 @@ import { Jigsaw } from '../core/Jigsaw';
 import { Settings } from '../core/Settings';
 import { Tile } from '../core/Tile';
 import { TileGroup } from '../core/TileGroup';
-import { rgba } from '../core/types';
+import { Point, rgba } from '../core/types';
 import { BackgroundRenderer } from './BackgroundRenderer';
 import { PrimitiveRenderer } from './PrimitiveRenderer';
 import { RenderContext } from './RenderContext';
@@ -121,7 +121,9 @@ export class JigsawRenderer {
     context: RenderContext,
     drawCutLines: boolean,
     drawConnections: boolean,
-    liftedGroups: Set<TileGroup>
+    liftedGroups: Set<TileGroup>,
+    liftFactor = 1,
+    liftPivot: Point | null = null
   ): void {
     const gl = context.gl;
     const texture = this.getImageTexture(gl);
@@ -145,12 +147,42 @@ export class JigsawRenderer {
 
     // Lifted groups on top
     if (liftedGroups.size > 0) {
-      this.drawLiftedShadows(context, liftedGroups);
+      const f = Math.max(0, Math.min(1, liftFactor));
+      this.drawLiftedShadows(context, liftedGroups, f);
+
+      let liftedContext = context;
+      if (Settings.instance.liftAnimation && f > 0.001) {
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        for (const g of liftedGroups) {
+          for (const t of g.tiles) {
+            const b = t.calculateBounds();
+            if (b.xMin < minX) minX = b.xMin;
+            if (b.yMin < minY) minY = b.yMin;
+            if (b.xMax > maxX) maxX = b.xMax;
+            if (b.yMax > maxY) maxY = b.yMax;
+          }
+        }
+        if (Number.isFinite(minX)) {
+          const viewScale = Math.max(Math.hypot(context.view[0], context.view[1]), 1e-4);
+          const diagPx = Math.hypot(maxX - minX, maxY - minY) * viewScale;
+          const extraScale = Math.min(0.032, 12 / Math.max(diagPx, 1)) * f;
+          const liftScale = 1 + extraScale;
+          const shiftX = (-1.5 * f) / viewScale;
+          const shiftY = (-2.5 * f) / viewScale;
+          const px = liftPivot ? liftPivot.x : (minX + maxX) * 0.5;
+          const py = liftPivot ? liftPivot.y : (minY + maxY) * 0.5;
+          liftedContext = context.withLiftTransform(px, py, liftScale, shiftX, shiftY);
+        }
+      }
+
       if (liftedGroups.size === 1) {
         Tile.beginTextureBatch(gl, texture);
         for (const g of liftedGroups) {
           for (const t of g.tiles) {
-            if (context.isVisible(t.calculateBounds())) t.drawTextureOnly(context, texture, 0);
+            if (liftedContext.isVisible(t.calculateBounds())) t.drawTextureOnly(liftedContext, texture, 0);
           }
         }
         if (drawCutLines) {
@@ -164,25 +196,25 @@ export class JigsawRenderer {
           PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071, isWood);
           for (const g of liftedGroups) {
             for (const t of g.tiles) {
-              if (context.isVisible(t.calculateBounds())) t.drawDieCutOnly(context, 0);
+              if (liftedContext.isVisible(t.calculateBounds())) t.drawDieCutOnly(liftedContext, 0);
             }
           }
         }
         if (Settings.instance.drawBoundings) {
           for (const g of liftedGroups) {
             for (const t of g.tiles) {
-              if (context.isVisible(t.calculateBounds())) t.drawBoundings(context);
+              if (liftedContext.isVisible(t.calculateBounds())) t.drawBoundings(liftedContext);
             }
           }
         }
         for (const g of liftedGroups) {
-          if (g.isSelected) g.drawSelectionOutline(context);
+          if (g.isSelected) g.drawSelectionOutline(liftedContext);
         }
       } else {
         const lifted = this._liftedGroupsArray;
         lifted.length = 0;
         for (const g of liftedGroups) lifted.push(g);
-        this.drawGroupsDepthBatched(context, lifted, this._emptyGroups, texture, drawCutLines, false, false);
+        this.drawGroupsDepthBatched(liftedContext, lifted, this._emptyGroups, texture, drawCutLines, false, false);
       }
     }
 
@@ -326,13 +358,32 @@ export class JigsawRenderer {
     }
   }
 
-  private drawLiftedShadows(context: RenderContext, liftedGroups: ReadonlySet<TileGroup>): void {
+  private drawLiftedShadows(
+    context: RenderContext,
+    liftedGroups: ReadonlySet<TileGroup>,
+    liftFactor = 1
+  ): void {
     const gl = context.gl;
     const tileSize = (this.jigsaw.width + this.jigsaw.height) * 0.5;
     const viewScale = Math.max(Math.hypot(context.view[0], context.view[1]), 1e-4);
-    const offsetX = Math.min(Math.max(tileSize * 0.045, 4 / viewScale), 12 / viewScale);
-    const offsetY = Math.min(Math.max(tileSize * 0.065, 6 / viewScale), 16 / viewScale);
-    const blurCssPx = Math.min(Math.max(tileSize * 0.075 * viewScale, 5), 16);
+    const f = Math.max(0, Math.min(1, liftFactor));
+
+    const restOffX = Math.min(Math.max(tileSize * 0.014, 1.0 / viewScale), 3.5 / viewScale);
+    const restOffY = Math.min(Math.max(tileSize * 0.018, 1.4 / viewScale), 4.5 / viewScale);
+    const restBlur = Math.min(Math.max(tileSize * 0.028 * viewScale, 2.0), 5.0);
+    const fullOffX = Math.min(Math.max(tileSize * 0.045, 4 / viewScale), 12 / viewScale);
+    const fullOffY = Math.min(Math.max(tileSize * 0.065, 6 / viewScale), 16 / viewScale);
+    const fullBlur = Math.min(Math.max(tileSize * 0.075 * viewScale, 5), 16);
+
+    const offsetX = restOffX + (fullOffX - restOffX) * f;
+    const offsetY = restOffY + (fullOffY - restOffY) * f;
+    const blurCssPx = restBlur + (fullBlur - restBlur) * f;
+
+    const tilePx = tileSize * viewScale;
+    const contactActive = Settings.instance.contactShadows && tilePx > 18;
+    const restAlpha = contactActive ? 110 * Math.min(1, (tilePx - 18) / 16) : 0;
+    const alpha = Math.round(restAlpha + (96 - restAlpha) * f);
+    if (alpha <= 0) return;
 
     if (PrimitiveRenderer.beginSoftShadowPass(gl, context.viewportWidth, context.viewportHeight)) {
       for (const g of liftedGroups) {
@@ -347,7 +398,7 @@ export class JigsawRenderer {
         gl.drawingBufferWidth,
         gl.drawingBufferHeight,
         blurCssPx,
-        rgba(0, 0, 0, 96)
+        rgba(0, 0, 0, alpha)
       );
       return;
     }

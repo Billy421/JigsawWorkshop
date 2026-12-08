@@ -114,6 +114,20 @@ test('Settings contactShadows defaults to true and can be toggled', () => {
   }
 });
 
+test('Settings liftAnimation defaults to true and can be toggled', () => {
+  const s = Settings.instance;
+  const orig = s.liftAnimation;
+  try {
+    assert.equal(s.liftAnimation, true);
+    s.liftAnimation = false;
+    assert.equal(s.liftAnimation, false);
+    s.liftAnimation = true;
+    assert.equal(s.liftAnimation, true);
+  } finally {
+    s.liftAnimation = orig;
+  }
+});
+
 function createFakeAudioContext(initialState: 'running' | 'suspended' = 'running') {
   const peakGains: number[] = [];
   let oscStarts = 0;

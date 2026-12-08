@@ -19,6 +19,7 @@ export class BackgroundPopover {
   private readonly solidColorInp = document.getElementById('bg-solid-color') as HTMLInputElement;
   private readonly chkVignette = document.getElementById('chk-bg-vignette') as HTMLInputElement;
   private readonly chkContactShadows = document.getElementById('chk-bg-contact-shadows') as HTMLInputElement;
+  private readonly chkLiftAnimation = document.getElementById('chk-bg-lift-animation') as HTMLInputElement;
   private readonly chkAuto = document.getElementById('chk-bg-autocontrast') as HTMLInputElement;
   private readonly btnAutoNow = document.getElementById('btn-bg-auto-now') as HTMLButtonElement;
 
@@ -81,6 +82,7 @@ export class BackgroundPopover {
     this.solidColorInp.value = colorToHex(settings.backColor);
     this.chkVignette.checked = settings.backgroundVignette;
     this.chkContactShadows.checked = settings.contactShadows;
+    this.chkLiftAnimation.checked = settings.liftAnimation;
     this.chkAuto.checked = settings.autoContrastBackground;
     this.btnAutoNow.disabled = !this.callbacks.getActiveImage();
   }
@@ -119,6 +121,11 @@ export class BackgroundPopover {
 
     this.chkContactShadows.addEventListener('change', () => {
       Settings.instance.contactShadows = this.chkContactShadows.checked;
+      this.callbacks.onChanged(false);
+    });
+
+    this.chkLiftAnimation.addEventListener('change', () => {
+      Settings.instance.liftAnimation = this.chkLiftAnimation.checked;
       this.callbacks.onChanged(false);
     });
 

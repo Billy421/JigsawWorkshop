@@ -109,6 +109,14 @@ class JigsawApp {
   // Offscreen FBO cache for static scene while dragging a piece
   private readonly sceneCache = new SceneCache();
 
+  // Lift / settle animation state (purely visual; never mutates tile matrices)
+  private readonly settlingGroups = new Set<TileGroup>();
+  private liftStartTime = 0;
+  private liftStartValue = 0;
+  private liftTargetValue = 0;
+  private liftCurrentValue = 0;
+  private liftPivotWorld: Point | null = null;
+
   // Frame scheduling (coalesces multiple input events into one draw per display frame)
   private drawRafId: number | null = null;
 
@@ -178,6 +186,7 @@ class JigsawApp {
       onBeforeOpen: () => this.soundPopover.close(),
       onChanged: (dirty) => {
         if (dirty) this.autoSave.markDirty();
+        if (!Settings.instance.liftAnimation) this.clearLiftAnimation();
         this.invalidateSceneCache();
         this.draw();
       },
@@ -233,6 +242,7 @@ class JigsawApp {
     e.preventDefault();
     this.contextLost = true;
     this.stopAutoScroll();
+    this.clearLiftAnimation();
     this.disposeSceneCache();
     this.jigsawRenderer?.dispose();
     this.jigsaw?.dispose();
@@ -876,6 +886,7 @@ class JigsawApp {
   private setJigsaw(jigsaw: Jigsaw, savedViewMatrix?: ViewMatrixTuple): void {
     this.jigsawRenderer?.dispose();
     if (this.jigsaw) this.jigsaw.dispose();
+    this.clearLiftAnimation();
     this.jigsaw = jigsaw;
     this.jigsawRenderer = new JigsawRenderer(jigsaw);
     this.leftDown = false;
@@ -941,6 +952,7 @@ class JigsawApp {
     this.clearWheelUndoCoalescing();
     const prev = this.undoHistory.undo(this.jigsaw.captureState());
     if (!prev) return;
+    this.clearLiftAnimation();
     this.jigsaw.restoreState(prev);
     this.updateUndoRedoButtons();
     this.invalidateSceneCache();
@@ -955,6 +967,7 @@ class JigsawApp {
     this.clearWheelUndoCoalescing();
     const next = this.undoHistory.redo(this.jigsaw.captureState());
     if (!next) return;
+    this.clearLiftAnimation();
     this.jigsaw.restoreState(next);
     this.updateUndoRedoButtons();
     this.invalidateSceneCache();
@@ -1353,7 +1366,10 @@ class JigsawApp {
       } else {
         const before = this.jigsaw.captureState();
         this.jigsaw.select(posWorld);
-        if (!this.jigsaw.selected) {
+        if (this.jigsaw.selected) {
+          this.startLiftUp(posWorld);
+        } else {
+          this.clearLiftAnimation();
           this.jigsaw.unselectAll();
           this.jigsaw.selectBox(posWorld);
         }
@@ -1468,6 +1484,7 @@ class JigsawApp {
     const dx = targetWorld.x - lastWorld.x;
     const dy = targetWorld.y - lastWorld.y;
     this.moveDraggedToWorld(targetWorld, dx, dy);
+    this.liftPivotWorld = { ...targetWorld };
 
     this.lastPosDevice = posDev;
     this.draw();
@@ -1533,6 +1550,7 @@ class JigsawApp {
 
     const hadActiveEdit = Boolean(this.jigsaw.selected || this.jigsaw.selectedBox);
     if (this.jigsaw.selected) {
+      const droppedGroups = [...this.jigsaw.getLiftedGroups()];
       const movedToDropBox =
         this.dropTargetBoxId !== null &&
         !e.ctrlKey &&
@@ -1542,6 +1560,11 @@ class JigsawApp {
         this.dragDidMutate = true;
       }
       this.jigsaw.unselectTile();
+      if (!movedToDropBox && !matched) {
+        this.startSettleDown(droppedGroups);
+      } else {
+        this.clearLiftAnimation();
+      }
     }
     if (this.jigsaw.selectedBox) {
       this.jigsaw.unselectBox();
@@ -1792,6 +1815,44 @@ class JigsawApp {
     this.viewMatrix.translate(-bounds.xMin, -bounds.yMin);
   }
 
+  private clearLiftAnimation(): void {
+    this.settlingGroups.clear();
+    this.liftStartValue = 0;
+    this.liftTargetValue = 0;
+    this.liftCurrentValue = 0;
+    this.liftPivotWorld = null;
+  }
+
+  private startLiftUp(pivot: Point): void {
+    if (!Settings.instance.liftAnimation) {
+      this.clearLiftAnimation();
+      return;
+    }
+    this.settlingGroups.clear();
+    this.liftStartTime = performance.now();
+    this.liftStartValue = this.liftCurrentValue;
+    this.liftTargetValue = 1;
+    this.liftPivotWorld = { ...pivot };
+  }
+
+  private startSettleDown(groups: readonly TileGroup[]): void {
+    if (!Settings.instance.liftAnimation) {
+      this.clearLiftAnimation();
+      return;
+    }
+    this.settlingGroups.clear();
+    for (const g of groups) {
+      if (g.tiles.length > 0) this.settlingGroups.add(g);
+    }
+    if (this.settlingGroups.size === 0 || this.liftCurrentValue <= 0.01) {
+      this.clearLiftAnimation();
+      return;
+    }
+    this.liftStartTime = performance.now();
+    this.liftStartValue = this.liftCurrentValue;
+    this.liftTargetValue = 0;
+  }
+
   private invalidateSceneCache(): void {
     this.sceneCache.invalidate();
   }
@@ -1832,6 +1893,7 @@ class JigsawApp {
     const height = this.canvasCssHeight;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
 
+    let liftAnimating = false;
     if (this.jigsaw && this.jigsawRenderer) {
       const renderer = this.jigsawRenderer;
       const proj = mat4OrthoOffCenter(0, width, height, 0, -1, 1);
@@ -1850,7 +1912,35 @@ class JigsawApp {
       viewBounds.addMargin(24 / scale);
       const context = new RenderContext(gl, proj, view, width, height, viewBounds, inv);
 
-      const liftedGroups = this.jigsaw.getLiftedGroups();
+      const rawLifted = this.jigsaw.getLiftedGroups();
+      let liftedGroups = rawLifted;
+      if (!Settings.instance.liftAnimation) {
+        if (this.settlingGroups.size > 0) this.settlingGroups.clear();
+        this.liftCurrentValue = rawLifted.size > 0 ? 1 : 0;
+      } else {
+        if (rawLifted.size === 0 && this.settlingGroups.size > 0) {
+          liftedGroups = this.settlingGroups;
+        }
+
+        if (liftedGroups.size > 0) {
+          const duration = this.liftTargetValue > this.liftStartValue ? 110 : 120;
+          const rawT = duration > 0 ? Math.min(1, Math.max(0, (performance.now() - this.liftStartTime) / duration)) : 1;
+          const eased = 1 - (1 - rawT) * (1 - rawT) * (1 - rawT);
+          this.liftCurrentValue = this.liftStartValue + (this.liftTargetValue - this.liftStartValue) * eased;
+          if (rawT < 1) {
+            liftAnimating = true;
+          } else if (this.liftTargetValue === 0) {
+            this.settlingGroups.clear();
+            this.liftCurrentValue = 0;
+            this.liftPivotWorld = null;
+            liftedGroups = rawLifted;
+            this.invalidateSceneCache();
+          }
+        } else {
+          this.liftCurrentValue = 0;
+        }
+      }
+
       const isAutoScrolling = Math.abs(this.tdx) >= 1e-6 || Math.abs(this.tdy) >= 1e-6;
       const canUseCache = liftedGroups.size > 0 && !this.rightDown && !isAutoScrolling;
 
@@ -1867,12 +1957,26 @@ class JigsawApp {
         );
         renderer.drawBackgroundLayer(context, this.showImage, this.showBoxBackground);
         PrimitiveRenderer.drawFullscreenTexture(gl, this.sceneCache.colorTexture!, true);
-        renderer.drawDynamicOverlay(context, this.showCutLines, this.showConnections, liftedGroups);
+        renderer.drawDynamicOverlay(
+          context,
+          this.showCutLines,
+          this.showConnections,
+          liftedGroups,
+          this.liftCurrentValue,
+          this.liftPivotWorld
+        );
       } else {
         this.sceneCache.invalidate();
         renderer.drawBackgroundLayer(context, this.showImage, this.showBoxBackground);
         renderer.drawStaticForeground(context, this.showCutLines, liftedGroups, false);
-        renderer.drawDynamicOverlay(context, this.showCutLines, this.showConnections, liftedGroups);
+        renderer.drawDynamicOverlay(
+          context,
+          this.showCutLines,
+          this.showConnections,
+          liftedGroups,
+          this.liftCurrentValue,
+          this.liftPivotWorld
+        );
       }
     } else {
       BackgroundRenderer.drawSurface(gl, width, height);
@@ -1894,6 +1998,10 @@ class JigsawApp {
       PrimitiveRenderer.drawRectangle(gl, screenMVP, c2, x + 1, y + 1, w - 2, h - 2);
       PrimitiveRenderer.drawRectangle(gl, screenMVP, c3, x + 2, y + 2, w - 4, h - 4);
       PrimitiveRenderer.drawRectangle(gl, screenMVP, c2, x - 1, y - 1, w + 2, h + 2);
+    }
+
+    if (liftAnimating) {
+      this.draw();
     }
   }
 }
