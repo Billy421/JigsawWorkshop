@@ -390,8 +390,8 @@ export class JigsawRenderer {
     }
     const woodMul = isWood ? 1.25 : 1.0;
     return {
-      x: Math.min(Math.max(tileSize * 0.015, 1.2 / viewScale), 4.0 / viewScale) * woodMul,
-      y: Math.min(Math.max(tileSize * 0.020, 1.6 / viewScale), 5.2 / viewScale) * woodMul,
+      x: Math.max(tileSize * 0.015, 0.9 / viewScale) * woodMul,
+      y: Math.max(tileSize * 0.020, 1.2 / viewScale) * woodMul,
     };
   }
 
@@ -422,9 +422,9 @@ export class JigsawRenderer {
 
     const gl = context.gl;
     const ext = this.getCutEdgeExtrusion(tileSize, viewScale, tiles[0]?.isWoodFinish ?? false);
-    const offsetX = Math.min(Math.max(tileSize * 0.014, 1.0 / viewScale), 3.5 / viewScale) + ext.x;
-    const offsetY = Math.min(Math.max(tileSize * 0.018, 1.4 / viewScale), 4.5 / viewScale) + ext.y;
-    const blurCssPx = Math.min(Math.max(tileSize * 0.028 * viewScale, 2.0), 5.0);
+    const offsetX = Math.min(Math.max(tileSize * 0.014, 1.0 / viewScale), 12 / viewScale) + ext.x;
+    const offsetY = Math.min(Math.max(tileSize * 0.018, 1.4 / viewScale), 16 / viewScale) + ext.y;
+    const blurCssPx = Math.min(Math.max(tileSize * 0.028 * viewScale, 2.0), 14);
 
     if (PrimitiveRenderer.beginSoftShadowPass(gl, context.viewportWidth, context.viewportHeight)) {
       for (let i = 0; i < tiles.length; i++) {
@@ -465,12 +465,12 @@ export class JigsawRenderer {
     }
     const ext = this.getCutEdgeExtrusion(tileSize, viewScale, isWood);
 
-    const restOffX = Math.min(Math.max(tileSize * 0.014, 1.0 / viewScale), 3.5 / viewScale) + ext.x;
-    const restOffY = Math.min(Math.max(tileSize * 0.018, 1.4 / viewScale), 4.5 / viewScale) + ext.y;
-    const restBlur = Math.min(Math.max(tileSize * 0.028 * viewScale, 2.0), 5.0);
-    const fullOffX = Math.min(Math.max(tileSize * 0.045, 4 / viewScale), 12 / viewScale) + ext.x * 0.5;
-    const fullOffY = Math.min(Math.max(tileSize * 0.065, 6 / viewScale), 16 / viewScale) + ext.y * 0.5;
-    const fullBlur = Math.min(Math.max(tileSize * 0.075 * viewScale, 5), 16);
+    const restOffX = Math.min(Math.max(tileSize * 0.014, 1.0 / viewScale), 12 / viewScale) + ext.x;
+    const restOffY = Math.min(Math.max(tileSize * 0.018, 1.4 / viewScale), 16 / viewScale) + ext.y;
+    const restBlur = Math.min(Math.max(tileSize * 0.028 * viewScale, 2.0), 14);
+    const fullOffX = Math.min(Math.max(tileSize * 0.045, 4 / viewScale), 28 / viewScale) + ext.x * 0.5;
+    const fullOffY = Math.min(Math.max(tileSize * 0.065, 6 / viewScale), 36 / viewScale) + ext.y * 0.5;
+    const fullBlur = Math.min(Math.max(tileSize * 0.075 * viewScale, 5), 24);
 
     const offsetX = restOffX + (fullOffX - restOffX) * f;
     const offsetY = restOffY + (fullOffY - restOffY) * f;

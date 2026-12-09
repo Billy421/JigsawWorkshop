@@ -408,7 +408,7 @@ void main() {
     float shade = (0.78 + 0.34 * ndl) * vertAO;
     FragColor = vec4(clamp(base * shade, 0.0, 1.0), 1.0);
   } else {
-    vec3 base = vec3(0.56, 0.53, 0.48);
+    vec3 base = vec3(0.47, 0.52, 0.48);
     float shade = (0.76 + 0.32 * ndl) * vertAO;
     FragColor = vec4(clamp(base * shade, 0.0, 1.0), 1.0);
   }
