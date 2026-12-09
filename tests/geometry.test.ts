@@ -20,6 +20,8 @@ import {
 } from '../src/core/WhimsyShapes';
 import { Point, rgba } from '../src/core/types';
 import { Tile } from '../src/core/Tile';
+import { intersectPolygonWithConvex, polygonSignedArea } from '../src/core/PolygonClip';
+import { PUZZLE_SHAPES, parseSvgOutline } from '../src/core/PuzzleShapes';
 import { chainBoundaryPolylines } from '../src/core/TileGroup';
 import { PrimitiveRenderer } from '../src/gl/PrimitiveRenderer';
 import {
@@ -773,4 +775,82 @@ test('PrimitiveRenderer.buildGlowPolylineTriangles: real classic tile polygon pr
     const a = data[i + 5];
     assert.ok(a >= 0 && a <= 1, `alpha=${a} out of [0, 1]`);
   }
+});
+
+test('PolygonClip.intersectPolygonWithConvex handles convex, concave split, contained, and disjoint cases', () => {
+  const square: Point[] = [
+    { x: 0, y: 0 },
+    { x: 100, y: 0 },
+    { x: 100, y: 100 },
+    { x: 0, y: 100 },
+  ];
+  const inner: Point[] = [
+    { x: 20, y: 20 },
+    { x: 80, y: 20 },
+    { x: 80, y: 80 },
+    { x: 20, y: 80 },
+  ];
+  const contained = intersectPolygonWithConvex(inner, square);
+  assert.equal(contained.length, 1);
+  assert.ok(Math.abs(polygonSignedArea(contained[0]) - 3600) < 1e-2);
+
+  const disjointClip: Point[] = [
+    { x: 200, y: 0 },
+    { x: 300, y: 0 },
+    { x: 300, y: 100 },
+    { x: 200, y: 100 },
+  ];
+  assert.equal(intersectPolygonWithConvex(square, disjointClip).length, 0);
+
+  // U-shaped concave polygon clipped by a horizontal bar across its two prongs -> 2 components
+  const uShape: Point[] = [
+    { x: 0, y: 0 },
+    { x: 30, y: 0 },
+    { x: 30, y: 60 },
+    { x: 70, y: 60 },
+    { x: 70, y: 0 },
+    { x: 100, y: 0 },
+    { x: 100, y: 100 },
+    { x: 0, y: 100 },
+  ];
+  const topBar: Point[] = [
+    { x: -10, y: 10 },
+    { x: 110, y: 10 },
+    { x: 110, y: 40 },
+    { x: -10, y: 40 },
+  ];
+  const split = intersectPolygonWithConvex(uShape, topBar);
+  assert.equal(split.length, 2);
+  const totalArea = split.reduce((s, p) => s + polygonSignedArea(p), 0);
+  assert.ok(Math.abs(totalArea - 1800) < 1e-2, `expected 1800, got ${totalArea}`);
+});
+
+test('PUZZLE_SHAPES are simple clockwise polygons in [0,1]x[0,1] and parseSvgOutline parses SVG shapes', () => {
+  for (const shape of PUZZLE_SHAPES) {
+    if (shape.id === 'rectangle') {
+      assert.equal(shape.points.length, 0);
+      continue;
+    }
+    assert.ok(shape.points.length >= 4, `${shape.id} must have >= 4 points`);
+    assert.ok(isSimplePolygon(shape.points), `${shape.id} must be a simple non-self-intersecting polygon`);
+    assert.ok(polygonSignedArea(shape.points) > 0.05, `${shape.id} must be clockwise with positive area`);
+    for (const p of shape.points) {
+      assert.ok(p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1, `${shape.id} point out of [0,1]`);
+    }
+  }
+
+  const svgPoly = '<svg viewBox="0 0 100 50"><polygon points="0,0 100,0 100,50 0,50"/></svg>';
+  const resPoly = parseSvgOutline(svgPoly, 'Rect');
+  assert.ok(resPoly.points.length >= 4);
+  assert.ok(Math.abs(resPoly.aspect - 2) < 0.01);
+
+  const svgCircle = '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="40"/></svg>';
+  const resCircle = parseSvgOutline(svgCircle, 'Circle');
+  assert.ok(resCircle.points.length >= 16);
+  assert.ok(Math.abs(resCircle.aspect - 1) < 0.05);
+
+  const svgPath = '<svg viewBox="0 0 100 100"><path d="M 50 10 C 90 10, 90 90, 50 90 C 10 90, 10 10, 50 10 Z"/></svg>';
+  const resPath = parseSvgOutline(svgPath, 'Blob');
+  assert.ok(resPath.points.length >= 8);
+  assert.ok(polygonSignedArea(resPath.points) > 0.1);
 });

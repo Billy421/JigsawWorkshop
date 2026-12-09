@@ -4,6 +4,7 @@ import { BinaryReader, BinaryWriter } from '../src/core/BinaryIO';
 import { Bounds } from '../src/core/Bounds';
 import { buildDieCutBevelMesh } from '../src/core/DieCutBevel';
 import { Jigsaw } from '../src/core/Jigsaw';
+import { getPuzzleShapeById, scaleNormalizedOutline } from '../src/core/PuzzleShapes';
 import { UndoHistory } from '../src/core/UndoHistory';
 import type { TileGroup } from '../src/core/TileGroup';
 import { TilePathMethod, TilePathMethodWoodcut } from '../src/core/TilePathMethod';
@@ -544,6 +545,61 @@ test('Non-star-shaped everyday Whimsy theme builds valid Jigsaw topology and sna
     assert.equal(neighbor.tileGroup.checkMatch(jigsaw), true);
     assert.equal(jigsaw.getTileGroupsLeft(), initialCount - 1);
     assert.equal(whimsy.tileGroup, neighbor.tileGroup);
+  } finally {
+    TilePathMethod.current = prevMethod;
+  }
+});
+
+test('Shaped Woodcut puzzles (circle & concave heart) build valid topology, snap, and round-trip .jgw v3', () => {
+  const prevMethod = TilePathMethod.current;
+  const woodcutMethod = TilePathMethodWoodcut.instance().clone();
+  woodcutMethod._whimsies = false;
+  TilePathMethod.current = woodcutMethod;
+
+  try {
+    for (const shapeId of ['circle', 'heart'] as const) {
+      const shape = getPuzzleShapeById(shapeId)!;
+      assert.ok(shape && shape.points.length >= 3);
+      const fakeCanvas = { width: 600, height: 600 } as unknown as HTMLCanvasElement;
+      const outline = scaleNormalizedOutline(shape.points, 600, 600);
+      const jigsaw = Jigsaw.createNew(`${shapeId}.jpg`, fakeCanvas, 6, 6, false, false, false, outline);
+
+      assert.ok(jigsaw.outline && jigsaw.outline.length === outline.length);
+      const groups = (jigsaw as unknown as { _tileGroups: TileGroup[] })._tileGroups;
+      const allTiles = groups.map((g) => g.tiles[0]);
+      assert.ok(allTiles.length >= 12, `${shapeId}: expected >= 12 tiles, got ${allTiles.length}`);
+
+      let borderEdgeCount = 0;
+      for (const tile of allTiles) {
+        assert.ok(tile.edges && tile.edges.length >= 3);
+        assert.ok(tile.edges.length <= 31, `${shapeId}: tile has ${tile.edges.length} edges (> 31 limit)`);
+        for (const e of tile.edges) {
+          if (e.isBorder) borderEdgeCount++;
+        }
+      }
+      assert.ok(borderEdgeCount > 0, `${shapeId}: expected border edges`);
+
+      // Snap one tile to its neighbor
+      const t0 = allTiles.find((t) => t.getUnconnectedNeighbors().length > 0)!;
+      assert.ok(t0);
+      const nb = t0.getUnconnectedNeighbors()[0];
+      const before = jigsaw.getTileGroupsLeft();
+      nb.setMatrixFromPuzzleMatrix(t0.tileGroup.getPuzzleMatrix());
+      nb.tileGroup.invalidatePuzzleMatrix();
+      assert.equal(nb.tileGroup.checkMatch(jigsaw), true);
+      assert.equal(jigsaw.getTileGroupsLeft(), before - 1);
+
+      // .jgw version 3 round-trip
+      const bytes = jigsaw.serialize();
+      const reader = new BinaryReader(bytes.buffer as ArrayBuffer);
+      assert.equal(reader.readString(), 'Version');
+      assert.equal(reader.readInt32(), 3);
+
+      const restored = Jigsaw.deserialize(`${shapeId}.jgw`, bytes.buffer as ArrayBuffer, fakeCanvas).jigsaw;
+      assert.ok(restored.outline && restored.outline.length === outline.length);
+      assert.equal(restored.totalTiles, jigsaw.totalTiles);
+      assert.equal(restored.getTileGroupsLeft(), jigsaw.getTileGroupsLeft());
+    }
   } finally {
     TilePathMethod.current = prevMethod;
   }

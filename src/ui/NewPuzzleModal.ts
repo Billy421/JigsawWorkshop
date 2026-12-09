@@ -1,6 +1,14 @@
+import {
+  PUZZLE_SHAPES,
+  PuzzleShapeId,
+  computeCropSourceRect,
+  getPuzzleShapeById,
+  parseSvgOutline,
+} from '../core/PuzzleShapes';
 import { Settings } from '../core/Settings';
 import { TilePathMethod, TilePathMethodWoodcut } from '../core/TilePathMethod';
 import { WHIMSY_THEMES, WhimsyThemeId, getWhimsyShapesForTheme } from '../core/WhimsyShapes';
+import { Point } from '../core/types';
 import { getApiKey, hasApiKey, setApiKey } from '../images/ApiKeyStore';
 import {
   evaluateImageSuitability,
@@ -40,6 +48,10 @@ export interface CreatePuzzleRequest {
   ny: number;
   moveToGrid: boolean;
   rotate: boolean;
+  shapeId?: PuzzleShapeId;
+  shapeOutlineNorm?: Point[] | null;
+  shapeAspect?: number;
+  crop?: { zoom: number; panX: number; panY: number } | null;
 }
 
 export type NewPuzzleStartTab = 'local' | 'stock' | 'saved';
@@ -81,6 +93,14 @@ export class NewPuzzleModal {
   private readonly styleSelect = document.getElementById('new-style') as HTMLSelectElement;
   private readonly whimsyThemeField = document.getElementById('new-whimsy-theme-field')!;
   private readonly whimsyThemeSelect = document.getElementById('new-whimsy-theme') as HTMLSelectElement;
+  private readonly shapeField = document.getElementById('new-shape-field')!;
+  private readonly shapeSelect = document.getElementById('new-shape') as HTMLSelectElement;
+  private readonly shapeSvgBtn = document.getElementById('btn-new-shape-svg') as HTMLButtonElement;
+  private readonly shapeSvgInput = document.getElementById('file-shape-svg') as HTMLInputElement;
+  private readonly cropToolbar = document.getElementById('new-crop-toolbar')!;
+  private readonly cropZoomInput = document.getElementById('new-crop-zoom') as HTMLInputElement;
+  private readonly cropZoomLabel = document.getElementById('new-crop-zoom-label')!;
+  private readonly cropResetBtn = document.getElementById('btn-new-crop-reset') as HTMLButtonElement;
   private readonly styleEditBtn = document.getElementById('btn-new-style-edit') as HTMLButtonElement;
   private readonly rerollBtn = document.getElementById('btn-new-reroll') as HTMLButtonElement;
   private readonly piecesPreviewCanvas = document.getElementById('new-pieces-preview-canvas') as HTMLCanvasElement;
@@ -122,6 +142,16 @@ export class NewPuzzleModal {
   private previewShapeSeed = 12345;
   private previewPositionSeed = DEFAULT_POSITION_SEED;
   private previewRotationSeed = DEFAULT_ROTATION_SEED;
+  private selectedShapeId: PuzzleShapeId = 'rectangle';
+  private customSvgShape: { name: string; points: Point[]; aspect: number } | null = null;
+  private cropZoom = 1;
+  private cropPanX = 0;
+  private cropPanY = 0;
+  private cropDragging = false;
+  private cropDragStartX = 0;
+  private cropDragStartY = 0;
+  private cropDragStartPanX = 0;
+  private cropDragStartPanY = 0;
 
   constructor(
     private readonly repo: PuzzleRepository,
@@ -131,7 +161,67 @@ export class NewPuzzleModal {
   ) {
     this.initEvents();
     this.populateWhimsyThemes();
+    this.populateShapes();
     this.syncStockSourceUI();
+  }
+
+  private populateShapes(): void {
+    this.shapeSelect.innerHTML = '';
+    for (const s of PUZZLE_SHAPES) {
+      const opt = document.createElement('option');
+      opt.value = s.id;
+      opt.textContent = `${s.icon} ${s.name}`;
+      this.shapeSelect.appendChild(opt);
+    }
+    if (this.customSvgShape) {
+      const opt = document.createElement('option');
+      opt.value = 'custom-svg';
+      opt.textContent = `📐 ${this.customSvgShape.name}`;
+      this.shapeSelect.appendChild(opt);
+    }
+    this.shapeSelect.value = this.selectedShapeId;
+    this.syncShapeUI();
+  }
+
+  private getActiveShapeSpec(): { id: PuzzleShapeId; points: Point[] | null; aspect: number } {
+    if (!(TilePathMethod.current instanceof TilePathMethodWoodcut)) {
+      return { id: 'rectangle', points: null, aspect: this.pendingAspect };
+    }
+    if (this.selectedShapeId === 'custom-svg' && this.customSvgShape) {
+      return {
+        id: 'custom-svg',
+        points: this.customSvgShape.points,
+        aspect: this.customSvgShape.aspect,
+      };
+    }
+    const def = getPuzzleShapeById(this.selectedShapeId);
+    if (!def || def.id === 'rectangle' || def.points.length < 3) {
+      return { id: 'rectangle', points: null, aspect: this.pendingAspect };
+    }
+    return {
+      id: def.id,
+      points: def.points.map((p) => ({ x: p.x, y: p.y })),
+      aspect: def.aspect,
+    };
+  }
+
+  private syncShapeUI(): void {
+    const isWoodcut = TilePathMethod.current instanceof TilePathMethodWoodcut;
+    this.shapeField.classList.toggle('hidden', !isWoodcut);
+    const active = this.getActiveShapeSpec();
+    const hasCustomShape = isWoodcut && active.id !== 'rectangle' && Boolean(active.points);
+    this.cropToolbar.classList.toggle('hidden', !hasCustomShape);
+    this.previewCanvas.classList.toggle('crop-active', hasCustomShape);
+    this.cropZoomInput.value = String(this.cropZoom);
+    this.cropZoomLabel.textContent = `${Math.round(this.cropZoom * 100)} %`;
+  }
+
+  private resetCrop(): void {
+    this.cropZoom = 1;
+    this.cropPanX = 0;
+    this.cropPanY = 0;
+    this.syncShapeUI();
+    this.updateConfigUI();
   }
 
   private populateWhimsyThemes(): void {
@@ -152,6 +242,7 @@ export class NewPuzzleModal {
     if (isWhimsy) {
       this.whimsyThemeSelect.value = m._whimsyTheme;
     }
+    this.syncShapeUI();
   }
 
   public populateStyles(): void {
@@ -232,6 +323,9 @@ export class NewPuzzleModal {
     const img = await blobToImage(stored.blob);
     this.pendingStoredImage = stored;
     this.pendingImageEl = img;
+    this.cropZoom = 1;
+    this.cropPanX = 0;
+    this.cropPanY = 0;
 
     const iw = img.naturalWidth || img.width;
     const ih = img.naturalHeight || img.height;
@@ -461,6 +555,113 @@ export class NewPuzzleModal {
       },
       { passive: false }
     );
+
+    const applySelectedShape = () => {
+      this.selectedShapeId = this.shapeSelect.value as PuzzleShapeId;
+      this.resetCrop();
+    };
+    this.shapeSelect.addEventListener('change', applySelectedShape);
+    this.shapeSelect.addEventListener(
+      'wheel',
+      (e) => {
+        if (e.deltaY === 0 || this.shapeSelect.options.length === 0) return;
+        e.preventDefault();
+        const dir = e.deltaY > 0 ? 1 : -1;
+        const nextIdx = Math.max(
+          0,
+          Math.min(this.shapeSelect.options.length - 1, this.shapeSelect.selectedIndex + dir)
+        );
+        if (nextIdx !== this.shapeSelect.selectedIndex) {
+          this.shapeSelect.selectedIndex = nextIdx;
+          applySelectedShape();
+        }
+      },
+      { passive: false }
+    );
+
+    this.shapeSvgBtn.addEventListener('click', () => {
+      this.shapeSvgInput.value = '';
+      this.shapeSvgInput.click();
+    });
+    this.shapeSvgInput.addEventListener('change', async () => {
+      const file = this.shapeSvgInput.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const parsed = parseSvgOutline(text, file.name.replace(/\.[^.]+$/, ''));
+        this.customSvgShape = parsed;
+        this.selectedShapeId = 'custom-svg';
+        this.populateShapes();
+        this.resetCrop();
+      } catch (err) {
+        alert('SVG-Kontur konnte nicht geladen werden: ' + (err as Error).message);
+      }
+    });
+
+    this.cropZoomInput.addEventListener('input', () => {
+      this.cropZoom = Math.max(1, Math.min(4, parseFloat(this.cropZoomInput.value) || 1));
+      this.cropZoomLabel.textContent = `${Math.round(this.cropZoom * 100)} %`;
+      this.updateConfigUI();
+    });
+    this.cropResetBtn.addEventListener('click', () => this.resetCrop());
+
+    this.previewCanvas.addEventListener('pointerdown', (e) => {
+      const active = this.getActiveShapeSpec();
+      if (!active.points || !this.pendingImageEl) return;
+      this.cropDragging = true;
+      this.cropDragStartX = e.clientX;
+      this.cropDragStartY = e.clientY;
+      this.cropDragStartPanX = this.cropPanX;
+      this.cropDragStartPanY = this.cropPanY;
+      this.previewCanvas.classList.add('dragging');
+      this.previewCanvas.setPointerCapture(e.pointerId);
+    });
+    this.previewCanvas.addEventListener('pointermove', (e) => {
+      if (!this.cropDragging || !this.pendingImageEl) return;
+      const active = this.getActiveShapeSpec();
+      if (!active.points) return;
+      const iw = this.pendingImageEl.naturalWidth || this.pendingImageEl.width;
+      const ih = this.pendingImageEl.naturalHeight || this.pendingImageEl.height;
+      const crop = computeCropSourceRect(iw, ih, active.aspect, this.cropZoom, this.cropPanX, this.cropPanY);
+      const pad = 12;
+      const maxW = this.previewCanvas.width - pad * 2;
+      const maxH = this.previewCanvas.height - pad * 2;
+      const boxW = maxW / maxH >= active.aspect ? maxH * active.aspect : maxW;
+      const scale = boxW / (crop.sw || 1);
+
+      const dxScreen = e.clientX - this.cropDragStartX;
+      const dyScreen = e.clientY - this.cropDragStartY;
+      const rect = this.previewCanvas.getBoundingClientRect();
+      const canvasScaleX = this.previewCanvas.width / (rect.width || this.previewCanvas.width);
+      const canvasScaleY = this.previewCanvas.height / (rect.height || this.previewCanvas.height);
+
+      const dxImg = (dxScreen * canvasScaleX) / (scale || 1);
+      const dyImg = (dyScreen * canvasScaleY) / (scale || 1);
+      this.cropPanX = crop.maxPanX > 0.5 ? Math.max(-1, Math.min(1, this.cropDragStartPanX - dxImg / crop.maxPanX)) : 0;
+      this.cropPanY = crop.maxPanY > 0.5 ? Math.max(-1, Math.min(1, this.cropDragStartPanY - dyImg / crop.maxPanY)) : 0;
+      this.drawPreview(this.getGrid().nx, this.getGrid().ny);
+    });
+    const endCropDrag = () => {
+      if (!this.cropDragging) return;
+      this.cropDragging = false;
+      this.previewCanvas.classList.remove('dragging');
+    };
+    this.previewCanvas.addEventListener('pointerup', endCropDrag);
+    this.previewCanvas.addEventListener('pointercancel', endCropDrag);
+    this.previewCanvas.addEventListener(
+      'wheel',
+      (e) => {
+        const active = this.getActiveShapeSpec();
+        if (!active.points || e.deltaY === 0) return;
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+        this.cropZoom = Math.max(1, Math.min(4, Number((this.cropZoom * factor).toFixed(2))));
+        this.cropZoomInput.value = String(this.cropZoom);
+        this.cropZoomLabel.textContent = `${Math.round(this.cropZoom * 100)} %`;
+        this.updateConfigUI();
+      },
+      { passive: false }
+    );
     this.gridInput.addEventListener('change', () => {
       Settings.instance.moveTilesToGrid = this.gridInput.checked;
       this.drawPiecesPreview();
@@ -499,6 +700,7 @@ export class NewPuzzleModal {
         if (style) TilePathMethod.current = style.method;
       }
 
+      const activeShape = this.getActiveShapeSpec();
       const title = this.titleInput.value.trim() || this.pendingStoredImage.fileName.replace(/\.[^.]+$/, '');
       this.createBtn.disabled = true;
       try {
@@ -510,6 +712,12 @@ export class NewPuzzleModal {
           ny,
           moveToGrid,
           rotate,
+          shapeId: activeShape.id,
+          shapeOutlineNorm: activeShape.points,
+          shapeAspect: activeShape.aspect,
+          crop: activeShape.points
+            ? { zoom: this.cropZoom, panX: this.cropPanX, panY: this.cropPanY }
+            : null,
         });
         this.close();
       } finally {
@@ -1185,6 +1393,13 @@ export class NewPuzzleModal {
 
   private getGrid(): { nx: number; ny: number } {
     const val = parseInt(this.piecesInput.value, 10) || 2;
+    const active = this.getActiveShapeSpec();
+    if (active.points) {
+      if (active.aspect >= 1) {
+        return { nx: Math.max(2, Math.floor(val * active.aspect + 0.5)), ny: val };
+      }
+      return { nx: val, ny: Math.max(2, Math.floor(val / Math.max(0.25, active.aspect) + 0.5)) };
+    }
     if (this.pendingWidthGreaterHeight) {
       return { nx: Math.floor(val * this.pendingAspect + 0.5), ny: val };
     }
@@ -1197,22 +1412,30 @@ export class NewPuzzleModal {
     const total = nx * ny;
     const iw = this.pendingImageEl.naturalWidth || this.pendingImageEl.width;
     const ih = this.pendingImageEl.naturalHeight || this.pendingImageEl.height;
-    const rx = Math.floor(iw / nx);
-    const ry = Math.floor(ih / ny);
+    const active = this.getActiveShapeSpec();
+    let effW = iw;
+    let effH = ih;
+    if (active.points) {
+      const crop = computeCropSourceRect(iw, ih, active.aspect, this.cropZoom, this.cropPanX, this.cropPanY);
+      effW = Math.max(1, Math.round(crop.sw));
+      effH = Math.max(1, Math.round(crop.sh));
+    }
+    const rx = Math.floor(effW / nx);
+    const ry = Math.floor(effH / ny);
     const r = Math.min(rx, ry);
 
-    this.countLabel.textContent = `${nx} × ${ny} = ${total}`;
+    this.countLabel.textContent = active.points ? `ca. ${total} Teile` : `${nx} × ${ny} = ${total}`;
 
     this.resInfo.classList.remove('res-good', 'res-medium', 'res-low');
     if (r < Settings.instance.mediumPieceResolution) {
       this.resInfo.classList.add('res-low');
-      this.resInfo.innerHTML = `<b>${rx} × ${ry} px/Teil</b> (${iw}×${ih} px)<br/>⚠ Bildauflösung für diese Teileanzahl unzureichend`;
+      this.resInfo.innerHTML = `<b>${rx} × ${ry} px/Teil</b> (${effW}×${effH} px)<br/>⚠ Bildauflösung für diese Teileanzahl unzureichend`;
     } else if (r < Settings.instance.goodPieceResolution) {
       this.resInfo.classList.add('res-medium');
-      this.resInfo.innerHTML = `<b>${rx} × ${ry} px/Teil</b> (${iw}×${ih} px)<br/>Mittlere Auflösung`;
+      this.resInfo.innerHTML = `<b>${rx} × ${ry} px/Teil</b> (${effW}×${effH} px)<br/>Mittlere Auflösung`;
     } else {
       this.resInfo.classList.add('res-good');
-      this.resInfo.innerHTML = `<b>${rx} × ${ry} px/Teil</b> (${iw}×${ih} px)<br/>Gute Auflösung`;
+      this.resInfo.innerHTML = `<b>${rx} × ${ry} px/Teil</b> (${effW}×${effH} px)<br/>Gute Auflösung`;
     }
 
     this.drawPreview(nx, ny);
@@ -1246,8 +1469,67 @@ export class NewPuzzleModal {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     if (!this.pendingImageEl) return;
 
-    const iw = this.pendingImageEl.naturalWidth;
-    const ih = this.pendingImageEl.naturalHeight;
+    const iw = this.pendingImageEl.naturalWidth || this.pendingImageEl.width;
+    const ih = this.pendingImageEl.naturalHeight || this.pendingImageEl.height;
+    const active = this.getActiveShapeSpec();
+
+    if (active.points && active.points.length >= 3) {
+      const pad = 12;
+      const maxW = canvas.width - pad * 2;
+      const maxH = canvas.height - pad * 2;
+      let boxW: number;
+      let boxH: number;
+      if (maxW / maxH >= active.aspect) {
+        boxH = maxH;
+        boxW = maxH * active.aspect;
+      } else {
+        boxW = maxW;
+        boxH = maxW / active.aspect;
+      }
+      const boxX = (canvas.width - boxW) * 0.5;
+      const boxY = (canvas.height - boxH) * 0.5;
+
+      const crop = computeCropSourceRect(iw, ih, active.aspect, this.cropZoom, this.cropPanX, this.cropPanY);
+      const scale = boxW / (crop.sw || 1);
+      const imgX = boxX - crop.sx * scale;
+      const imgY = boxY - crop.sy * scale;
+      const imgW = iw * scale;
+      const imgH = ih * scale;
+
+      ctx.save();
+      ctx.globalAlpha = 0.28;
+      ctx.drawImage(this.pendingImageEl, imgX, imgY, imgW, imgH);
+      ctx.restore();
+
+      ctx.save();
+      ctx.beginPath();
+      active.points.forEach((p, idx) => {
+        const px = boxX + p.x * boxW;
+        const py = boxY + p.y * boxH;
+        if (idx === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+      ctx.clip();
+      ctx.drawImage(this.pendingImageEl, imgX, imgY, imgW, imgH);
+      ctx.restore();
+
+      ctx.save();
+      ctx.beginPath();
+      active.points.forEach((p, idx) => {
+        const px = boxX + p.x * boxW;
+        const py = boxY + p.y * boxH;
+        if (idx === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
     const scale = Math.min(canvas.width / iw, canvas.height / ih);
     const dw = iw * scale;
     const dh = ih * scale;

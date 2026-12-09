@@ -259,6 +259,7 @@
     <input type="file" id="file-import-puzzle" accept=".jgwz,.jgw,image/*" multiple hidden />
     <input type="file" id="file-jgw-image" accept="image/*" hidden />
     <input type="file" id="file-jpt" accept=".jpt,.xml" hidden />
+    <input type="file" id="file-shape-svg" accept=".svg,image/svg+xml" hidden />
 
     <!-- New Puzzle Modal -->
     <div id="modal-new" class="modal hidden">
@@ -345,6 +346,15 @@
             <div class="new-puzzle-grid">
               <div class="preview-box">
                 <canvas id="new-preview-canvas" width="480" height="330"></canvas>
+                <div id="new-crop-toolbar" class="crop-toolbar hidden">
+                  <div class="crop-toolbar-row">
+                    <label for="new-crop-zoom">Zoom</label>
+                    <input type="range" id="new-crop-zoom" min="1" max="4" step="0.02" value="1" />
+                    <span id="new-crop-zoom-label" class="crop-zoom-label">100 %</span>
+                    <button type="button" id="btn-new-crop-reset" class="btn btn-xs">Zurücksetzen</button>
+                  </div>
+                  <div class="crop-hint">Ziehen zum Verschieben · Mausrad zum Zoomen</div>
+                </div>
                 <div id="new-attribution" class="attribution-bar hidden"></div>
               </div>
               <div class="form-col">
@@ -358,6 +368,13 @@
                 <div id="new-whimsy-theme-field" class="field hidden">
                   <span>Whimsy-Thema</span>
                   <select id="new-whimsy-theme"></select>
+                </div>
+                <div id="new-shape-field" class="field hidden">
+                  <span>Außenform (Holzschnitt)</span>
+                  <div class="style-row">
+                    <select id="new-shape"></select>
+                    <button type="button" id="btn-new-shape-svg" class="btn" title="Eigene Außenkontur als SVG laden">SVG…</button>
+                  </div>
                 </div>
                 <div class="pieces-preview-wrap">
                   <div class="pieces-preview-header">

@@ -23,11 +23,12 @@ export function buildNewJigsawData(
   ny: number,
   moveToGrid = true,
   rotate = true,
-  shuffle = true
+  shuffle = true,
+  outline?: Point[] | null
 ): JigsawInitData {
   const method = TilePathMethod.current;
-  if (method instanceof TilePathMethodWoodcut && method._whimsies) {
-    return buildWhimsyJigsawData(name, image, nx, ny, method, moveToGrid, rotate, shuffle);
+  if ((method instanceof TilePathMethodWoodcut && method._whimsies) || (outline && outline.length >= 3)) {
+    return buildWhimsyJigsawData(name, image, nx, ny, method, moveToGrid, rotate, shuffle, outline);
   }
   const actualNy = ny <= 0 ? Math.max(1, Math.trunc((nx * image.height) / image.width)) : ny;
   const w = Math.trunc(image.width / nx);

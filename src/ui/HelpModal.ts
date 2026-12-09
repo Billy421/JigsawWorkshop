@@ -48,6 +48,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
         bullets: [
           'Name: Vergib einen beliebigen Titel für deine Bibliothek.',
           'Stil / Form: Wähle eine der integrierten Stanzformen (z. B. Ravensburger, Schmidt, Wentworth, Whimsies, Octagon, Triangles) und prüfe die Live-Teile-Vorschau. Bei aktiven Whimsies kannst du zusätzlich ein Whimsy-Thema pro Puzzle wählen (Gemischt, Natur & Wald, Meer & Küste, Tiere, Himmel & Kosmos, Märchen & Magie, Jahreszeiten & Feste, Musik & Alltag). Mit „↻ Neu“ würfelst du neue Beispielformen, Positionen und Drehwinkel, mit „Form…“ passt du die Stanzform im Editor an.',
+          'Außenform (Holzschnitt): Bei Holzschnitt-Stilen (Woodcut, Wentworth, Liberty, Whimsies) kannst du zusätzlich eine besondere Außenform wählen (z. B. Kreis, Oval, Herz, Stern, Eule, Bär, Schmetterling, Tannenbaum, Mondsichel) oder über „SVG…“ eine eigene geschlossene .svg-Kontur laden. Im interaktiven Ausschnitt-Editor lässt sich das Motiv per Ziehen und Mausrad/Zoom-Regler exakt in die Form einpassen; das optionale Vorschaubild auf dem Tisch wird ebenfalls auf die gewählte Kontur geclippt.',
           'Teileanzahl: Stelle per Schieberegler die gewünschte Größe ein. Die Auflösungsanzeige informiert dich, ob die Bildschärfe für die gewählte Teilezahl ausreicht.',
           'Optionen: „Im Raster anordnen“ legt die Teile ordentlich nebeneinander statt auf einen Haufen; „Teile zufällig drehen“ erhöht den Schwierigkeitsgrad.',
         ],
@@ -253,7 +254,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     icon: '🧩',
     title: 'Stanzformen & Extras',
     subtitle: 'Form-Editor, .jpt-Vorlagen und erweiterte Optionen',
-    keywords: ['stanzform', 'stil', 'editor', 'jpt', 'classic', 'woodcut', 'one point', 'wentworth', 'liberty', 'whimsies', 'whimsy-thema', 'thema', 'figurenteile', 'voronoi', 'holzschnitt', 'vorlage', 'einfach', 'erweitert', 'verbund', '2x2', '3x3', 'cheat', 'hinweis', 'ränder', 'ausrichten', 'farben', 'perf', 'debug', 'bounds', 'unterlage', 'hintergrund', 'filz', 'holz', 'leinen', 'vignette', 'kontaktschatten', 'schatten', 'lift', 'animation', 'schnittkanten', 'teiledicke', 'kontrast'],
+    keywords: ['stanzform', 'stil', 'editor', 'jpt', 'svg', 'außenform', 'silhouetten', 'ausschnitt', 'classic', 'woodcut', 'one point', 'wentworth', 'liberty', 'whimsies', 'whimsy-thema', 'thema', 'figurenteile', 'voronoi', 'holzschnitt', 'vorlage', 'einfach', 'erweitert', 'verbund', '2x2', '3x3', 'cheat', 'hinweis', 'ränder', 'ausrichten', 'farben', 'perf', 'debug', 'bounds', 'unterlage', 'hintergrund', 'filz', 'holz', 'leinen', 'vignette', 'kontaktschatten', 'schatten', 'lift', 'animation', 'schnittkanten', 'teiledicke', 'kontrast'],
     blocks: [
       {
         heading: 'Stanzform-Editor (.jpt)',

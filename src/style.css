@@ -1513,6 +1513,56 @@ html, body, #app {
   max-width: 100%;
 }
 
+.preview-box canvas.crop-active {
+  cursor: grab;
+  touch-action: none;
+}
+
+.preview-box canvas.crop-active.dragging {
+  cursor: grabbing;
+}
+
+.crop-toolbar {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.crop-toolbar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.crop-toolbar-row label {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.crop-toolbar-row input[type="range"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.crop-zoom-label {
+  min-width: 44px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.crop-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
 .preview-actions {
   display: flex;
   flex-wrap: wrap;

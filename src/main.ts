@@ -12,6 +12,7 @@ import { Sound } from './core/Sound';
 import { Tile } from './core/Tile';
 import { TileGroup } from './core/TileGroup';
 import { UndoHistory } from './core/UndoHistory';
+import { computeCropSourceRect, scaleNormalizedOutline } from './core/PuzzleShapes';
 import { hasUrlOption } from './core/UrlOptions';
 import { TilePathMethod } from './core/TilePathMethod';
 import {
@@ -426,7 +427,52 @@ class JigsawApp {
   private async createAndStorePuzzle(req: CreatePuzzleRequest): Promise<void> {
     await this.autoSave.flush();
 
-    const canvasImg = resizeImageIfTooBig(req.imgElement, this.maxTextureSize);
+    let storedImage = req.storedImage;
+    let canvasImg: HTMLCanvasElement;
+    let outline: Point[] | null = null;
+
+    if (req.shapeOutlineNorm && req.shapeOutlineNorm.length >= 3) {
+      const iw = req.imgElement.naturalWidth || req.imgElement.width;
+      const ih = req.imgElement.naturalHeight || req.imgElement.height;
+      const aspect = req.shapeAspect ?? iw / (ih || 1);
+      const crop = req.crop ?? { zoom: 1, panX: 0, panY: 0 };
+      const src = computeCropSourceRect(iw, ih, aspect, crop.zoom, crop.panX, crop.panY);
+
+      let outW = Math.max(64, Math.round(src.sw));
+      let outH = Math.max(64, Math.round(src.sh));
+      if (outW > this.maxTextureSize || outH > this.maxTextureSize) {
+        const s = Math.min(this.maxTextureSize / outW, this.maxTextureSize / outH);
+        outW = Math.max(64, Math.round(outW * s));
+        outH = Math.max(64, Math.round(outH * s));
+      }
+
+      canvasImg = document.createElement('canvas');
+      canvasImg.width = outW;
+      canvasImg.height = outH;
+      const ctx = canvasImg.getContext('2d')!;
+      ctx.drawImage(req.imgElement, src.sx, src.sy, src.sw, src.sh, 0, 0, outW, outH);
+
+      const croppedBlob = await new Promise<Blob>((resolve, reject) => {
+        canvasImg.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error('Ausschnitt konnte nicht kodiert werden.'))),
+          'image/jpeg',
+          0.92
+        );
+      });
+      const baseTitle = sanitizeFileName(req.title, 'puzzle');
+      const cropFileName = `${baseTitle}-${req.shapeId ?? 'shape'}.jpg`;
+      const prepared = await prepareImageForStorage(
+        croppedBlob,
+        cropFileName,
+        this.maxTextureSize,
+        req.storedImage.attribution
+      );
+      storedImage = await this.repo.saveImage(prepared);
+      outline = scaleNormalizedOutline(req.shapeOutlineNorm, canvasImg.width, canvasImg.height);
+    } else {
+      canvasImg = resizeImageIfTooBig(req.imgElement, this.maxTextureSize);
+    }
+
     if (Settings.instance.autoContrastBackground) {
       const { presetId } = recommendBackgroundPresetForImage(canvasImg);
       Settings.instance.backgroundPreset = presetId;
@@ -435,13 +481,14 @@ class JigsawApp {
     const jgwName = `${sanitizeFileName(req.title, 'puzzle')}.jgw`;
     TilePathMethod.newRandom();
     const jigsaw = Jigsaw.createNew(
-      req.storedImage.fileName,
+      storedImage.fileName,
       canvasImg,
       req.nx,
       req.ny,
       req.moveToGrid,
       req.rotate,
-      true
+      true,
+      outline
     );
     jigsaw.filename = jgwName;
 
@@ -453,7 +500,7 @@ class JigsawApp {
       id: puzzleId,
       title: req.title,
       jgwFileName: jgwName,
-      imageId: req.storedImage.id,
+      imageId: storedImage.id,
       nx: jigsaw.nx,
       ny: jigsaw.ny,
       totalTiles,
@@ -461,12 +508,12 @@ class JigsawApp {
       progress: calculateProgress(totalTiles, groupsLeft),
       createdAt: now,
       updatedAt: now,
-      attribution: req.storedImage.attribution,
+      attribution: storedImage.attribution,
     };
 
     this.currentPuzzleId = puzzleId;
     this.currentPuzzleMeta = meta;
-    this.currentStoredImage = req.storedImage;
+    this.currentStoredImage = storedImage;
     this.setJigsaw(jigsaw);
 
     const bytes = jigsaw.serialize();

@@ -1,5 +1,6 @@
 import { Box } from './Box';
 import type { JigsawInitData } from './Jigsaw';
+import { distanceToPolygonBoundary, intersectPolygonWithConvex, pointInPolygon as polyContainsPoint } from './PolygonClip';
 import { Tile, TileEdge } from './Tile';
 import { TileGroup } from './TileGroup';
 import { TilePathMethod, TilePathMethodWoodcut } from './TilePathMethod';
@@ -463,11 +464,15 @@ function generateWhimsyLayout(
   W: number,
   H: number,
   targetCount: number,
-  method: TilePathMethod
+  method: TilePathMethod,
+  outline?: readonly Point[] | null
 ): { cells: RawCell[]; cellSize: number; voronoiCorners: Point[] } {
-  const cellSize = Math.sqrt((W * H) / Math.max(4, targetCount));
+  const activeOutline = outline && outline.length >= 3 ? outline : null;
+  const outlineArea = activeOutline ? Math.abs(polygonSignedArea(activeOutline)) : W * H;
+  const cellSize = Math.sqrt(outlineArea / Math.max(4, targetCount));
   const targetArea = cellSize * cellSize;
-  const whimsyCount = Math.max(1, Math.min(12, Math.floor(targetCount / 22)));
+  const wantsWhimsies = method instanceof TilePathMethodWoodcut ? method._whimsies : true;
+  const whimsyCount = wantsWhimsies ? Math.max(1, Math.min(12, Math.floor(targetCount / 22))) : 0;
   const R =
     targetCount < 16
       ? Math.min(cellSize * 0.72, Math.min(W, H) * 0.23)
@@ -494,6 +499,13 @@ function generateWhimsyLayout(
         whimsyCount === 1 && attempt === 0
           ? H * (0.45 + TilePathMethod.r(0, 0.1))
           : TilePathMethod.r(margin, Math.max(margin + 1, H - margin));
+      if (
+        activeOutline &&
+        (!polyContainsPoint({ x: cx, y: cy }, activeOutline) ||
+          distanceToPolygonBoundary({ x: cx, y: cy }, activeOutline) < R * 1.15)
+      ) {
+        continue;
+      }
       const minDist = Math.max(R * 3.3, cellSize * 2.6);
       if (whimsies.every((w) => Math.hypot(w.cx - cx, w.cy - cy) >= minDist)) {
         const shape = pool[k % pool.length];
@@ -520,6 +532,7 @@ function generateWhimsyLayout(
       const rr = R * 2.15 * TilePathMethod.r(0.96, 1.04);
       const sx = Math.max(cellSize * 0.15, Math.min(W - cellSize * 0.15, w.cx + Math.cos(a) * rr));
       const sy = Math.max(cellSize * 0.15, Math.min(H - cellSize * 0.15, w.cy + Math.sin(a) * rr));
+      if (activeOutline && !polyContainsPoint({ x: sx, y: sy }, activeOutline)) continue;
       if (sites.every((s) => Math.hypot(s.x - sx, s.y - sy) >= cellSize * 0.55)) {
         sites.push({ x: sx, y: sy, fixed: true, whimsyIdx: -1 });
       }
@@ -536,29 +549,68 @@ function generateWhimsyLayout(
     for (let gx = 0; gx < cols; gx++) {
       const sx = Math.max(4, Math.min(W - 4, (gx + 0.5 + TilePathMethod.rpm(0, 0.45 * jitterStrength)) * stepX));
       const sy = Math.max(4, Math.min(H - 4, (gy + 0.5 + TilePathMethod.rpm(0, 0.45 * jitterStrength)) * stepY));
+      if (
+        activeOutline &&
+        (!polyContainsPoint({ x: sx, y: sy }, activeOutline) ||
+          distanceToPolygonBoundary({ x: sx, y: sy }, activeOutline) < cellSize * 0.1)
+      ) {
+        continue;
+      }
       if (whimsies.some((w) => Math.hypot(w.cx - sx, w.cy - sy) < R * 1.9)) continue;
       if (sites.some((s) => Math.hypot(s.x - sx, s.y - sy) < cellSize * 0.62)) continue;
       sites.push({ x: sx, y: sy, fixed: false, whimsyIdx: -1 });
     }
   }
 
+  if (activeOutline && sites.length < 4) {
+    for (let gy = 0; gy < rows * 2; gy++) {
+      for (let gx = 0; gx < cols * 2; gx++) {
+        const sx = ((gx + 0.5) * W) / (cols * 2);
+        const sy = ((gy + 0.5) * H) / (rows * 2);
+        if (!polyContainsPoint({ x: sx, y: sy }, activeOutline)) continue;
+        if (sites.some((s) => Math.hypot(s.x - sx, s.y - sy) < cellSize * 0.35)) continue;
+        sites.push({ x: sx, y: sy, fixed: false, whimsyIdx: -1 });
+      }
+    }
+  }
+
+  const computeVoronoiConvex = (idx: number): Point[] => {
+    const s = sites[idx];
+    let poly: Point[] = [
+      { x: 0, y: 0 },
+      { x: W, y: 0 },
+      { x: W, y: H },
+      { x: 0, y: H },
+    ];
+    for (let j = 0; j < sites.length; j++) {
+      if (j !== idx) {
+        poly = clipPolygonHalfPlane(poly, s.x, s.y, sites[j].x, sites[j].y);
+        if (poly.length < 3) break;
+      }
+    }
+    const clean = deduplicateQuantized(poly);
+    if (clean.length >= 3 && polygonSignedArea(clean) < 0) clean.reverse();
+    return clean;
+  };
+
   const computeCells = (): Point[][] =>
     sites.map((s, idx) => {
-      let poly: Point[] = [
-        { x: 0, y: 0 },
-        { x: W, y: 0 },
-        { x: W, y: H },
-        { x: 0, y: H },
-      ];
-      for (let j = 0; j < sites.length; j++) {
-        if (j !== idx) {
-          poly = clipPolygonHalfPlane(poly, s.x, s.y, sites[j].x, sites[j].y);
-          if (poly.length < 3) break;
+      const clean = computeVoronoiConvex(idx);
+      if (!activeOutline || clean.length < 3) return clean;
+      const comps = intersectPolygonWithConvex(activeOutline, clean);
+      if (comps.length === 0) return [];
+      let best = comps[0];
+      let bestScore = -1;
+      for (const comp of comps) {
+        const containsSite = polyContainsPoint({ x: s.x, y: s.y }, comp) ? 1 : 0;
+        const area = Math.abs(polygonSignedArea(comp));
+        const score = containsSite * 1e12 + area;
+        if (score > bestScore) {
+          bestScore = score;
+          best = comp;
         }
       }
-      const clean = deduplicateQuantized(poly);
-      if (clean.length >= 3 && polygonSignedArea(clean) < 0) clean.reverse();
-      return clean;
+      return best;
     });
 
   const runLloydPasses = (passes: number) => {
@@ -569,6 +621,7 @@ function generateWhimsyLayout(
         const c = polygonCentroid(relaxed[i]);
         const nx = Math.max(4, Math.min(W - 4, sites[i].x * 0.2 + c.x * 0.8));
         const ny = Math.max(4, Math.min(H - 4, sites[i].y * 0.2 + c.y * 0.8));
+        if (activeOutline && !polyContainsPoint({ x: nx, y: ny }, activeOutline)) continue;
         if (!whimsies.some((w) => Math.hypot(w.cx - nx, w.cy - ny) < R * 1.75)) {
           sites[i].x = nx;
           sites[i].y = ny;
@@ -594,14 +647,11 @@ function generateWhimsyLayout(
   });
   runLloydPasses(2);
 
-  const finalPolys = computeCells();
   const cells: RawCell[] = [];
   const cornerMap = new Map<string, Point>();
 
-  for (let i = 0; i < sites.length; i++) {
-    const poly = finalPolys[i];
-    if (poly.length < 3) continue;
-
+  const addPolygonCell = (poly: Point[], whimsyIdx: number) => {
+    if (poly.length < 3) return;
     for (const v of poly) {
       if (v.x > 0.05 && v.x < W - 0.05 && v.y > 0.05 && v.y < H - 0.05) {
         const k = qKey(v);
@@ -609,8 +659,8 @@ function generateWhimsyLayout(
       }
     }
 
-    if (sites[i].whimsyIdx >= 0) {
-      const w = whimsies[sites[i].whimsyIdx];
+    if (whimsyIdx >= 0) {
+      const w = whimsies[whimsyIdx];
       let maxRatio = 0;
       for (const p of w.points) {
         const dx = p.x - w.cx;
@@ -634,11 +684,11 @@ function generateWhimsyLayout(
           isWhimsy: false,
           edges: poly.map((v, j) => {
             const nxt = poly[(j + 1) % M];
-            const border = isOnImageBorder(v, nxt, W, H);
+            const border = !activeOutline && isOnImageBorder(v, nxt, W, H);
             return { pts: [v, nxt], isBorder: border, canDecorate: !border, neighborCell: -1, neighborEdge: -1 };
           }),
         });
-        continue;
+        return;
       }
 
       const arcs: Point[][] = [];
@@ -744,7 +794,7 @@ function generateWhimsyLayout(
         for (const j of g.indices) {
           const v1 = poly[j];
           const v2 = poly[(j + 1) % M];
-          const outerBorder = isOnImageBorder(v1, v2, W, H);
+          const outerBorder = !activeOutline && isOnImageBorder(v1, v2, W, H);
           sectorEdges.push({
             pts: [v1, v2],
             isBorder: outerBorder,
@@ -790,41 +840,198 @@ function generateWhimsyLayout(
         isWhimsy: false,
         edges: poly.map((v, j) => {
           const nxt = poly[(j + 1) % M];
-          const border = isOnImageBorder(v, nxt, W, H);
+          const border = !activeOutline && isOnImageBorder(v, nxt, W, H);
           return { pts: [v, nxt], isBorder: border, canDecorate: !border, neighborCell: -1, neighborEdge: -1 };
         }),
       });
     }
-  }
+  };
 
-  // Pair shared directed edges
-  const unmatched = new Map<string, { cellIdx: number; edgeIdx: number }>();
-  for (let ci = 0; ci < cells.length; ci++) {
-    const edges = cells[ci].edges;
-    for (let ei = 0; ei < edges.length; ei++) {
-      const e = edges[ei];
-      const a = e.pts[0];
-      const b = e.pts[e.pts.length - 1];
-      const revKey = `${qKey(b)}|${qKey(a)}`;
-      const match = unmatched.get(revKey);
-      if (match) {
-        unmatched.delete(revKey);
-        e.neighborCell = match.cellIdx;
-        e.neighborEdge = match.edgeIdx;
-        const otherEdge = cells[match.cellIdx].edges[match.edgeIdx];
-        otherEdge.neighborCell = ci;
-        otherEdge.neighborEdge = ei;
-      } else {
-        unmatched.set(`${qKey(a)}|${qKey(b)}`, { cellIdx: ci, edgeIdx: ei });
+  if (activeOutline) {
+    for (let i = 0; i < sites.length; i++) {
+      const vor = computeVoronoiConvex(i);
+      if (vor.length < 3) continue;
+      const comps = intersectPolygonWithConvex(activeOutline, vor);
+      for (const comp of comps) {
+        if (Math.abs(polygonSignedArea(comp)) < 1) continue;
+        let whimsyIdx = -1;
+        if (sites[i].whimsyIdx >= 0) {
+          const w = whimsies[sites[i].whimsyIdx];
+          if (polyContainsPoint({ x: w.cx, y: w.cy }, comp)) {
+            whimsyIdx = sites[i].whimsyIdx;
+          }
+        }
+        addPolygonCell(comp, whimsyIdx);
       }
+    }
+  } else {
+    const finalPolys = computeCells();
+    for (let i = 0; i < sites.length; i++) {
+      addPolygonCell(finalPolys[i], sites[i].whimsyIdx);
     }
   }
 
-  // Mark any remaining unmatched edge as border
-  for (const rem of unmatched.values()) {
-    const edge = cells[rem.cellIdx].edges[rem.edgeIdx];
-    edge.isBorder = true;
-    edge.canDecorate = false;
+  const pairCellEdges = (list: RawCell[]) => {
+    for (const c of list) {
+      for (const e of c.edges) {
+        e.neighborCell = -1;
+        e.neighborEdge = -1;
+      }
+    }
+    const unmatched = new Map<string, { cellIdx: number; edgeIdx: number }>();
+    for (let ci = 0; ci < list.length; ci++) {
+      const edges = list[ci].edges;
+      for (let ei = 0; ei < edges.length; ei++) {
+        const e = edges[ei];
+        const a = e.pts[0];
+        const b = e.pts[e.pts.length - 1];
+        const revKey = `${qKey(b)}|${qKey(a)}`;
+        const match = unmatched.get(revKey);
+        if (match) {
+          unmatched.delete(revKey);
+          e.neighborCell = match.cellIdx;
+          e.neighborEdge = match.edgeIdx;
+          const otherEdge = list[match.cellIdx].edges[match.edgeIdx];
+          otherEdge.neighborCell = ci;
+          otherEdge.neighborEdge = ei;
+        } else {
+          unmatched.set(`${qKey(a)}|${qKey(b)}`, { cellIdx: ci, edgeIdx: ei });
+        }
+      }
+    }
+    for (const rem of unmatched.values()) {
+      const edge = list[rem.cellIdx].edges[rem.edgeIdx];
+      edge.isBorder = true;
+      edge.canDecorate = false;
+    }
+  };
+
+  pairCellEdges(cells);
+
+  if (activeOutline) {
+    // Merge tiny sliver cells into an adjacent non-whimsy neighbor across their longest shared edge
+    const cellArea = (cell: RawCell): number => {
+      const pts: Point[] = [];
+      for (const e of cell.edges) {
+        for (let k = 0; k < e.pts.length - 1; k++) pts.push(e.pts[k]);
+      }
+      return pts.length >= 3 ? Math.abs(polygonSignedArea(pts)) : 0;
+    };
+
+    const mergeTinyLimit = targetArea * 0.22;
+    let mergeGuard = 0;
+    while (mergeGuard++ < 200) {
+      let tinyIdx = -1;
+      let tinyArea = mergeTinyLimit;
+      for (let ci = 0; ci < cells.length; ci++) {
+        if (cells[ci].isWhimsy) continue;
+        const hasValidNeighbor = cells[ci].edges.some(
+          (e) => e.neighborCell >= 0 && e.neighborCell !== ci && !cells[e.neighborCell].isWhimsy
+        );
+        if (!hasValidNeighbor) continue;
+        const a = cellArea(cells[ci]);
+        if (a < tinyArea) {
+          tinyArea = a;
+          tinyIdx = ci;
+        }
+      }
+      if (tinyIdx < 0) break;
+
+      const tinyCell = cells[tinyIdx];
+      const sharedLenByNeighbor = new Map<number, number>();
+      for (const e of tinyCell.edges) {
+        const nb = e.neighborCell;
+        if (nb >= 0 && nb !== tinyIdx && !cells[nb].isWhimsy) {
+          const len = Math.hypot(
+            e.pts[e.pts.length - 1].x - e.pts[0].x,
+            e.pts[e.pts.length - 1].y - e.pts[0].y
+          );
+          sharedLenByNeighbor.set(nb, (sharedLenByNeighbor.get(nb) ?? 0) + len);
+        }
+      }
+
+      let bestNb = -1;
+      let bestLen = -1;
+      for (const [nb, len] of sharedLenByNeighbor) {
+        if (len > bestLen) {
+          bestLen = len;
+          bestNb = nb;
+        }
+      }
+      if (bestNb < 0) break;
+
+      const nbCell = cells[bestNb];
+      const remainingEdges: RawEdge[] = [];
+      for (const e of nbCell.edges) {
+        if (e.neighborCell !== tinyIdx) {
+          remainingEdges.push({ ...e, pts: [...e.pts], neighborCell: -1, neighborEdge: -1 });
+        }
+      }
+      for (const e of tinyCell.edges) {
+        if (e.neighborCell !== bestNb) {
+          remainingEdges.push({ ...e, pts: [...e.pts], neighborCell: -1, neighborEdge: -1 });
+        }
+      }
+
+      // Chain remainingEdges into a closed CW loop
+      const byStart = new Map<string, RawEdge[]>();
+      for (const e of remainingEdges) {
+        const k = qKey(e.pts[0]);
+        let arr = byStart.get(k);
+        if (!arr) {
+          arr = [];
+          byStart.set(k, arr);
+        }
+        arr.push(e);
+      }
+      const ordered: RawEdge[] = [];
+      if (remainingEdges.length > 0) {
+        let cur: RawEdge | undefined = remainingEdges[0];
+        const used = new Set<RawEdge>();
+        while (cur && !used.has(cur)) {
+          used.add(cur);
+          ordered.push(cur);
+          const nextKey = qKey(cur.pts[cur.pts.length - 1]);
+          const candidates = byStart.get(nextKey) ?? [];
+          cur = candidates.find((c) => !used.has(c));
+        }
+      }
+
+      if (ordered.length >= 3 && ordered.length === remainingEdges.length) {
+        nbCell.edges = ordered;
+        cells.splice(tinyIdx, 1);
+        pairCellEdges(cells);
+      } else {
+        break;
+      }
+    }
+
+    // Collapse consecutive border edges on each cell into a single polyline edge
+    for (const cell of cells) {
+      const edges = cell.edges;
+      if (edges.length < 3) continue;
+      const allBorder = edges.every((e) => e.isBorder);
+      if (allBorder) continue;
+
+      const firstNonBorder = edges.findIndex((e) => !e.isBorder);
+      if (firstNonBorder < 0) continue;
+
+      const rotated = [...edges.slice(firstNonBorder), ...edges.slice(0, firstNonBorder)];
+      const collapsed: RawEdge[] = [];
+      for (const e of rotated) {
+        if (e.isBorder && collapsed.length > 0 && collapsed[collapsed.length - 1].isBorder) {
+          const prev = collapsed[collapsed.length - 1];
+          for (let k = 1; k < e.pts.length; k++) {
+            prev.pts.push(e.pts[k]);
+          }
+        } else {
+          collapsed.push({ ...e, pts: [...e.pts] });
+        }
+      }
+      cell.edges = collapsed;
+    }
+
+    pairCellEdges(cells);
   }
 
   // Decorate paired regular edges with Woodcut curves, ensuring no edge crossings
@@ -978,7 +1185,8 @@ export function buildWhimsyJigsawData(
   method: TilePathMethod,
   moveToGrid = true,
   rotate = true,
-  shuffle = true
+  shuffle = true,
+  outline?: readonly Point[] | null
 ): JigsawInitData {
   const actualNy = ny <= 0 ? Math.max(1, Math.trunc((nx * image.height) / image.width)) : ny;
   const W = image.width;
@@ -986,7 +1194,7 @@ export function buildWhimsyJigsawData(
   const seed = Math.floor(Math.random() * 0x7fffffff);
 
   const { cells, cellSize } = TilePathMethod.withSeed(seed, () =>
-    generateWhimsyLayout(W, H, nx * actualNy, method)
+    generateWhimsyLayout(W, H, nx * actualNy, method, outline)
   );
 
   const tiles: Tile[] = new Array(cells.length);
@@ -1086,6 +1294,10 @@ export function buildWhimsyJigsawData(
   }
 
   const baseName = name.replace(/\.[^.]+$/, '') + '.jgw';
+  const storedOutline =
+    outline && outline.length >= 3
+      ? outline.map((p) => ({ x: Math.fround(p.x), y: Math.fround(p.y) }))
+      : null;
   return {
     filename: baseName,
     pictureName: name,
@@ -1097,5 +1309,6 @@ export function buildWhimsyJigsawData(
     tileGroups,
     boxes,
     image,
+    outline: storedOutline,
   };
 }

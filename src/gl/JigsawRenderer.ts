@@ -3,6 +3,7 @@ import { Jigsaw } from '../core/Jigsaw';
 import { Settings } from '../core/Settings';
 import { Tile } from '../core/Tile';
 import { TileGroup } from '../core/TileGroup';
+import { triangulatePolygon } from '../core/Triangulate';
 import { Point, rgba } from '../core/types';
 import { BackgroundRenderer } from './BackgroundRenderer';
 import { PrimitiveRenderer } from './PrimitiveRenderer';
@@ -22,6 +23,9 @@ export class JigsawRenderer {
   private readonly _liftedBoxGroups = new Set<TileGroup>();
   private readonly _shadowTiles: Tile[] = [];
   private readonly _emptyGroups: ReadonlySet<TileGroup> = new Set<TileGroup>();
+  private _outlineMeshData: Float32Array | null = null;
+  private _outlineLoopCoords: Float32Array | null = null;
+  private _outlineBuilt = false;
 
   constructor(private readonly jigsaw: Jigsaw) {}
 
@@ -55,10 +59,55 @@ export class JigsawRenderer {
 
     if (showImage) {
       const texture = this.getImageTexture(gl);
-      const w = this.jigsaw.nx * this.jigsaw.width;
-      const h = this.jigsaw.ny * this.jigsaw.height;
       const alpha = Settings.instance.backColor.a / 255;
-      texture.draw(context, 0, 0, w, h, 0, w / this.jigsaw.image.width, 0, h / this.jigsaw.image.height, alpha);
+      const outline = this.jigsaw.outline;
+      if (outline && outline.length >= 3) {
+        if (!this._outlineBuilt) {
+          this._outlineBuilt = true;
+          const tris = triangulatePolygon(outline);
+          const iw = this.jigsaw.image.width || 1;
+          const ih = this.jigsaw.image.height || 1;
+          const mesh = new Float32Array(tris.length * 3 * 4);
+          let idx = 0;
+          for (const t of tris) {
+            for (const pt of t.points) {
+              mesh[idx++] = pt.x;
+              mesh[idx++] = pt.y;
+              mesh[idx++] = pt.x / iw;
+              mesh[idx++] = pt.y / ih;
+            }
+          }
+          this._outlineMeshData = mesh;
+          const loop = new Float32Array(outline.length * 2);
+          for (let i = 0; i < outline.length; i++) {
+            loop[i * 2] = outline[i].x;
+            loop[i * 2 + 1] = outline[i].y;
+          }
+          this._outlineLoopCoords = loop;
+        }
+        if (this._outlineMeshData && this._outlineMeshData.length > 0) {
+          PrimitiveRenderer.drawTexturedTriangles(
+            gl,
+            context.viewProjection,
+            texture.handle,
+            this._outlineMeshData,
+            this._outlineMeshData.length / 4,
+            rgba(255, 255, 255, Math.round(alpha * 255))
+          );
+        }
+        if (this._outlineLoopCoords && this._outlineLoopCoords.length >= 6) {
+          PrimitiveRenderer.drawLineLoop(
+            gl,
+            context.viewProjection,
+            rgba(255, 255, 255, Math.round(alpha * 110)),
+            this._outlineLoopCoords
+          );
+        }
+      } else {
+        const w = this.jigsaw.nx * this.jigsaw.width;
+        const h = this.jigsaw.ny * this.jigsaw.height;
+        texture.draw(context, 0, 0, w, h, 0, w / this.jigsaw.image.width, 0, h / this.jigsaw.image.height, alpha);
+      }
     }
 
     // All box backgrounds (including boxes containing a lifted group) are drawn behind all tiles

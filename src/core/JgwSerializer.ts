@@ -3,7 +3,7 @@ import { Box } from './Box';
 import type { Jigsaw, JigsawInitData } from './Jigsaw';
 import { GraphTileEdgeRef, Tile } from './Tile';
 import { TileGroup } from './TileGroup';
-import { Matrix2D } from './types';
+import { Matrix2D, Point } from './types';
 
 export function serializeJgw(jigsaw: Jigsaw): Uint8Array {
   const tileMap = new Map<Tile, { group: number; box: number }>();
@@ -23,10 +23,11 @@ export function serializeJgw(jigsaw: Jigsaw): Uint8Array {
 
   const allTiles = Array.from(tileMap.keys());
   if (allTiles.length > 0 && allTiles[0].isGraphTile) {
+    const hasOutline = Boolean(jigsaw.outline && jigsaw.outline.length >= 3);
     const estimatedBytes = Math.max(65536, allTiles.length * 1024);
     const w = new BinaryWriter(estimatedBytes);
     w.writeString('Version');
-    w.writeInt32(2);
+    w.writeInt32(hasOutline ? 3 : 2);
     w.writeString(jigsaw.pictureName);
     w.writeInt32(jigsaw.nx);
     w.writeInt32(jigsaw.ny);
@@ -49,6 +50,13 @@ export function serializeJgw(jigsaw: Jigsaw): Uint8Array {
     for (const tile of allTiles) {
       const info = tileMap.get(tile)!;
       tile.serializeGraph(w, info.group, info.box, tileIndexMap);
+    }
+    if (hasOutline && jigsaw.outline) {
+      w.writeInt32(jigsaw.outline.length);
+      for (const pt of jigsaw.outline) {
+        w.writeFloat32(pt.x);
+        w.writeFloat32(pt.y);
+      }
     }
     return w.toUint8Array();
   }
@@ -138,7 +146,8 @@ export function deserializeJgwData(
   const dy = r.readFloat32();
   const matrix = new Matrix2D(m11, m12, m21, m22, dx, dy);
 
-  if (version === 2) {
+  let outline: Point[] | null = null;
+  if (version === 2 || version === 3) {
     const tileCount = r.readInt32();
     if (tileCount < 0 || tileCount > 100000) {
       throw new Error(`Invalid graph tile count: ${tileCount}`);
@@ -156,6 +165,18 @@ export function deserializeJgwData(
         edges[j].neighborEdgeIndex = ref.neighborEdgeIndex >= 0 ? ref.neighborEdgeIndex : undefined;
       }
       tile.triangulate();
+    }
+    if (version === 3) {
+      const outlineCount = r.readInt32();
+      if (outlineCount < 0 || outlineCount > 100000) {
+        throw new Error(`Invalid outline count: ${outlineCount}`);
+      }
+      if (outlineCount >= 3) {
+        outline = new Array(outlineCount);
+        for (let i = 0; i < outlineCount; i++) {
+          outline[i] = { x: r.readFloat32(), y: r.readFloat32() };
+        }
+      }
     }
   } else {
     const tiles: Tile[] = [];
@@ -192,6 +213,7 @@ export function deserializeJgwData(
       tileGroups: groupList,
       boxes: boxList,
       image,
+      outline,
     },
     expectedPictureName: pictureName,
   };

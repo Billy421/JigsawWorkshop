@@ -19,6 +19,7 @@ export interface JigsawInitData {
   readonly tileGroups: TileGroup[];
   readonly boxes: Box[];
   readonly image: HTMLCanvasElement;
+  readonly outline?: Point[] | null;
 }
 
 export interface JigsawGroupSnapshot {
@@ -58,6 +59,7 @@ export class Jigsaw {
   public readonly totalTiles: number;
   public readonly width: number;
   public readonly height: number;
+  public readonly outline: Point[] | null;
 
   private readonly _matrix: Matrix2D;
   private _selected: TileGroup | null = null;
@@ -74,9 +76,10 @@ export class Jigsaw {
     ny: number,
     moveToGrid = true,
     rotate = true,
-    shuffle = true
+    shuffle = true,
+    outline?: Point[] | null
   ): Jigsaw {
-    return Jigsaw.fromInitData(buildNewJigsawData(name, image, nx, ny, moveToGrid, rotate, shuffle));
+    return Jigsaw.fromInitData(buildNewJigsawData(name, image, nx, ny, moveToGrid, rotate, shuffle, outline));
   }
 
   public static fromInitData(data: JigsawInitData): Jigsaw {
@@ -90,7 +93,8 @@ export class Jigsaw {
       data.matrix,
       data.tileGroups,
       data.boxes,
-      data.image
+      data.image,
+      data.outline ?? null
     );
   }
 
@@ -104,7 +108,8 @@ export class Jigsaw {
     matrix: Matrix2D,
     tileGroups: TileGroup[],
     boxes: Box[],
-    image: HTMLCanvasElement
+    image: HTMLCanvasElement,
+    outline: Point[] | null
   ) {
     this.filename = filename;
     this.pictureName = pictureName;
@@ -117,6 +122,7 @@ export class Jigsaw {
     this._boxes = [...boxes];
     this._boxesOrdered = [...boxes];
     this.image = image;
+    this.outline = outline;
     let total = 0;
     for (const tg of this.allTileGroups()) {
       total += tg.tiles.length;
