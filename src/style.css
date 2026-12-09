@@ -334,108 +334,13 @@ html, body, #app {
   font-size: 12px;
 }
 
-.toggle-segment {
-  display: inline-flex;
-  align-items: stretch;
-  background: #252a36;
-  border: 1px solid #3d4557;
-  border-radius: 7px;
-  overflow: hidden;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
-  transition: border-color 0.14s, box-shadow 0.14s;
+.btn-display {
+  gap: 6px;
 }
 
-.toggle-segment:has(.toggle-btn:hover) {
-  border-color: rgba(76, 139, 245, 0.55);
-}
-
-.toggle-btn {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 10px 4px 9px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--muted);
-  cursor: pointer;
-  transition: background 0.14s, color 0.14s;
-}
-
-.toggle-btn + .toggle-btn {
-  border-left: 1px solid #3d4557;
-}
-
-.toggle-btn input[type="checkbox"] {
-  position: absolute;
-  opacity: 0;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-}
-
-.toggle-btn:focus-within {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
-.toggle-btn:hover {
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text);
-}
-
-.toggle-btn:has(input:checked) {
-  background: rgba(76, 139, 245, 0.2);
-  color: #eef4ff;
-}
-
-.toggle-btn:has(input:checked):hover {
-  background: rgba(76, 139, 245, 0.28);
-  color: #ffffff;
-}
-
-.toggle-icon {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  opacity: 0.72;
-  transition: color 0.14s, opacity 0.14s, transform 0.14s;
-}
-
-.toggle-btn:has(input:checked) .toggle-icon {
-  color: #8ab4f8;
-  opacity: 1;
-}
-
-.toggle-btn:hover .toggle-icon {
-  transform: scale(1.06);
-}
-
-.toggle-icon .boxbg-fill {
-  stroke: none;
-  fill: currentColor;
-  opacity: 0;
-  transition: opacity 0.14s;
-}
-
-.toggle-btn:has(input:checked) .toggle-icon .boxbg-fill {
-  opacity: 0.26;
-}
-
-.toggle-icon .boxbg-badge {
-  stroke: none;
-  fill: currentColor;
-  opacity: 0.55;
-  transition: opacity 0.14s;
-}
-
-.toggle-btn:has(input:checked) .toggle-icon .boxbg-badge {
-  opacity: 0.95;
+.btn[aria-expanded="true"] {
+  border-color: var(--accent);
+  background: rgba(76, 139, 245, 0.16);
 }
 
 /* Auto-Save Segment Control (matches Sound Control) */
@@ -2028,12 +1933,115 @@ html, body, #app {
   display: none;
 }
 
-.bg-options {
+/* Display & Effects Popover */
+.display-popover {
+  width: 348px;
+  border-color: var(--panel-border);
+}
+
+.display-section {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding-top: 6px;
+  gap: 2px;
+  padding-top: 8px;
   border-top: 1px solid #2b303d;
+}
+
+.display-section-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  padding: 0 4px 4px;
+}
+
+.display-switch-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 6px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+
+.display-switch-row:hover {
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.display-switch-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.display-switch-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+  line-height: 1.25;
+}
+
+.display-switch-desc {
+  font-size: 11px;
+  color: var(--text-dim);
+  line-height: 1.25;
+}
+
+.display-switch-input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.display-switch-track {
+  position: relative;
+  flex-shrink: 0;
+  width: 34px;
+  height: 19px;
+  border-radius: 999px;
+  background: #303747;
+  border: 1px solid #444d63;
+  transition: background 0.16s, border-color 0.16s;
+}
+
+.display-switch-track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #d0d7e6;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  transition: transform 0.16s, background 0.16s;
+}
+
+.display-switch-input:checked + .display-switch-track {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.display-switch-input:checked + .display-switch-track::after {
+  transform: translateX(15px);
+  background: #ffffff;
+}
+
+.display-switch-input:focus-visible + .display-switch-track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.display-popover-footer {
+  flex-direction: row;
+  justify-content: flex-end;
 }
 
 .bg-popover-footer {

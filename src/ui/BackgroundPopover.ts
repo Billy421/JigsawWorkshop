@@ -17,12 +17,8 @@ export class BackgroundPopover {
   private readonly popover = document.getElementById('background-popover')!;
   private readonly closeBtn = document.getElementById('btn-bg-close')!;
   private readonly solidColorInp = document.getElementById('bg-solid-color') as HTMLInputElement;
-  private readonly chkVignette = document.getElementById('chk-bg-vignette') as HTMLInputElement;
-  private readonly chkContactShadows = document.getElementById('chk-bg-contact-shadows') as HTMLInputElement;
-  private readonly chkLiftAnimation = document.getElementById('chk-bg-lift-animation') as HTMLInputElement;
-  private readonly chkCutEdgeThickness = document.getElementById('chk-bg-cut-edge-thickness') as HTMLInputElement;
-  private readonly chkAuto = document.getElementById('chk-bg-autocontrast') as HTMLInputElement;
   private readonly btnAutoNow = document.getElementById('btn-bg-auto-now') as HTMLButtonElement;
+  private readonly hintEl = document.getElementById('bg-auto-hint');
 
   constructor(private readonly callbacks: BackgroundPopoverCallbacks) {
     this.initEvents();
@@ -31,14 +27,19 @@ export class BackgroundPopover {
 
   public open(): void {
     this.callbacks.onBeforeOpen();
-    const hintEl = document.getElementById('bg-auto-hint');
-    if (hintEl) hintEl.textContent = '';
+    if (this.hintEl) this.hintEl.textContent = '';
     this.refresh();
+    const rect = this.btn.getBoundingClientRect();
+    const rightOffset = Math.max(12, Math.round(window.innerWidth - rect.right));
+    this.popover.style.right = `${rightOffset}px`;
+    this.popover.style.top = `${Math.round(rect.bottom + 6)}px`;
     this.popover.classList.remove('hidden');
+    this.btn.setAttribute('aria-expanded', 'true');
   }
 
   public close(): void {
     this.popover.classList.add('hidden');
+    this.btn.setAttribute('aria-expanded', 'false');
   }
 
   public isOpen(): boolean {
@@ -70,8 +71,7 @@ export class BackgroundPopover {
       card.append(swatch, label);
       card.addEventListener('click', () => {
         settings.backgroundPreset = preset.id;
-        const hintEl = document.getElementById('bg-auto-hint');
-        if (hintEl) hintEl.textContent = '';
+        if (this.hintEl) this.hintEl.textContent = '';
         this.refresh();
         this.callbacks.onChanged(true);
       });
@@ -81,11 +81,6 @@ export class BackgroundPopover {
     const solidRow = document.getElementById('bg-solid-row');
     if (solidRow) solidRow.classList.toggle('hidden', activeId !== 'solid');
     this.solidColorInp.value = colorToHex(settings.backColor);
-    this.chkVignette.checked = settings.backgroundVignette;
-    this.chkContactShadows.checked = settings.contactShadows;
-    this.chkLiftAnimation.checked = settings.liftAnimation;
-    this.chkCutEdgeThickness.checked = settings.cutEdgeThickness;
-    this.chkAuto.checked = settings.autoContrastBackground;
     this.btnAutoNow.disabled = !this.callbacks.getActiveImage();
   }
 
@@ -116,40 +111,15 @@ export class BackgroundPopover {
       this.callbacks.onChanged(true);
     });
 
-    this.chkVignette.addEventListener('change', () => {
-      Settings.instance.backgroundVignette = this.chkVignette.checked;
-      this.callbacks.onChanged(false);
-    });
-
-    this.chkContactShadows.addEventListener('change', () => {
-      Settings.instance.contactShadows = this.chkContactShadows.checked;
-      this.callbacks.onChanged(false);
-    });
-
-    this.chkLiftAnimation.addEventListener('change', () => {
-      Settings.instance.liftAnimation = this.chkLiftAnimation.checked;
-      this.callbacks.onChanged(false);
-    });
-
-    this.chkCutEdgeThickness.addEventListener('change', () => {
-      Settings.instance.cutEdgeThickness = this.chkCutEdgeThickness.checked;
-      this.callbacks.onChanged(false);
-    });
-
-    this.chkAuto.addEventListener('change', () => {
-      Settings.instance.autoContrastBackground = this.chkAuto.checked;
-    });
-
     this.btnAutoNow.addEventListener('click', () => {
       const image = this.callbacks.getActiveImage();
       if (!image) return;
       const { presetId, stats } = recommendBackgroundPresetForImage(image);
       Settings.instance.backgroundPreset = presetId;
       const preset = getBackgroundPreset(presetId);
-      const hintEl = document.getElementById('bg-auto-hint');
-      if (hintEl) {
+      if (this.hintEl) {
         const lumaPct = Math.round(stats.meanLuminance * 100);
-        hintEl.textContent = `Bildhelligkeit ${lumaPct} % → ${preset.label} gewählt`;
+        this.hintEl.textContent = `Bildhelligkeit ${lumaPct} % → ${preset.label} gewählt`;
       }
       this.refresh();
       this.callbacks.onChanged(true);

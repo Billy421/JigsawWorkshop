@@ -66,7 +66,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     icon: '🖱️',
     title: 'Maus & Tastatur',
     subtitle: 'Alle Gesten, Ansichtsfunktionen und Tastenkürzel',
-    keywords: ['maus', 'tastatur', 'kürzel', 'shortcut', 'zoom', 'drehen', 'verschieben', 'auswahl', 'shift', 'strg', 'alt', 'scroll', 'klickton', 'lautstärke', 'sound', 'ton', 'stumm', 'rückgängig', 'wiederholen', 'undo', 'redo', 'verlauf'],
+    keywords: ['maus', 'tastatur', 'kürzel', 'shortcut', 'zoom', 'drehen', 'verschieben', 'auswahl', 'shift', 'strg', 'alt', 'scroll', 'darstellung', 'stanzkanten', 'boxen', 'klickton', 'lautstärke', 'sound', 'ton', 'stumm', 'rückgängig', 'wiederholen', 'undo', 'redo', 'verlauf'],
     blocks: [
       {
         heading: 'Maussteuerung',
@@ -164,9 +164,8 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
           'Rückgängig / Wiederholen: Über die beiden Pfeil-Buttons links in der Werkzeugleiste (oder Strg+Z / Strg+Y) kannst du bis zu 100 Schritte – inklusive Verschieben, Drehen, Einrasten und Sortieren in Boxen – rückgängig machen und wiederherstellen.',
           'Alles: Passt den Zoom so an, dass alle freien Teile und belegten Boxen vollständig sichtbar sind.',
           '1:1: Setzt den Zoom exakt auf die Originalgröße (100 %) rund um die Bildschirmmitte.',
-          'Stanzkanten: Blendet die plastischen Licht- und Schattenkanten der Puzzleteile ein oder aus.',
-          'Boxen: Blendet die farbigen Flächen der Sortierboxen ein oder aus.',
-          'Unterlage: Öffnet die Auswahl für Tischoberflächen (Filz-Varianten, Schneidematte, Schieferstein, Holz, Kork, Leinen, Travertin, Aquarellpapier oder Einfarbig), optionale Tischbeleuchtung (Vignette), ein-/ausschaltbare Kontaktschatten für liegende Teile (bei schwächerer Grafik oder sehr großen Puzzles abschaltbar), die Lift-Animation (Anheben/Absetzen), sichtbare Schnittkanten (Teiledicke) sowie den automatischen Kontrast für neue und aktuelle Puzzles. Die gewählte Unterlage wird zusammen mit jedem Puzzle gespeichert.',
+          'Darstellung: Öffnet das schwebende Darstellungsfenster für Puzzleteile & Effekte (plastische Stanzkanten, sichtbare Schnittkanten/Teiledicke, Kontaktschatten liegender Teile, Lift-Animation beim Anheben/Absetzen) sowie Tisch & Sortierboxen (farbige Sortierbox-Flächen, Tischbeleuchtung/Vignette, Auto-Kontrast bei neuen Puzzles und „Standard“ zum Zurücksetzen).',
+          'Unterlage: Öffnet die Auswahl für Tischoberflächen (Filz-Varianten, Schneidematte, Schieferstein, Holz, Kork, Leinen, Travertin, Aquarellpapier oder Einfarbig mit Farbwähler) sowie den Button „Auto-Kontrast für aktuelles Bild“. Die gewählte Unterlage wird zusammen mit jedem Puzzle gespeichert.',
           'Auto-Save: Über das Disketten-Symbol in der Werkzeugleiste schaltest du das automatische Speichern direkt ein oder aus (die Einstellung wird lokal gespeichert). Ein Klick auf die Statusanzeige daneben („✓ Auto“, Countdown, „Speichern“ oder „Aus“) speichert den aktuellen Spielstand sofort.',
           'Klickton: Über das Lautsprecher-Symbol in der Werkzeugleiste schaltest du den Klickton beim Zusammenfügen direkt ein oder aus. Ein Klick auf die Prozentanzeige daneben öffnet den Lautstärkeregler (0–100 %) inkl. „Klick testen“-Button; die Einstellung wird lokal gespeichert.',
         ],

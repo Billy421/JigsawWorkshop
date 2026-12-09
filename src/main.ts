@@ -41,6 +41,7 @@ import { IndexedDbPuzzleRepository } from './storage/PuzzleRepository';
 import { PuzzleBackgroundConfig, StoredImage, StoredPuzzleMeta, ViewMatrixTuple } from './storage/types';
 import { BackgroundPopover } from './ui/BackgroundPopover';
 import { ColorsModal } from './ui/ColorsModal';
+import { DisplayPopover } from './ui/DisplayPopover';
 import { buildDropTargetCursorCss } from './ui/DropTargetCursor';
 import { HelpModal } from './ui/HelpModal';
 import { LibraryModal } from './ui/LibraryModal';
@@ -67,6 +68,7 @@ class JigsawApp {
   private helpModal!: HelpModal;
   private pathEditorModal!: PathEditorModal;
   private colorsModal!: ColorsModal;
+  private displayPopover!: DisplayPopover;
   private backgroundPopover!: BackgroundPopover;
   private soundPopover!: SoundPopover;
   private currentPuzzleId: string | null = null;
@@ -183,18 +185,38 @@ class JigsawApp {
         this.backgroundPopover.refresh();
       },
     });
-    this.backgroundPopover = new BackgroundPopover({
-      onBeforeOpen: () => this.soundPopover.close(),
-      onChanged: (dirty) => {
+    this.displayPopover = new DisplayPopover({
+      onBeforeOpen: () => {
+        this.backgroundPopover.close();
+        this.soundPopover.close();
+      },
+      onDisplayChanged: (dirty) => {
+        this.showCutLines = Settings.instance.showCutLines;
         if (dirty) this.autoSave.markDirty();
         if (!Settings.instance.liftAnimation) this.clearLiftAnimation();
+        this.invalidateSceneCache();
+        this.draw();
+      },
+      getShowBoxBackground: () => this.showBoxBackground,
+      setShowBoxBackground: (show) => { this.showBoxBackground = show; },
+    });
+    this.backgroundPopover = new BackgroundPopover({
+      onBeforeOpen: () => {
+        this.displayPopover.close();
+        this.soundPopover.close();
+      },
+      onChanged: (dirty) => {
+        if (dirty) this.autoSave.markDirty();
         this.invalidateSceneCache();
         this.draw();
       },
       getActiveImage: () => this.jigsaw?.image ?? null,
     });
     this.soundPopover = new SoundPopover({
-      onBeforeOpen: () => this.backgroundPopover.close(),
+      onBeforeOpen: () => {
+        this.displayPopover.close();
+        this.backgroundPopover.close();
+      },
       getClickStyle: () => (this.jigsaw?.isWoodFinish ? 'wood' : 'cardboard'),
     });
 
@@ -276,19 +298,9 @@ class JigsawApp {
 
   private initUI(): void {
     const chkImage = document.getElementById('chk-image') as HTMLInputElement;
-    const chkCutLines = document.getElementById('chk-cutlines') as HTMLInputElement;
-    const chkBoxBg = document.getElementById('chk-boxbg') as HTMLInputElement;
     const chkConnections = document.getElementById('chk-connections') as HTMLInputElement;
 
-    chkCutLines.checked = this.showCutLines;
-
     chkImage.addEventListener('change', () => { this.showImage = chkImage.checked; this.draw(); });
-    chkCutLines.addEventListener('change', () => {
-      this.showCutLines = chkCutLines.checked;
-      Settings.instance.showCutLines = this.showCutLines;
-      this.draw();
-    });
-    chkBoxBg.addEventListener('change', () => { this.showBoxBackground = chkBoxBg.checked; this.draw(); });
     chkConnections.addEventListener('change', () => { this.showConnections = chkConnections.checked; this.draw(); });
 
     document.getElementById('btn-new')!.addEventListener('click', () => this.newPuzzleModal.open('local'));
@@ -1693,6 +1705,7 @@ class JigsawApp {
       }
       const hadOpenModal =
         this.isAnyModalOpen() ||
+        this.displayPopover.isOpen() ||
         this.backgroundPopover.isOpen() ||
         this.soundPopover.isOpen();
       this.newPuzzleModal.close();
@@ -1700,6 +1713,7 @@ class JigsawApp {
       this.helpModal.close();
       this.closeJgwImageModal();
       this.colorsModal.close();
+      this.displayPopover.close();
       this.backgroundPopover.close();
       this.soundPopover.close();
       if (!hadOpenModal && this.dropTargetBoxId !== null) {

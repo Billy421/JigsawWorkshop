@@ -1,0 +1,143 @@
+import { Settings } from '../core/Settings';
+
+export interface DisplayPopoverCallbacks {
+  onBeforeOpen: () => void;
+  onDisplayChanged: (markDirty: boolean) => void;
+  getShowBoxBackground: () => boolean;
+  setShowBoxBackground: (show: boolean) => void;
+}
+
+export class DisplayPopover {
+  private readonly btn = document.getElementById('btn-display') as HTMLButtonElement;
+  private readonly popover = document.getElementById('display-popover')!;
+  private readonly closeBtn = document.getElementById('btn-display-close')!;
+  private readonly chkCutLines = document.getElementById('chk-cutlines') as HTMLInputElement;
+  private readonly chkCutEdgeThickness = document.getElementById('chk-bg-cut-edge-thickness') as HTMLInputElement;
+  private readonly chkContactShadows = document.getElementById('chk-bg-contact-shadows') as HTMLInputElement;
+  private readonly chkLiftAnimation = document.getElementById('chk-bg-lift-animation') as HTMLInputElement;
+  private readonly chkBoxBg = document.getElementById('chk-boxbg') as HTMLInputElement;
+  private readonly chkVignette = document.getElementById('chk-bg-vignette') as HTMLInputElement;
+  private readonly chkAuto = document.getElementById('chk-bg-autocontrast') as HTMLInputElement;
+  private readonly btnReset = document.getElementById('btn-display-reset') as HTMLButtonElement;
+
+  constructor(private readonly callbacks: DisplayPopoverCallbacks) {
+    this.initEvents();
+    this.refresh();
+  }
+
+  public open(): void {
+    this.callbacks.onBeforeOpen();
+    this.refresh();
+    const rect = this.btn.getBoundingClientRect();
+    const rightOffset = Math.max(12, Math.round(window.innerWidth - rect.right));
+    this.popover.style.right = `${rightOffset}px`;
+    this.popover.style.top = `${Math.round(rect.bottom + 6)}px`;
+    this.popover.classList.remove('hidden');
+    this.btn.setAttribute('aria-expanded', 'true');
+  }
+
+  public close(): void {
+    this.popover.classList.add('hidden');
+    this.btn.setAttribute('aria-expanded', 'false');
+  }
+
+  public isOpen(): boolean {
+    return !this.popover.classList.contains('hidden');
+  }
+
+  public refresh(): void {
+    const settings = Settings.instance;
+    const showBoxBg = this.callbacks.getShowBoxBackground();
+
+    this.chkCutLines.checked = settings.showCutLines;
+    this.chkCutEdgeThickness.checked = settings.cutEdgeThickness;
+    this.chkContactShadows.checked = settings.contactShadows;
+    this.chkLiftAnimation.checked = settings.liftAnimation;
+    this.chkBoxBg.checked = showBoxBg;
+    this.chkVignette.checked = settings.backgroundVignette;
+    this.chkAuto.checked = settings.autoContrastBackground;
+
+    this.btnReset.disabled =
+      settings.showCutLines &&
+      settings.cutEdgeThickness &&
+      settings.contactShadows &&
+      settings.liftAnimation &&
+      showBoxBg &&
+      settings.backgroundVignette &&
+      settings.autoContrastBackground;
+  }
+
+  private initEvents(): void {
+    this.btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.popover.classList.contains('hidden')) {
+        this.open();
+      } else {
+        this.close();
+      }
+    });
+
+    this.closeBtn.addEventListener('click', () => this.close());
+
+    document.addEventListener('pointerdown', (e) => {
+      if (this.popover.classList.contains('hidden')) return;
+      const target = e.target as Node | null;
+      if (target && (this.popover.contains(target) || this.btn.contains(target))) return;
+      this.close();
+    });
+
+    this.chkCutLines.addEventListener('change', () => {
+      Settings.instance.showCutLines = this.chkCutLines.checked;
+      this.refresh();
+      this.callbacks.onDisplayChanged(false);
+    });
+
+    this.chkCutEdgeThickness.addEventListener('change', () => {
+      Settings.instance.cutEdgeThickness = this.chkCutEdgeThickness.checked;
+      this.refresh();
+      this.callbacks.onDisplayChanged(false);
+    });
+
+    this.chkContactShadows.addEventListener('change', () => {
+      Settings.instance.contactShadows = this.chkContactShadows.checked;
+      this.refresh();
+      this.callbacks.onDisplayChanged(false);
+    });
+
+    this.chkLiftAnimation.addEventListener('change', () => {
+      Settings.instance.liftAnimation = this.chkLiftAnimation.checked;
+      this.refresh();
+      this.callbacks.onDisplayChanged(false);
+    });
+
+    this.chkBoxBg.addEventListener('change', () => {
+      this.callbacks.setShowBoxBackground(this.chkBoxBg.checked);
+      this.refresh();
+      this.callbacks.onDisplayChanged(false);
+    });
+
+    this.chkVignette.addEventListener('change', () => {
+      Settings.instance.backgroundVignette = this.chkVignette.checked;
+      this.refresh();
+      this.callbacks.onDisplayChanged(false);
+    });
+
+    this.chkAuto.addEventListener('change', () => {
+      Settings.instance.autoContrastBackground = this.chkAuto.checked;
+      this.refresh();
+    });
+
+    this.btnReset.addEventListener('click', () => {
+      const settings = Settings.instance;
+      settings.showCutLines = true;
+      settings.cutEdgeThickness = true;
+      settings.contactShadows = true;
+      settings.liftAnimation = true;
+      settings.backgroundVignette = true;
+      settings.autoContrastBackground = true;
+      this.callbacks.setShowBoxBackground(true);
+      this.refresh();
+      this.callbacks.onDisplayChanged(false);
+    });
+  }
+}

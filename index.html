@@ -86,25 +86,16 @@
             <span id="autosave-status-label">Auto</span>
           </button>
         </div>
-        <div class="toggle-segment" role="group" aria-label="Darstellungsoptionen">
-          <label class="toggle-btn" title="Plastische Stanzkanten (Licht &amp; Schatten) ein-/ausblenden">
-            <input type="checkbox" id="chk-cutlines" checked />
-            <svg class="toggle-icon" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M2.5 5.5a1 1 0 0 1 1-1h2.1c-.2-2.1 3-2.1 2.8 0h2.1a1 1 0 0 1 1 1v2.1c2.1-.2 2.1 3 0 2.8v2.1a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7Z" />
-            </svg>
-            <span>Stanzkanten</span>
-          </label>
-          <label class="toggle-btn" title="Farbige Flächen der Sortierboxen ein-/ausblenden">
-            <input type="checkbox" id="chk-boxbg" checked />
-            <svg class="toggle-icon" viewBox="0 0 16 16" aria-hidden="true">
-              <rect class="boxbg-fill" x="2.5" y="2.5" width="11" height="11" rx="2.25" />
-              <rect x="2.5" y="2.5" width="11" height="11" rx="2.25" />
-              <circle class="boxbg-badge" cx="5.75" cy="5.75" r="1.25" />
-            </svg>
-            <span>Boxen</span>
-          </label>
-        </div>
-        <button id="btn-background" class="btn" title="Tischoberfläche, Beleuchtung &amp; Auto-Kontrast wählen">Unterlage</button>
+        <button id="btn-display" type="button" class="btn btn-display" title="Darstellung, Effekte &amp; Auto-Kontrast einstellen" aria-haspopup="dialog" aria-expanded="false">
+          <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M2.5 4.25h11M2.5 8h11M2.5 11.75h11" />
+            <circle cx="5.5" cy="4.25" r="1.4" fill="var(--bg)" />
+            <circle cx="10.5" cy="8" r="1.4" fill="var(--bg)" />
+            <circle cx="6.5" cy="11.75" r="1.4" fill="var(--bg)" />
+          </svg>
+          <span>Darstellung</span>
+        </button>
+        <button id="btn-background" type="button" class="btn" title="Tischoberfläche &amp; Hintergrundfarbe wählen" aria-haspopup="dialog" aria-expanded="false">Unterlage</button>
         <div id="sound-segment" class="btn-segment sound-segment" role="group" aria-label="Klickton">
           <button id="btn-sound-mute" type="button" class="btn btn-sound-mute" title="Klickton beim Zusammenfügen ein-/ausschalten" aria-label="Klickton ein-/ausschalten" aria-pressed="false">
             <svg class="btn-icon sound-icon" viewBox="0 0 16 16" aria-hidden="true">
@@ -121,6 +112,78 @@
         <button id="btn-help" class="btn btn-help" title="Online-Hilfe öffnen (F1 oder ?)">? Hilfe</button>
       </header>
 
+      <div id="display-popover" class="bg-popover display-popover hidden" role="dialog" aria-label="Darstellung &amp; Effekte">
+        <div class="bg-popover-header">
+          <span>Darstellung</span>
+          <button type="button" id="btn-display-close" class="bg-popover-close" aria-label="Schließen">×</button>
+        </div>
+        <div class="display-section">
+          <div class="display-section-title">Puzzleteile &amp; Effekte</div>
+          <label class="display-switch-row">
+            <span class="display-switch-text">
+              <span class="display-switch-title">Plastische Stanzkanten</span>
+              <span class="display-switch-desc">Licht- und Schattenkanten an den Teilen</span>
+            </span>
+            <input type="checkbox" id="chk-cutlines" class="display-switch-input" checked />
+            <span class="display-switch-track" aria-hidden="true"></span>
+          </label>
+          <label class="display-switch-row">
+            <span class="display-switch-text">
+              <span class="display-switch-title">Sichtbare Schnittkanten</span>
+              <span class="display-switch-desc">Dreidimensionale Teiledicke am Rand</span>
+            </span>
+            <input type="checkbox" id="chk-bg-cut-edge-thickness" class="display-switch-input" />
+            <span class="display-switch-track" aria-hidden="true"></span>
+          </label>
+          <label class="display-switch-row">
+            <span class="display-switch-text">
+              <span class="display-switch-title">Kontaktschatten</span>
+              <span class="display-switch-desc">Weicher Schatten liegender Teile</span>
+            </span>
+            <input type="checkbox" id="chk-bg-contact-shadows" class="display-switch-input" />
+            <span class="display-switch-track" aria-hidden="true"></span>
+          </label>
+          <label class="display-switch-row">
+            <span class="display-switch-text">
+              <span class="display-switch-title">Lift-Animation</span>
+              <span class="display-switch-desc">Sanftes Anheben &amp; Absetzen beim Greifen</span>
+            </span>
+            <input type="checkbox" id="chk-bg-lift-animation" class="display-switch-input" />
+            <span class="display-switch-track" aria-hidden="true"></span>
+          </label>
+        </div>
+        <div class="display-section">
+          <div class="display-section-title">Tisch &amp; Sortierboxen</div>
+          <label class="display-switch-row">
+            <span class="display-switch-text">
+              <span class="display-switch-title">Sortierbox-Flächen</span>
+              <span class="display-switch-desc">Farbige Hintergründe der Boxen anzeigen</span>
+            </span>
+            <input type="checkbox" id="chk-boxbg" class="display-switch-input" checked />
+            <span class="display-switch-track" aria-hidden="true"></span>
+          </label>
+          <label class="display-switch-row">
+            <span class="display-switch-text">
+              <span class="display-switch-title">Tischbeleuchtung (Vignette)</span>
+              <span class="display-switch-desc">Sanfte Randabdunklung der Unterlage</span>
+            </span>
+            <input type="checkbox" id="chk-bg-vignette" class="display-switch-input" />
+            <span class="display-switch-track" aria-hidden="true"></span>
+          </label>
+          <label class="display-switch-row">
+            <span class="display-switch-text">
+              <span class="display-switch-title">Auto-Kontrast</span>
+              <span class="display-switch-desc">Passende Unterlage bei neuen Puzzles wählen</span>
+            </span>
+            <input type="checkbox" id="chk-bg-autocontrast" class="display-switch-input" />
+            <span class="display-switch-track" aria-hidden="true"></span>
+          </label>
+        </div>
+        <div class="bg-popover-footer display-popover-footer">
+          <button type="button" id="btn-display-reset" class="btn btn-sm">Standard</button>
+        </div>
+      </div>
+
       <div id="background-popover" class="bg-popover hidden" role="dialog" aria-label="Tischoberfläche &amp; Hintergrund">
         <div class="bg-popover-header">
           <span>Tischoberfläche</span>
@@ -130,13 +193,6 @@
         <div id="bg-solid-row" class="bg-solid-row hidden">
           <label for="bg-solid-color">Hintergrundfarbe</label>
           <input type="color" id="bg-solid-color" />
-        </div>
-        <div class="bg-options">
-          <label class="check-field compact"><input type="checkbox" id="chk-bg-vignette" /> Tischbeleuchtung (Vignette)</label>
-          <label class="check-field compact"><input type="checkbox" id="chk-bg-contact-shadows" /> Kontaktschatten (liegende Teile)</label>
-          <label class="check-field compact"><input type="checkbox" id="chk-bg-lift-animation" /> Lift-Animation (Anheben/Absetzen)</label>
-          <label class="check-field compact"><input type="checkbox" id="chk-bg-cut-edge-thickness" /> Sichtbare Schnittkanten (Teiledicke)</label>
-          <label class="check-field compact"><input type="checkbox" id="chk-bg-autocontrast" /> Auto-Kontrast bei neuen Puzzles</label>
         </div>
         <div class="bg-popover-footer">
           <button type="button" id="btn-bg-auto-now" class="btn btn-sm">Auto-Kontrast für aktuelles Bild</button>
