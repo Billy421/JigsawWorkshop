@@ -1522,6 +1522,24 @@ html, body, #app {
   cursor: grabbing;
 }
 
+.preview-box canvas.cutout-active {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.cutout-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.cutout-actions .btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
 .crop-toolbar {
   width: 100%;
   display: flex;

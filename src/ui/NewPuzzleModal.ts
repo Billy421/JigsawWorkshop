@@ -5,6 +5,7 @@ import {
   extractAlphaOutlineFromRgba,
   sampleImageToRgbaBuffer,
 } from '../core/AlphaContour';
+import { SegmentationSeed, segmentForegroundFromRgba } from '../core/ForegroundSegmenter';
 import {
   PUZZLE_SHAPES,
   PuzzleShapeId,
@@ -105,6 +106,7 @@ export class NewPuzzleModal {
   private readonly shapeField = document.getElementById('new-shape-field')!;
   private readonly shapeSelect = document.getElementById('new-shape') as HTMLSelectElement;
   private readonly shapeSvgBtn = document.getElementById('btn-new-shape-svg') as HTMLButtonElement;
+  private readonly shapeCutoutBtn = document.getElementById('btn-new-shape-cutout') as HTMLButtonElement;
   private readonly shapeSvgInput = document.getElementById('file-shape-svg') as HTMLInputElement;
   private readonly cropToolbar = document.getElementById('new-crop-toolbar')!;
   private readonly cropZoomInput = document.getElementById('new-crop-zoom') as HTMLInputElement;
@@ -115,6 +117,20 @@ export class NewPuzzleModal {
   private readonly alphaSmoothLabel = document.getElementById('new-alpha-smooth-label')!;
   private readonly alphaMarginInput = document.getElementById('new-alpha-margin') as HTMLInputElement;
   private readonly alphaMarginLabel = document.getElementById('new-alpha-margin-label')!;
+  private readonly cutoutToolbar = document.getElementById('new-cutout-toolbar')!;
+  private readonly cutoutToleranceInput = document.getElementById('new-cutout-tolerance') as HTMLInputElement;
+  private readonly cutoutToleranceLabel = document.getElementById('new-cutout-tolerance-label')!;
+  private readonly cutoutSmoothInput = document.getElementById('new-cutout-smooth') as HTMLInputElement;
+  private readonly cutoutSmoothLabel = document.getElementById('new-cutout-smooth-label')!;
+  private readonly cutoutMarginInput = document.getElementById('new-cutout-margin') as HTMLInputElement;
+  private readonly cutoutMarginLabel = document.getElementById('new-cutout-margin-label')!;
+  private readonly cutoutModeBgBtn = document.getElementById('btn-cutout-mode-bg') as HTMLButtonElement;
+  private readonly cutoutModeFgBtn = document.getElementById('btn-cutout-mode-fg') as HTMLButtonElement;
+  private readonly cutoutUndoBtn = document.getElementById('btn-cutout-undo') as HTMLButtonElement;
+  private readonly cutoutRedoBtn = document.getElementById('btn-cutout-redo') as HTMLButtonElement;
+  private readonly cutoutResetBtn = document.getElementById('btn-cutout-reset') as HTMLButtonElement;
+  private readonly cutoutZoomInput = document.getElementById('new-cutout-zoom') as HTMLInputElement;
+  private readonly cutoutZoomLabel = document.getElementById('new-cutout-zoom-label')!;
   private readonly styleEditBtn = document.getElementById('btn-new-style-edit') as HTMLButtonElement;
   private readonly rerollBtn = document.getElementById('btn-new-reroll') as HTMLButtonElement;
   private readonly piecesPreviewCanvas = document.getElementById('new-pieces-preview-canvas') as HTMLCanvasElement;
@@ -170,6 +186,23 @@ export class NewPuzzleModal {
   private autoAlphaShape: AlphaOutlineResult | null = null;
   private alphaSmooth = 0.45;
   private alphaMarginPx = 4;
+  private autoCutoutShape: AlphaOutlineResult | null = null;
+  private cutoutTolerance = 0.45;
+  private cutoutSmooth = 0.30;
+  private cutoutMarginPx = 1;
+  private cutoutMode: 'bg' | 'fg' = 'bg';
+  private cutoutStrokes: SegmentationSeed[][] = [];
+  private cutoutRedoStrokes: SegmentationSeed[][] = [];
+  private activeCutoutStroke: SegmentationSeed[] | null = null;
+  private cutoutPainting = false;
+  private cutoutViewZoom = 1;
+  private cutoutViewPanX = 0;
+  private cutoutViewPanY = 0;
+  private cutoutPanning = false;
+  private cutoutPanStartX = 0;
+  private cutoutPanStartY = 0;
+  private cutoutPanOrigX = 0;
+  private cutoutPanOrigY = 0;
 
   constructor(
     private readonly repo: PuzzleRepository,
@@ -195,6 +228,12 @@ export class NewPuzzleModal {
         alphaOpt.value = 'auto-alpha';
         alphaOpt.textContent = '✨ Aus Bildtransparenz (Alpha)';
         this.shapeSelect.appendChild(alphaOpt);
+      }
+      if (s.id === 'rectangle' && (this.autoCutoutShape || this.selectedShapeId === 'auto-cutout')) {
+        const cutoutOpt = document.createElement('option');
+        cutoutOpt.value = 'auto-cutout';
+        cutoutOpt.textContent = '✂ Motiv freigestellt';
+        this.shapeSelect.appendChild(cutoutOpt);
       }
     }
     if (this.customSvgShape) {
@@ -223,9 +262,84 @@ export class NewPuzzleModal {
     );
   }
 
+  private getAllCutoutSeeds(): SegmentationSeed[] {
+    return this.cutoutStrokes.flat();
+  }
+
+  private getCutoutPreviewTransform(iw: number, ih: number): {
+    scale: number;
+    dw: number;
+    dh: number;
+    ox: number;
+    oy: number;
+  } {
+    const cw = this.previewCanvas.width;
+    const ch = this.previewCanvas.height;
+    const baseScale = Math.min(cw / (iw || 1), ch / (ih || 1));
+    const scale = baseScale * this.cutoutViewZoom;
+    const dw = iw * scale;
+    const dh = ih * scale;
+    const maxPanX = Math.max(0, (dw - cw) * 0.5);
+    const maxPanY = Math.max(0, (dh - ch) * 0.5);
+    this.cutoutViewPanX = Math.max(-maxPanX, Math.min(maxPanX, this.cutoutViewPanX));
+    this.cutoutViewPanY = Math.max(-maxPanY, Math.min(maxPanY, this.cutoutViewPanY));
+    return {
+      scale,
+      dw,
+      dh,
+      ox: (cw - dw) * 0.5 + this.cutoutViewPanX,
+      oy: (ch - dh) * 0.5 + this.cutoutViewPanY,
+    };
+  }
+
+  private undoCutoutStroke(): void {
+    const popped = this.cutoutStrokes.pop();
+    if (!popped) return;
+    this.cutoutRedoStrokes.push(popped);
+    this.recomputeAutoCutoutShape();
+    this.syncShapeUI();
+    this.updateConfigUI();
+  }
+
+  private redoCutoutStroke(): void {
+    const popped = this.cutoutRedoStrokes.pop();
+    if (!popped) return;
+    this.cutoutStrokes.push(popped);
+    this.recomputeAutoCutoutShape();
+    this.syncShapeUI();
+    this.updateConfigUI();
+  }
+
+  private recomputeAutoCutoutShape(): void {
+    if (!this.pendingAlphaSample) {
+      this.autoCutoutShape = null;
+      return;
+    }
+    const s = this.pendingAlphaSample;
+    const seg = segmentForegroundFromRgba(s.rgba, s.width, s.height, {
+      tolerance: this.cutoutTolerance,
+      seeds: this.getAllCutoutSeeds(),
+    });
+    this.autoCutoutShape = extractAlphaOutlineFromRgba(
+      seg.rgba,
+      seg.width,
+      seg.height,
+      s.origWidth,
+      s.origHeight,
+      { smoothing: this.cutoutSmooth, marginPx: this.cutoutMarginPx }
+    );
+  }
+
   private getActiveShapeSpec(): { id: PuzzleShapeId; points: Point[] | null; aspect: number } {
     if (!(TilePathMethod.current instanceof TilePathMethodWoodcut)) {
       return { id: 'rectangle', points: null, aspect: this.pendingAspect };
+    }
+    if (this.selectedShapeId === 'auto-cutout' && this.autoCutoutShape) {
+      return {
+        id: 'auto-cutout',
+        points: this.autoCutoutShape.points,
+        aspect: this.autoCutoutShape.aspect,
+      };
     }
     if (this.selectedShapeId === 'auto-alpha' && this.autoAlphaShape) {
       return {
@@ -257,16 +371,36 @@ export class NewPuzzleModal {
     this.shapeField.classList.toggle('hidden', !isWoodcut);
     const active = this.getActiveShapeSpec();
     const isAutoAlpha = isWoodcut && active.id === 'auto-alpha' && Boolean(this.autoAlphaShape);
-    const hasCropEditor = isWoodcut && active.id !== 'rectangle' && active.id !== 'auto-alpha' && Boolean(active.points);
+    const isAutoCutout = isWoodcut && this.selectedShapeId === 'auto-cutout';
+    const hasCropEditor =
+      isWoodcut &&
+      active.id !== 'rectangle' &&
+      active.id !== 'auto-alpha' &&
+      !isAutoCutout &&
+      Boolean(active.points);
     this.alphaToolbar.classList.toggle('hidden', !isAutoAlpha);
+    this.cutoutToolbar.classList.toggle('hidden', !isAutoCutout);
     this.cropToolbar.classList.toggle('hidden', !hasCropEditor);
     this.previewCanvas.classList.toggle('crop-active', hasCropEditor);
+    this.previewCanvas.classList.toggle('cutout-active', isAutoCutout);
     this.cropZoomInput.value = String(this.cropZoom);
     this.cropZoomLabel.textContent = `${Math.round(this.cropZoom * 100)} %`;
     this.alphaSmoothInput.value = String(Math.round(this.alphaSmooth * 100));
     this.alphaSmoothLabel.textContent = `${Math.round(this.alphaSmooth * 100)} %`;
     this.alphaMarginInput.value = String(this.alphaMarginPx);
     this.alphaMarginLabel.textContent = `${this.alphaMarginPx} px`;
+    this.cutoutToleranceInput.value = String(Math.round(this.cutoutTolerance * 100));
+    this.cutoutToleranceLabel.textContent = `${Math.round(this.cutoutTolerance * 100)} %`;
+    this.cutoutSmoothInput.value = String(Math.round(this.cutoutSmooth * 100));
+    this.cutoutSmoothLabel.textContent = `${Math.round(this.cutoutSmooth * 100)} %`;
+    this.cutoutMarginInput.value = String(this.cutoutMarginPx);
+    this.cutoutMarginLabel.textContent = `${this.cutoutMarginPx} px`;
+    this.cutoutModeBgBtn.classList.toggle('active', this.cutoutMode === 'bg');
+    this.cutoutModeFgBtn.classList.toggle('active', this.cutoutMode === 'fg');
+    this.cutoutUndoBtn.disabled = this.cutoutStrokes.length === 0;
+    this.cutoutRedoBtn.disabled = this.cutoutRedoStrokes.length === 0;
+    this.cutoutZoomInput.value = String(this.cutoutViewZoom);
+    this.cutoutZoomLabel.textContent = `${Math.round(this.cutoutViewZoom * 100)} %`;
   }
 
   private resetCrop(): void {
@@ -319,6 +453,7 @@ export class NewPuzzleModal {
     this.regeneratePreviewShapes();
     if (!this.modal.classList.contains('hidden') && !this.stepConfig.classList.contains('hidden')) {
       this.drawPiecesPreview();
+      this.updateConfigUI();
     }
   }
 
@@ -379,8 +514,18 @@ export class NewPuzzleModal {
     this.cropZoom = 1;
     this.cropPanX = 0;
     this.cropPanY = 0;
+    this.autoCutoutShape = null;
+    this.cutoutStrokes = [];
+    this.cutoutRedoStrokes = [];
+    this.activeCutoutStroke = null;
+    this.cutoutViewZoom = 1;
+    this.cutoutViewPanX = 0;
+    this.cutoutViewPanY = 0;
+    if (this.selectedShapeId === 'auto-cutout') {
+      this.selectedShapeId = 'rectangle';
+    }
 
-    this.pendingAlphaSample = sampleImageToRgbaBuffer(img, 256);
+    this.pendingAlphaSample = sampleImageToRgbaBuffer(img, 320);
     const alphaInfo = detectTransparencyFromRgba(
       this.pendingAlphaSample.rgba,
       this.pendingAlphaSample.width,
@@ -580,6 +725,7 @@ export class NewPuzzleModal {
         this.syncWhimsyThemeUI();
         this.regeneratePreviewShapes();
         this.drawPiecesPreview();
+        this.updateConfigUI();
       }
     };
 
@@ -672,6 +818,20 @@ export class NewPuzzleModal {
       }
     });
 
+    this.shapeCutoutBtn.addEventListener('click', () => {
+      if (!this.pendingAlphaSample) return;
+      this.cutoutStrokes = [];
+      this.cutoutRedoStrokes = [];
+      this.activeCutoutStroke = null;
+      this.cutoutViewZoom = 1;
+      this.cutoutViewPanX = 0;
+      this.cutoutViewPanY = 0;
+      this.recomputeAutoCutoutShape();
+      this.selectedShapeId = 'auto-cutout';
+      this.populateShapes();
+      this.updateConfigUI();
+    });
+
     this.cropZoomInput.addEventListener('input', () => {
       this.cropZoom = Math.max(1, Math.min(4, parseFloat(this.cropZoomInput.value) || 1));
       this.cropZoomLabel.textContent = `${Math.round(this.cropZoom * 100)} %`;
@@ -694,9 +854,125 @@ export class NewPuzzleModal {
       this.updateConfigUI();
     });
 
+    this.cutoutToleranceInput.addEventListener('input', () => {
+      const pct = Math.max(10, Math.min(90, parseInt(this.cutoutToleranceInput.value, 10) || 45));
+      this.cutoutTolerance = pct / 100;
+      this.cutoutToleranceLabel.textContent = `${pct} %`;
+      this.recomputeAutoCutoutShape();
+      this.updateConfigUI();
+    });
+    this.cutoutSmoothInput.addEventListener('input', () => {
+      const pct = Math.max(0, Math.min(100, parseInt(this.cutoutSmoothInput.value, 10) || 0));
+      this.cutoutSmooth = pct / 100;
+      this.cutoutSmoothLabel.textContent = `${pct} %`;
+      this.recomputeAutoCutoutShape();
+      this.updateConfigUI();
+    });
+    this.cutoutMarginInput.addEventListener('input', () => {
+      const px = Math.max(0, Math.min(16, parseInt(this.cutoutMarginInput.value, 10) || 0));
+      this.cutoutMarginPx = px;
+      this.cutoutMarginLabel.textContent = `${px} px`;
+      this.recomputeAutoCutoutShape();
+      this.updateConfigUI();
+    });
+    this.cutoutModeBgBtn.addEventListener('click', () => {
+      this.cutoutMode = 'bg';
+      this.syncShapeUI();
+    });
+    this.cutoutModeFgBtn.addEventListener('click', () => {
+      this.cutoutMode = 'fg';
+      this.syncShapeUI();
+    });
+    this.cutoutUndoBtn.addEventListener('click', () => this.undoCutoutStroke());
+    this.cutoutRedoBtn.addEventListener('click', () => this.redoCutoutStroke());
+    this.cutoutResetBtn.addEventListener('click', () => {
+      this.cutoutStrokes = [];
+      this.cutoutRedoStrokes = [];
+      this.activeCutoutStroke = null;
+      this.cutoutTolerance = 0.45;
+      this.cutoutSmooth = 0.30;
+      this.cutoutMarginPx = 1;
+      this.cutoutViewZoom = 1;
+      this.cutoutViewPanX = 0;
+      this.cutoutViewPanY = 0;
+      this.recomputeAutoCutoutShape();
+      this.syncShapeUI();
+      this.updateConfigUI();
+    });
+    this.cutoutZoomInput.addEventListener('input', () => {
+      this.cutoutViewZoom = Math.max(1, Math.min(5, parseFloat(this.cutoutZoomInput.value) || 1));
+      this.cutoutZoomLabel.textContent = `${Math.round(this.cutoutViewZoom * 100)} %`;
+      this.drawPreview(this.getGrid().nx, this.getGrid().ny);
+    });
+
+    const addCutoutSeedFromPointer = (e: PointerEvent, force: boolean): boolean => {
+      if (!this.pendingImageEl || !this.activeCutoutStroke) return false;
+      const iw = this.pendingImageEl.naturalWidth || this.pendingImageEl.width;
+      const ih = this.pendingImageEl.naturalHeight || this.pendingImageEl.height;
+      const cw = this.previewCanvas.width;
+      const ch = this.previewCanvas.height;
+      const { dw, dh, ox, oy } = this.getCutoutPreviewTransform(iw, ih);
+
+      const rect = this.previewCanvas.getBoundingClientRect();
+      const cx = (e.clientX - rect.left) * (cw / (rect.width || cw));
+      const cy = (e.clientY - rect.top) * (ch / (rect.height || ch));
+      const nx = (cx - ox) / (dw || 1);
+      const ny = (cy - oy) / (dh || 1);
+      if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return false;
+
+      const minStep = 0.025 / Math.max(1, this.cutoutViewZoom);
+      if (!force && this.activeCutoutStroke.length > 0) {
+        const last = this.activeCutoutStroke[this.activeCutoutStroke.length - 1];
+        if (last.kind === this.cutoutMode && Math.hypot(nx - last.x, ny - last.y) < minStep) {
+          return false;
+        }
+      }
+      this.activeCutoutStroke.push({ x: nx, y: ny, kind: this.cutoutMode });
+      this.recomputeAutoCutoutShape();
+      this.syncShapeUI();
+      this.updateConfigUI();
+      return true;
+    };
+
+    this.previewCanvas.addEventListener('contextmenu', (e) => {
+      if (TilePathMethod.current instanceof TilePathMethodWoodcut && this.selectedShapeId === 'auto-cutout') {
+        e.preventDefault();
+      }
+    });
+
     this.previewCanvas.addEventListener('pointerdown', (e) => {
+      if (!this.pendingImageEl) return;
+      if (TilePathMethod.current instanceof TilePathMethodWoodcut && this.selectedShapeId === 'auto-cutout') {
+        if (e.button === 2 || e.button === 1) {
+          if (this.cutoutViewZoom > 1) {
+            this.cutoutPanning = true;
+            this.cutoutPanStartX = e.clientX;
+            this.cutoutPanStartY = e.clientY;
+            this.cutoutPanOrigX = this.cutoutViewPanX;
+            this.cutoutPanOrigY = this.cutoutViewPanY;
+            this.previewCanvas.classList.add('dragging');
+            this.previewCanvas.setPointerCapture(e.pointerId);
+          }
+          return;
+        }
+        if (e.button !== 0) return;
+        const stroke: SegmentationSeed[] = [];
+        this.activeCutoutStroke = stroke;
+        this.cutoutStrokes.push(stroke);
+        this.cutoutRedoStrokes = [];
+        this.cutoutPainting = true;
+        this.previewCanvas.setPointerCapture(e.pointerId);
+        const added = addCutoutSeedFromPointer(e, true);
+        if (!added && stroke.length === 0) {
+          this.cutoutStrokes.pop();
+          this.activeCutoutStroke = null;
+          this.cutoutPainting = false;
+          this.syncShapeUI();
+        }
+        return;
+      }
       const active = this.getActiveShapeSpec();
-      if (!active.points || active.id === 'auto-alpha' || !this.pendingImageEl) return;
+      if (!active.points || active.id === 'auto-alpha') return;
       this.cropDragging = true;
       this.cropDragStartX = e.clientX;
       this.cropDragStartY = e.clientY;
@@ -706,6 +982,19 @@ export class NewPuzzleModal {
       this.previewCanvas.setPointerCapture(e.pointerId);
     });
     this.previewCanvas.addEventListener('pointermove', (e) => {
+      if (this.cutoutPanning && this.pendingImageEl) {
+        const rect = this.previewCanvas.getBoundingClientRect();
+        const scaleX = this.previewCanvas.width / (rect.width || this.previewCanvas.width);
+        const scaleY = this.previewCanvas.height / (rect.height || this.previewCanvas.height);
+        this.cutoutViewPanX = this.cutoutPanOrigX + (e.clientX - this.cutoutPanStartX) * scaleX;
+        this.cutoutViewPanY = this.cutoutPanOrigY + (e.clientY - this.cutoutPanStartY) * scaleY;
+        this.drawPreview(this.getGrid().nx, this.getGrid().ny);
+        return;
+      }
+      if (this.cutoutPainting) {
+        addCutoutSeedFromPointer(e, false);
+        return;
+      }
       if (!this.cropDragging || !this.pendingImageEl) return;
       const active = this.getActiveShapeSpec();
       if (!active.points) return;
@@ -731,17 +1020,52 @@ export class NewPuzzleModal {
       this.drawPreview(this.getGrid().nx, this.getGrid().ny);
     });
     const endCropDrag = () => {
+      this.cutoutPainting = false;
+      this.activeCutoutStroke = null;
+      this.cutoutPanning = false;
+      this.previewCanvas.classList.remove('dragging');
       if (!this.cropDragging) return;
       this.cropDragging = false;
-      this.previewCanvas.classList.remove('dragging');
     };
     this.previewCanvas.addEventListener('pointerup', endCropDrag);
     this.previewCanvas.addEventListener('pointercancel', endCropDrag);
     this.previewCanvas.addEventListener(
       'wheel',
       (e) => {
+        if (
+          TilePathMethod.current instanceof TilePathMethodWoodcut &&
+          this.selectedShapeId === 'auto-cutout' &&
+          this.pendingImageEl &&
+          e.deltaY !== 0
+        ) {
+          e.preventDefault();
+          const iw = this.pendingImageEl.naturalWidth || this.pendingImageEl.width;
+          const ih = this.pendingImageEl.naturalHeight || this.pendingImageEl.height;
+          const rect = this.previewCanvas.getBoundingClientRect();
+          const cx = (e.clientX - rect.left) * (this.previewCanvas.width / (rect.width || this.previewCanvas.width));
+          const cy = (e.clientY - rect.top) * (this.previewCanvas.height / (rect.height || this.previewCanvas.height));
+
+          const prev = this.getCutoutPreviewTransform(iw, ih);
+          const imgX = (cx - prev.ox) / (prev.scale || 1);
+          const imgY = (cy - prev.oy) / (prev.scale || 1);
+
+          const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+          this.cutoutViewZoom = Math.max(1, Math.min(5, Number((this.cutoutViewZoom * factor).toFixed(2))));
+
+          const baseScale = Math.min(this.previewCanvas.width / (iw || 1), this.previewCanvas.height / (ih || 1));
+          const newScale = baseScale * this.cutoutViewZoom;
+          const newDw = iw * newScale;
+          const newDh = ih * newScale;
+          this.cutoutViewPanX = cx - imgX * newScale - (this.previewCanvas.width - newDw) * 0.5;
+          this.cutoutViewPanY = cy - imgY * newScale - (this.previewCanvas.height - newDh) * 0.5;
+
+          this.cutoutZoomInput.value = String(this.cutoutViewZoom);
+          this.cutoutZoomLabel.textContent = `${Math.round(this.cutoutViewZoom * 100)} %`;
+          this.drawPreview(this.getGrid().nx, this.getGrid().ny);
+          return;
+        }
         const active = this.getActiveShapeSpec();
-        if (!active.points || active.id === 'auto-alpha' || e.deltaY === 0) return;
+        if (!active.points || active.id === 'auto-alpha' || active.id === 'auto-cutout' || e.deltaY === 0) return;
         e.preventDefault();
         const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
         this.cropZoom = Math.max(1, Math.min(4, Number((this.cropZoom * factor).toFixed(2))));
@@ -769,6 +1093,29 @@ export class NewPuzzleModal {
     this.styleEditBtn.addEventListener('click', () => {
       this.onOpenPathEditor?.();
     });
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (this.modal.classList.contains('hidden') || this.stepConfig.classList.contains('hidden')) return;
+        if (!(TilePathMethod.current instanceof TilePathMethodWoodcut) || this.selectedShapeId !== 'auto-cutout') return;
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+          const key = e.key.toLowerCase();
+          if (key === 'z' && !e.shiftKey) {
+            e.preventDefault();
+            e.stopPropagation();
+            this.undoCutoutStroke();
+          } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+            e.preventDefault();
+            e.stopPropagation();
+            this.redoCutoutStroke();
+          }
+        }
+      },
+      true
+    );
+
     window.addEventListener('resize', () => {
       if (!this.modal.classList.contains('hidden') && !this.stepConfig.classList.contains('hidden')) {
         this.drawPiecesPreview();
@@ -791,6 +1138,12 @@ export class NewPuzzleModal {
 
       const activeShape = this.getActiveShapeSpec();
       const isAutoAlpha = activeShape.id === 'auto-alpha' && Boolean(this.autoAlphaShape);
+      const isAutoCutout = activeShape.id === 'auto-cutout' && Boolean(this.autoCutoutShape);
+      const explicitCropRect = isAutoAlpha
+        ? this.autoAlphaShape?.cropRect ?? null
+        : isAutoCutout
+          ? this.autoCutoutShape?.cropRect ?? null
+          : null;
       const title = this.titleInput.value.trim() || this.pendingStoredImage.fileName.replace(/\.[^.]+$/, '');
       this.createBtn.disabled = true;
       try {
@@ -806,11 +1159,11 @@ export class NewPuzzleModal {
           shapeOutlineNorm: activeShape.points,
           shapeAspect: activeShape.aspect,
           crop:
-            activeShape.points && !isAutoAlpha
+            activeShape.points && !isAutoAlpha && !isAutoCutout
               ? { zoom: this.cropZoom, panX: this.cropPanX, panY: this.cropPanY }
               : null,
-          explicitCropRect: isAutoAlpha ? this.autoAlphaShape?.cropRect ?? null : null,
-          fillTransparentBackground: isAutoAlpha,
+          explicitCropRect,
+          fillTransparentBackground: isAutoAlpha || (isAutoCutout && Boolean(this.autoAlphaShape)),
         });
         this.close();
       } finally {
@@ -1511,6 +1864,9 @@ export class NewPuzzleModal {
     if (active.id === 'auto-alpha' && this.autoAlphaShape) {
       effW = Math.max(1, Math.round(this.autoAlphaShape.cropRect.sw));
       effH = Math.max(1, Math.round(this.autoAlphaShape.cropRect.sh));
+    } else if (active.id === 'auto-cutout' && this.autoCutoutShape) {
+      effW = Math.max(1, Math.round(this.autoCutoutShape.cropRect.sw));
+      effH = Math.max(1, Math.round(this.autoCutoutShape.cropRect.sh));
     } else if (active.points) {
       const crop = computeCropSourceRect(iw, ih, active.aspect, this.cropZoom, this.cropPanX, this.cropPanY);
       effW = Math.max(1, Math.round(crop.sw));
@@ -1568,6 +1924,80 @@ export class NewPuzzleModal {
     const iw = this.pendingImageEl.naturalWidth || this.pendingImageEl.width;
     const ih = this.pendingImageEl.naturalHeight || this.pendingImageEl.height;
     const active = this.getActiveShapeSpec();
+
+    if (TilePathMethod.current instanceof TilePathMethodWoodcut && this.selectedShapeId === 'auto-cutout') {
+      if (this.autoAlphaShape) {
+        const cell = 12;
+        for (let y = 0; y < canvas.height; y += cell) {
+          for (let x = 0; x < canvas.width; x += cell) {
+            ctx.fillStyle = ((x / cell + y / cell) & 1) === 0 ? '#1b2029' : '#252b36';
+            ctx.fillRect(x, y, cell, cell);
+          }
+        }
+      }
+      const { scale, dw, dh, ox, oy } = this.getCutoutPreviewTransform(iw, ih);
+
+      if (this.autoCutoutShape && this.autoCutoutShape.points.length >= 3) {
+        const cr = this.autoCutoutShape.cropRect;
+        const bx = ox + cr.sx * scale;
+        const by = oy + cr.sy * scale;
+        const bw = cr.sw * scale;
+        const bh = cr.sh * scale;
+
+        ctx.save();
+        ctx.globalAlpha = 0.28;
+        ctx.drawImage(this.pendingImageEl, ox, oy, dw, dh);
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath();
+        this.autoCutoutShape.points.forEach((p, idx) => {
+          const px = bx + p.x * bw;
+          const py = by + p.y * bh;
+          if (idx === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.closePath();
+        ctx.clip();
+        if (this.autoAlphaShape) {
+          ctx.fillStyle = '#f4efe6';
+          ctx.fillRect(bx, by, bw, bh);
+        }
+        ctx.drawImage(this.pendingImageEl, ox, oy, dw, dh);
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath();
+        this.autoCutoutShape.points.forEach((p, idx) => {
+          const px = bx + p.x * bw;
+          const py = by + p.y * bh;
+          if (idx === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.closePath();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        ctx.drawImage(this.pendingImageEl, ox, oy, dw, dh);
+      }
+
+      for (const seed of this.getAllCutoutSeeds()) {
+        const sx = ox + seed.x * dw;
+        const sy = oy + seed.y * dh;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(sx, sy, 4, 0, Math.PI * 2);
+        ctx.fillStyle = seed.kind === 'bg' ? 'rgba(235, 77, 75, 0.85)' : 'rgba(46, 204, 113, 0.85)';
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+        ctx.restore();
+      }
+      return;
+    }
 
     if (active.points && active.points.length >= 3) {
       const isAutoAlpha = active.id === 'auto-alpha' && Boolean(this.autoAlphaShape);

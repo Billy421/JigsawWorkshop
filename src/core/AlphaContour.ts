@@ -31,7 +31,7 @@ export interface SampledRgbaBuffer {
 /**
  * Samples an HTMLImageElement into a compact RGBA buffer (max `maxGridSize` px on the longest side).
  */
-export function sampleImageToRgbaBuffer(img: HTMLImageElement, maxGridSize = 256): SampledRgbaBuffer {
+export function sampleImageToRgbaBuffer(img: HTMLImageElement, maxGridSize = 320): SampledRgbaBuffer {
   const origWidth = img.naturalWidth || img.width;
   const origHeight = img.naturalHeight || img.height;
   const scale = Math.min(1, maxGridSize / Math.max(1, origWidth, origHeight));
@@ -418,9 +418,8 @@ export function extractAlphaOutlineFromRgba(
   const smoothing = Math.max(0, Math.min(1, options?.smoothing ?? 0.45));
   const marginPx = Math.max(0, options?.marginPx ?? 4);
 
-  const closeR = Math.round(smoothing * 4);
-  const scaleToGrid = width / origWidth;
-  const dilateR = Math.max(0, Math.min(16, Math.round(marginPx * scaleToGrid)));
+  const closeR = Math.round(smoothing * 3);
+  const dilateR = Math.max(0, Math.min(16, Math.round(marginPx * (Math.max(width, height) / 320))));
   const pad = closeR + dilateR + 2;
   const pw = width + pad * 2;
   const ph = height + pad * 2;
@@ -450,7 +449,7 @@ export function extractAlphaOutlineFromRgba(
   if (rawLoop.length < 3) return null;
 
   const chaikinPasses = smoothing >= 0.65 ? 2 : smoothing >= 0.2 ? 1 : 0;
-  const dpEps = 0.6 + smoothing * 2.4;
+  const dpEps = 0.45 + smoothing * 1.6;
 
   let smoothed = rawLoop;
   if (chaikinPasses > 0) {
@@ -495,10 +494,13 @@ export function extractAlphaOutlineFromRgba(
     if (p.y > maxY) maxY = p.y;
   }
 
-  let sx = Math.floor(minX);
-  let sy = Math.floor(minY);
-  let sw = Math.ceil(maxX) - sx;
-  let sh = Math.ceil(maxY) - sy;
+  const padPx = Math.max(2, Math.round(Math.max(maxX - minX, maxY - minY) * 0.015));
+  let sx = Math.max(0, Math.floor(minX) - padPx);
+  let sy = Math.max(0, Math.floor(minY) - padPx);
+  const ex = Math.min(origWidth, Math.ceil(maxX) + padPx);
+  const ey = Math.min(origHeight, Math.ceil(maxY) + padPx);
+  let sw = ex - sx;
+  let sh = ey - sy;
 
   if (sw < 16) {
     const cx = (minX + maxX) * 0.5;
@@ -511,11 +513,9 @@ export function extractAlphaOutlineFromRgba(
     sy = Math.max(0, Math.min(origHeight - sh, Math.round(cy - sh * 0.5)));
   }
 
-  const normPad = 0.015;
-  const normSpan = 1 - normPad * 2;
   const points = imgPts.map((p) => ({
-    x: normPad + ((p.x - sx) / sw) * normSpan,
-    y: normPad + ((p.y - sy) / sh) * normSpan,
+    x: Math.max(0, Math.min(1, (p.x - sx) / sw)),
+    y: Math.max(0, Math.min(1, (p.y - sy) / sh)),
   }));
   if (polygonSignedArea(points) < 0) points.reverse();
 

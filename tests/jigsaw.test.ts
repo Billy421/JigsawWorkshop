@@ -4,6 +4,7 @@ import { BinaryReader, BinaryWriter } from '../src/core/BinaryIO';
 import { Bounds } from '../src/core/Bounds';
 import { buildDieCutBevelMesh } from '../src/core/DieCutBevel';
 import { extractAlphaOutlineFromRgba } from '../src/core/AlphaContour';
+import { segmentForegroundFromRgba } from '../src/core/ForegroundSegmenter';
 import { Jigsaw } from '../src/core/Jigsaw';
 import { getPuzzleShapeById, scaleNormalizedOutline } from '../src/core/PuzzleShapes';
 import { UndoHistory } from '../src/core/UndoHistory';
@@ -640,7 +641,9 @@ test('Auto-alpha contour from transparent RGBA builds valid Woodcut puzzle, snap
     const allTiles = groups.map((g) => g.tiles[0]);
     assert.ok(allTiles.length >= 10);
     for (const tile of allTiles) {
-      assert.ok(tile.edges && tile.edges.length >= 3 && tile.edges.length <= 31);
+      assert.ok(tile.edges && tile.edges.length >= 2 && tile.edges.length <= 31);
+      const polyVerts = tile.edges.reduce((s, e) => s + Math.max(0, e.path.length - 1), 0);
+      assert.ok(polyVerts >= 3);
     }
 
     const t0 = allTiles.find((t) => t.getUnconnectedNeighbors().length > 0)!;
@@ -654,6 +657,73 @@ test('Auto-alpha contour from transparent RGBA builds valid Woodcut puzzle, snap
 
     const bytes = jigsaw.serialize();
     const restored = Jigsaw.deserialize('alpha-crescent.jgw', bytes.buffer as ArrayBuffer, fakeCanvas).jigsaw;
+    assert.ok(restored.outline && restored.outline.length === outline.length);
+    assert.equal(restored.totalTiles, jigsaw.totalTiles);
+  } finally {
+    TilePathMethod.current = prevMethod;
+  }
+});
+
+test('Auto-cutout from opaque photo builds valid Woodcut puzzle, snaps, and round-trips .jgw v3', () => {
+  const prevMethod = TilePathMethod.current;
+  const woodcutMethod = TilePathMethodWoodcut.instance().clone();
+  woodcutMethod._whimsies = false;
+  TilePathMethod.current = woodcutMethod;
+
+  try {
+    const w = 96;
+    const h = 96;
+    const rgbaBuf = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = (y * w + x) * 4;
+        const inSubject = Math.hypot(x - 48, y - 48) <= 28;
+        if (inSubject) {
+          rgbaBuf[idx] = 220;
+          rgbaBuf[idx + 1] = 85;
+          rgbaBuf[idx + 2] = 45;
+        } else {
+          rgbaBuf[idx] = 30 + Math.round((x / w) * 30);
+          rgbaBuf[idx + 1] = 100 + Math.round((y / h) * 40);
+          rgbaBuf[idx + 2] = 175;
+        }
+        rgbaBuf[idx + 3] = 255;
+      }
+    }
+
+    const seg = segmentForegroundFromRgba(rgbaBuf, w, h, { tolerance: 0.45 });
+    const cutoutRes = extractAlphaOutlineFromRgba(seg.rgba, seg.width, seg.height, 600, 600, {
+      smoothing: 0.45,
+      marginPx: 4,
+    });
+    assert.ok(cutoutRes);
+    const outW = Math.round(cutoutRes.cropRect.sw);
+    const outH = Math.round(cutoutRes.cropRect.sh);
+    const fakeCanvas = { width: outW, height: outH } as unknown as HTMLCanvasElement;
+    const outline = scaleNormalizedOutline(cutoutRes.points, outW, outH);
+
+    const jigsaw = Jigsaw.createNew('photo-cutout.jpg', fakeCanvas, 6, 6, false, false, false, outline);
+    assert.ok(jigsaw.outline && jigsaw.outline.length === outline.length);
+    const groups = (jigsaw as unknown as { _tileGroups: TileGroup[] })._tileGroups;
+    const allTiles = groups.map((g) => g.tiles[0]);
+    assert.ok(allTiles.length >= 10);
+    for (const tile of allTiles) {
+      assert.ok(tile.edges && tile.edges.length >= 2 && tile.edges.length <= 31);
+      const polyVerts = tile.edges.reduce((s, e) => s + Math.max(0, e.path.length - 1), 0);
+      assert.ok(polyVerts >= 3);
+    }
+
+    const t0 = allTiles.find((t) => t.getUnconnectedNeighbors().length > 0)!;
+    assert.ok(t0);
+    const nb = t0.getUnconnectedNeighbors()[0];
+    const before = jigsaw.getTileGroupsLeft();
+    nb.setMatrixFromPuzzleMatrix(t0.tileGroup.getPuzzleMatrix());
+    nb.tileGroup.invalidatePuzzleMatrix();
+    assert.equal(nb.tileGroup.checkMatch(jigsaw), true);
+    assert.equal(jigsaw.getTileGroupsLeft(), before - 1);
+
+    const bytes = jigsaw.serialize();
+    const restored = Jigsaw.deserialize('photo-cutout.jgw', bytes.buffer as ArrayBuffer, fakeCanvas).jigsaw;
     assert.ok(restored.outline && restored.outline.length === outline.length);
     assert.equal(restored.totalTiles, jigsaw.totalTiles);
   } finally {

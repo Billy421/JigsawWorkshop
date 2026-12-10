@@ -368,6 +368,36 @@
                   </div>
                   <div class="crop-hint">Kontur automatisch aus Bildtransparenz (PNG/WebP) erkannt</div>
                 </div>
+                <div id="new-cutout-toolbar" class="crop-toolbar hidden">
+                  <div class="crop-toolbar-row">
+                    <label for="new-cutout-tolerance">Toleranz</label>
+                    <input type="range" id="new-cutout-tolerance" min="10" max="90" step="2" value="45" />
+                    <span id="new-cutout-tolerance-label" class="crop-zoom-label">45 %</span>
+                  </div>
+                  <div class="crop-toolbar-row">
+                    <label for="new-cutout-smooth">Kontur-Glättung</label>
+                    <input type="range" id="new-cutout-smooth" min="0" max="100" step="5" value="30" />
+                    <span id="new-cutout-smooth-label" class="crop-zoom-label">30 %</span>
+                  </div>
+                  <div class="crop-toolbar-row">
+                    <label for="new-cutout-margin">Rand-Abstand</label>
+                    <input type="range" id="new-cutout-margin" min="0" max="16" step="1" value="1" />
+                    <span id="new-cutout-margin-label" class="crop-zoom-label">1 px</span>
+                  </div>
+                  <div class="crop-toolbar-row">
+                    <label for="new-cutout-zoom">Vorschau-Zoom</label>
+                    <input type="range" id="new-cutout-zoom" min="1" max="5" step="0.1" value="1" />
+                    <span id="new-cutout-zoom-label" class="crop-zoom-label">100 %</span>
+                  </div>
+                  <div class="cutout-actions">
+                    <button type="button" id="btn-cutout-mode-bg" class="btn btn-xs active">− Hintergrund</button>
+                    <button type="button" id="btn-cutout-mode-fg" class="btn btn-xs">+ Motiv behalten</button>
+                    <button type="button" id="btn-cutout-undo" class="btn btn-xs" title="Letzten Pinselstrich rückgängig (Strg+Z)" disabled>↶</button>
+                    <button type="button" id="btn-cutout-redo" class="btn btn-xs" title="Wiederherstellen (Strg+Y)" disabled>↷</button>
+                    <button type="button" id="btn-cutout-reset" class="btn btn-xs">Zurücksetzen</button>
+                  </div>
+                  <div class="crop-hint">Linksklick: Punkt/Malen · Mausrad: Zoomen · Rechtsklick: Verschieben · Strg+Z/Y: Undo/Redo</div>
+                </div>
                 <div id="new-attribution" class="attribution-bar hidden"></div>
               </div>
               <div class="form-col">
@@ -387,6 +417,7 @@
                   <div class="style-row">
                     <select id="new-shape"></select>
                     <button type="button" id="btn-new-shape-svg" class="btn" title="Eigene Außenkontur als SVG laden">SVG…</button>
+                    <button type="button" id="btn-new-shape-cutout" class="btn" title="Motiv aus normalem Foto automatisch freistellen">✂ Freistellen</button>
                   </div>
                 </div>
                 <div class="pieces-preview-wrap">

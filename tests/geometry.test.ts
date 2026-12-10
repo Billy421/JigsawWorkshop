@@ -23,6 +23,7 @@ import { Tile } from '../src/core/Tile';
 import { intersectPolygonWithConvex, polygonSignedArea } from '../src/core/PolygonClip';
 import { PUZZLE_SHAPES, parseSvgOutline } from '../src/core/PuzzleShapes';
 import { detectTransparencyFromRgba, extractAlphaOutlineFromRgba } from '../src/core/AlphaContour';
+import { segmentForegroundFromRgba } from '../src/core/ForegroundSegmenter';
 import { chainBoundaryPolylines } from '../src/core/TileGroup';
 import { PrimitiveRenderer } from '../src/gl/PrimitiveRenderer';
 import {
@@ -896,4 +897,222 @@ test('AlphaContour detects transparency and extracts simple CW outline with hole
   assert.ok(isSimplePolygon(withMargin.points));
   assert.ok(withMargin.cropRect.sw > noMargin.cropRect.sw);
   assert.ok(withMargin.cropRect.sh > noMargin.cropRect.sh);
+});
+
+test('ForegroundSegmenter isolates subject on gradient background and respects bg/fg seeds', () => {
+  const w = 80;
+  const h = 80;
+  const rgbaBuf = new Uint8ClampedArray(w * h * 4);
+
+  // Soft blue-to-teal gradient background with a warm orange circle subject in the center
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      const inCircle = Math.hypot(x - 40, y - 40) <= 18;
+      if (inCircle) {
+        rgbaBuf[idx] = 230;
+        rgbaBuf[idx + 1] = 110;
+        rgbaBuf[idx + 2] = 40;
+      } else {
+        rgbaBuf[idx] = 35 + Math.round((x / w) * 35);
+        rgbaBuf[idx + 1] = 115 + Math.round((y / h) * 45);
+        rgbaBuf[idx + 2] = 185;
+      }
+      rgbaBuf[idx + 3] = 255;
+    }
+  }
+
+  const seg = segmentForegroundFromRgba(rgbaBuf, w, h, { tolerance: 0.45 });
+  assert.ok(seg.foregroundRatio > 0.1 && seg.foregroundRatio < 0.35, `unexpected fgRatio=${seg.foregroundRatio}`);
+  // Center pixel is foreground, corner pixel is background
+  assert.equal(seg.rgba[(40 * w + 40) * 4 + 3], 255);
+  assert.equal(seg.rgba[(2 * w + 2) * 4 + 3], 0);
+
+  // Add an interior background pocket (white patch inside orange circle) + bg seed,
+  // and a border-touching foreground strip + fg seed
+  for (let y = 36; y < 44; y++) {
+    for (let x = 36; x < 44; x++) {
+      const idx = (y * w + x) * 4;
+      rgbaBuf[idx] = 245;
+      rgbaBuf[idx + 1] = 245;
+      rgbaBuf[idx + 2] = 245;
+    }
+  }
+  for (let y = 0; y < 12; y++) {
+    for (let x = 34; x < 46; x++) {
+      const idx = (y * w + x) * 4;
+      rgbaBuf[idx] = 230;
+      rgbaBuf[idx + 1] = 110;
+      rgbaBuf[idx + 2] = 40;
+    }
+  }
+
+  const seeded = segmentForegroundFromRgba(rgbaBuf, w, h, {
+    tolerance: 0.45,
+    seeds: [
+      { x: 40 / (w - 1), y: 40 / (h - 1), kind: 'bg' },
+      { x: 40 / (w - 1), y: 4 / (h - 1), kind: 'fg' },
+    ],
+  });
+  assert.equal(seeded.rgba[(40 * w + 40) * 4 + 3], 0, 'bg seed should mark interior pocket as background');
+  assert.equal(seeded.rgba[(4 * w + 40) * 4 + 3], 255, 'fg seed should protect border-touching subject');
+});
+
+test('ForegroundSegmenter preserves dark brown subject on transparent (0,0,0,0) RGBA PNG and allows bg seed removal', () => {
+  const w = 80;
+  const h = 80;
+  const rgbaBuf = new Uint8ClampedArray(w * h * 4); // (0,0,0,0) transparent background
+
+  // Dark brown boot-like region + red hat-like region
+  for (let y = 15; y < 65; y++) {
+    for (let x = 25; x < 55; x++) {
+      const idx = (y * w + x) * 4;
+      if (y < 35) {
+        rgbaBuf[idx] = 200;
+        rgbaBuf[idx + 1] = 20;
+        rgbaBuf[idx + 2] = 20;
+      } else {
+        rgbaBuf[idx] = 85;
+        rgbaBuf[idx + 1] = 45;
+        rgbaBuf[idx + 2] = 20;
+      }
+      rgbaBuf[idx + 3] = 255;
+    }
+  }
+
+  const seg = segmentForegroundFromRgba(rgbaBuf, w, h, { tolerance: 0.45 });
+  assert.equal(seg.rgba[(50 * w + 40) * 4 + 3], 255, 'dark brown motif must not be flooded away');
+  assert.equal(seg.rgba[(25 * w + 40) * 4 + 3], 255, 'red motif must be preserved');
+  assert.equal(seg.rgba[(5 * w + 5) * 4 + 3], 0, 'transparent background stays transparent');
+
+  // Clicking bg seed on the red region removes the red region while keeping the dark brown region
+  const segSeed = segmentForegroundFromRgba(rgbaBuf, w, h, {
+    tolerance: 0.45,
+    seeds: [{ x: 40 / (w - 1), y: 25 / (h - 1), kind: 'bg' }],
+  });
+  assert.equal(segSeed.rgba[(25 * w + 40) * 4 + 3], 0, 'bg seed removes clicked opaque region');
+  assert.equal(segSeed.rgba[(50 * w + 40) * 4 + 3], 255, 'distinct dark brown region remains foreground');
+});
+
+test('ForegroundSegmenter isolates dark subject and bottom-touching post from green bokeh background', () => {
+  const w = 96;
+  const h = 96;
+  const rgbaBuf = new Uint8ClampedArray(w * h * 4);
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      const inBird = Math.hypot(x - 50, y - 42) <= 14;
+      const inPost = x >= 38 && x <= 60 && y >= 55;
+      if (inBird) {
+        rgbaBuf[idx] = 45;
+        rgbaBuf[idx + 1] = 40;
+        rgbaBuf[idx + 2] = 42;
+      } else if (inPost) {
+        rgbaBuf[idx] = 165;
+        rgbaBuf[idx + 1] = 148;
+        rgbaBuf[idx + 2] = 130;
+      } else {
+        // Olive-green bokeh with subtle smooth patches
+        const wave = Math.sin(x * 0.15) * 10 + Math.cos(y * 0.15) * 10;
+        rgbaBuf[idx] = Math.max(0, Math.min(255, 145 + wave));
+        rgbaBuf[idx + 1] = Math.max(0, Math.min(255, 160 + wave));
+        rgbaBuf[idx + 2] = Math.max(0, Math.min(255, 70 + wave * 0.5));
+      }
+      rgbaBuf[idx + 3] = 255;
+    }
+  }
+
+  const seg = segmentForegroundFromRgba(rgbaBuf, w, h, { tolerance: 0.45 });
+  assert.equal(seg.rgba[(42 * w + 50) * 4 + 3], 255, 'dark bird must be foreground');
+  assert.equal(seg.rgba[(75 * w + 49) * 4 + 3], 255, 'bottom-touching post must be foreground');
+  assert.equal(seg.rgba[(10 * w + 10) * 4 + 3], 0, 'green bokeh top-left must be background');
+  assert.equal(seg.rgba[(80 * w + 80) * 4 + 3], 0, 'green bokeh bottom-right must be background');
+  assert.ok(seg.foregroundRatio > 0.12 && seg.foregroundRatio < 0.30, `unexpected fgRatio=${seg.foregroundRatio}`);
+});
+
+test('ForegroundSegmenter single bg seed removes textured wooden post while keeping dark bird', () => {
+  const w = 96;
+  const h = 96;
+  const rgbaBuf = new Uint8ClampedArray(w * h * 4);
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      const inBird = Math.hypot(x - 50, y - 38) <= 14;
+      const inPost = x >= 38 && x <= 60 && y >= 55;
+      if (inBird) {
+        rgbaBuf[idx] = 40;
+        rgbaBuf[idx + 1] = 36;
+        rgbaBuf[idx + 2] = 38;
+      } else if (inPost) {
+        // Textured wood grain: alternating light and dark vertical stripes
+        const stripe = x % 3 === 0 ? -25 : 20;
+        rgbaBuf[idx] = 165 + stripe;
+        rgbaBuf[idx + 1] = 148 + stripe;
+        rgbaBuf[idx + 2] = 130 + stripe;
+      } else {
+        rgbaBuf[idx] = 145;
+        rgbaBuf[idx + 1] = 160;
+        rgbaBuf[idx + 2] = 70;
+      }
+      rgbaBuf[idx + 3] = 255;
+    }
+  }
+
+  const seg = segmentForegroundFromRgba(rgbaBuf, w, h, {
+    tolerance: 0.45,
+    seeds: [{ x: 49 / (w - 1), y: 75 / (h - 1), kind: 'bg' }],
+  });
+  assert.equal(seg.rgba[(38 * w + 50) * 4 + 3], 255, 'dark bird remains foreground');
+  assert.equal(seg.rgba[(75 * w + 49) * 4 + 3], 0, 'clicked post center is removed');
+  assert.equal(seg.rgba[(85 * w + 42) * 4 + 3], 0, 'textured post stripes are removed');
+});
+
+test('ForegroundSegmenter color-aware fg brush protects narrow beak without green halo', () => {
+  const w = 96;
+  const h = 96;
+  const rgbaBuf = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      const inBeak = x >= 45 && x <= 51 && y >= 40 && y <= 55;
+      if (inBeak) {
+        rgbaBuf[idx] = 80;
+        rgbaBuf[idx + 1] = 65;
+        rgbaBuf[idx + 2] = 55;
+      } else {
+        rgbaBuf[idx] = 130;
+        rgbaBuf[idx + 1] = 155;
+        rgbaBuf[idx + 2] = 65;
+      }
+      rgbaBuf[idx + 3] = 255;
+    }
+  }
+
+  const seg = segmentForegroundFromRgba(rgbaBuf, w, h, {
+    tolerance: 0.45,
+    seeds: [{ x: 48 / (w - 1), y: 47 / (h - 1), kind: 'fg' }],
+  });
+  assert.equal(seg.rgba[(47 * w + 48) * 4 + 3], 255, 'clicked beak center is foreground');
+  assert.equal(seg.rgba[(47 * w + 55) * 4 + 3], 0, 'green pixel 4px outside beak must stay background');
+  assert.equal(seg.rgba[(47 * w + 41) * 4 + 3], 0, 'green pixel 4px left of beak must stay background');
+});
+
+test('AlphaContour maps outline coordinates accurately into cropRect without inward shift', () => {
+  const w = 100;
+  const h = 100;
+  const rgbaBuf = new Uint8ClampedArray(w * h * 4);
+  for (let y = 20; y < 80; y++) {
+    for (let x = 20; x < 80; x++) {
+      rgbaBuf[(y * w + x) * 4 + 3] = 255;
+    }
+  }
+  const res = extractAlphaOutlineFromRgba(rgbaBuf, w, h, 1000, 1000, { smoothing: 0, marginPx: 0 });
+  assert.ok(res);
+  // Every opaque pixel corner (200..800 in 1000x1000) must lie inside or on the extracted polygon
+  const cr = res.cropRect;
+  const polyImg = res.points.map((p) => ({ x: cr.sx + p.x * cr.sw, y: cr.sy + p.y * cr.sh }));
+  assert.ok(pointInPolygon({ x: 205, y: 205 }, polyImg), 'top-left corner of opaque square must be inside contour');
+  assert.ok(pointInPolygon({ x: 795, y: 795 }, polyImg), 'bottom-right corner of opaque square must be inside contour');
 });

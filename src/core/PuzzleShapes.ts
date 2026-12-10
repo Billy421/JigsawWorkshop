@@ -18,10 +18,11 @@ export type PuzzleShapeId =
   | 'tree'
   | 'moon'
   | 'auto-alpha'
+  | 'auto-cutout'
   | 'custom-svg';
 
 export interface PuzzleShapeDef {
-  readonly id: Exclude<PuzzleShapeId, 'custom-svg' | 'auto-alpha'>;
+  readonly id: Exclude<PuzzleShapeId, 'custom-svg' | 'auto-alpha' | 'auto-cutout'>;
   readonly name: string;
   readonly icon: string;
   readonly convex: boolean;
