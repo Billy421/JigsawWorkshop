@@ -6,12 +6,22 @@ import {
   sampleImageToRgbaBuffer,
 } from '../core/AlphaContour';
 import {
+  deleteContourVertex,
+  findNearestContourEdge,
+  findNearestContourVertex,
+  imagePointsToOutlineResult,
+  insertContourVertex,
+  moveContourVertex,
+  outlineResultToImagePoints,
+} from '../core/ContourEdit';
+import {
   CutoutBgMode,
   SegmentationSeed,
   featherAlphaMask,
   fillBirchWoodBackground,
   segmentForegroundFromRgba,
 } from '../core/ForegroundSegmenter';
+import { isSimplePolygon } from '../core/WhimsyShapes';
 import {
   PUZZLE_SHAPES,
   PuzzleShapeId,
@@ -134,12 +144,14 @@ export class NewPuzzleModal {
   private readonly cutoutMarginLabel = document.getElementById('new-cutout-margin-label')!;
   private readonly cutoutModeBgBtn = document.getElementById('btn-cutout-mode-bg') as HTMLButtonElement;
   private readonly cutoutModeFgBtn = document.getElementById('btn-cutout-mode-fg') as HTMLButtonElement;
+  private readonly cutoutModeContourBtn = document.getElementById('btn-cutout-mode-contour') as HTMLButtonElement;
   private readonly cutoutUndoBtn = document.getElementById('btn-cutout-undo') as HTMLButtonElement;
   private readonly cutoutRedoBtn = document.getElementById('btn-cutout-redo') as HTMLButtonElement;
   private readonly cutoutResetBtn = document.getElementById('btn-cutout-reset') as HTMLButtonElement;
   private readonly cutoutZoomInput = document.getElementById('new-cutout-zoom') as HTMLInputElement;
   private readonly cutoutZoomLabel = document.getElementById('new-cutout-zoom-label')!;
   private readonly cutoutBgModeSelect = document.getElementById('new-cutout-bg-mode') as HTMLSelectElement;
+  private readonly cutoutHintEl = document.getElementById('new-cutout-hint')!;
   private readonly styleEditBtn = document.getElementById('btn-new-style-edit') as HTMLButtonElement;
   private readonly rerollBtn = document.getElementById('btn-new-reroll') as HTMLButtonElement;
   private readonly piecesPreviewCanvas = document.getElementById('new-pieces-preview-canvas') as HTMLCanvasElement;
@@ -199,10 +211,13 @@ export class NewPuzzleModal {
   private cutoutTolerance = 0.45;
   private cutoutSmooth = 0.30;
   private cutoutMarginPx = 1;
-  private cutoutMode: 'bg' | 'fg' = 'bg';
+  private cutoutMode: 'bg' | 'fg' | 'contour' = 'bg';
   private cutoutStrokes: SegmentationSeed[][] = [];
-  private cutoutRedoStrokes: SegmentationSeed[][] = [];
+  private customContourImgPts: Point[] | null = null;
+  private cutoutUndoStack: { strokes: SegmentationSeed[][]; customContourImgPts: Point[] | null }[] = [];
+  private cutoutRedoStack: { strokes: SegmentationSeed[][]; customContourImgPts: Point[] | null }[] = [];
   private activeCutoutStroke: SegmentationSeed[] | null = null;
+  private activeStrokeBeforeSnap: { strokes: SegmentationSeed[][]; customContourImgPts: Point[] | null } | null = null;
   private cutoutPainting = false;
   private cutoutViewZoom = 1;
   private cutoutViewPanX = 0;
@@ -215,6 +230,14 @@ export class NewPuzzleModal {
   private cutoutBgMode: CutoutBgMode = 'original';
   private autoCutoutMaskCanvas: HTMLCanvasElement | null = null;
   private cutoutCompCanvas: HTMLCanvasElement | null = null;
+  private contourDragIndex = -1;
+  private contourDragSnapshot: { strokes: SegmentationSeed[][]; customContourImgPts: Point[] | null } | null = null;
+  private contourDragMoved = false;
+  private contourDragStartClientX = 0;
+  private contourDragStartClientY = 0;
+  private contourHoverVertex = -1;
+  private contourHoverEdge: { edgeIndex: number; point: Point } | null = null;
+  private contourSelfIntersecting = false;
 
   constructor(
     private readonly repo: PuzzleRepository,
@@ -304,20 +327,42 @@ export class NewPuzzleModal {
     };
   }
 
-  private undoCutoutStroke(): void {
-    const popped = this.cutoutStrokes.pop();
-    if (!popped) return;
-    this.cutoutRedoStrokes.push(popped);
+  private captureCutoutSnapshot(): { strokes: SegmentationSeed[][]; customContourImgPts: Point[] | null } {
+    return {
+      strokes: this.cutoutStrokes.map((s) => s.map((pt) => ({ ...pt }))),
+      customContourImgPts: this.customContourImgPts
+        ? this.customContourImgPts.map((p) => ({ x: p.x, y: p.y }))
+        : null,
+    };
+  }
+
+  private pushCutoutUndo(snap: { strokes: SegmentationSeed[][]; customContourImgPts: Point[] | null }): void {
+    this.cutoutUndoStack.push(snap);
+    this.cutoutRedoStack = [];
+  }
+
+  private applyCutoutSnapshot(snap: { strokes: SegmentationSeed[][]; customContourImgPts: Point[] | null }): void {
+    this.cutoutStrokes = snap.strokes.map((s) => s.map((pt) => ({ ...pt })));
+    this.customContourImgPts = snap.customContourImgPts
+      ? snap.customContourImgPts.map((p) => ({ x: p.x, y: p.y }))
+      : null;
     this.recomputeAutoCutoutShape();
+  }
+
+  private undoCutoutStroke(): void {
+    const prev = this.cutoutUndoStack.pop();
+    if (!prev) return;
+    this.cutoutRedoStack.push(this.captureCutoutSnapshot());
+    this.applyCutoutSnapshot(prev);
     this.syncShapeUI();
     this.updateConfigUI();
   }
 
   private redoCutoutStroke(): void {
-    const popped = this.cutoutRedoStrokes.pop();
-    if (!popped) return;
-    this.cutoutStrokes.push(popped);
-    this.recomputeAutoCutoutShape();
+    const next = this.cutoutRedoStack.pop();
+    if (!next) return;
+    this.cutoutUndoStack.push(this.captureCutoutSnapshot());
+    this.applyCutoutSnapshot(next);
     this.syncShapeUI();
     this.updateConfigUI();
   }
@@ -332,14 +377,18 @@ export class NewPuzzleModal {
       tolerance: this.cutoutTolerance,
       seeds: this.getAllCutoutSeeds(),
     });
-    this.autoCutoutShape = extractAlphaOutlineFromRgba(
-      seg.rgba,
-      seg.width,
-      seg.height,
-      s.origWidth,
-      s.origHeight,
-      { smoothing: this.cutoutSmooth, marginPx: this.cutoutMarginPx }
-    );
+    if (this.customContourImgPts && this.customContourImgPts.length >= 3) {
+      this.autoCutoutShape = imagePointsToOutlineResult(this.customContourImgPts, s.origWidth, s.origHeight);
+    } else {
+      this.autoCutoutShape = extractAlphaOutlineFromRgba(
+        seg.rgba,
+        seg.width,
+        seg.height,
+        s.origWidth,
+        s.origHeight,
+        { smoothing: this.cutoutSmooth, marginPx: this.cutoutMarginPx }
+      );
+    }
     if (!this.autoCutoutMaskCanvas) {
       this.autoCutoutMaskCanvas = document.createElement('canvas');
     }
@@ -419,11 +468,16 @@ export class NewPuzzleModal {
     this.cutoutMarginLabel.textContent = `${this.cutoutMarginPx} px`;
     this.cutoutModeBgBtn.classList.toggle('active', this.cutoutMode === 'bg');
     this.cutoutModeFgBtn.classList.toggle('active', this.cutoutMode === 'fg');
-    this.cutoutUndoBtn.disabled = this.cutoutStrokes.length === 0;
-    this.cutoutRedoBtn.disabled = this.cutoutRedoStrokes.length === 0;
+    this.cutoutModeContourBtn.classList.toggle('active', this.cutoutMode === 'contour');
+    this.cutoutUndoBtn.disabled = this.cutoutUndoStack.length === 0;
+    this.cutoutRedoBtn.disabled = this.cutoutRedoStack.length === 0;
     this.cutoutZoomInput.value = String(this.cutoutViewZoom);
     this.cutoutZoomLabel.textContent = `${Math.round(this.cutoutViewZoom * 100)} %`;
     this.cutoutBgModeSelect.value = this.cutoutBgMode;
+    this.cutoutHintEl.textContent =
+      this.cutoutMode === 'contour'
+        ? 'Ziehen: Punkt verschieben · Klick auf Linie: einfügen · Doppelklick/Shift+Klick: löschen · Mausrad: Zoom'
+        : 'Linksklick: Punkt/Malen · Mausrad: Zoomen · Rechtsklick: Verschieben · Strg+Z/Y: Undo/Redo';
   }
 
   private resetCrop(): void {
@@ -541,8 +595,15 @@ export class NewPuzzleModal {
     this.autoCutoutMaskCanvas = null;
     this.cutoutBgMode = 'original';
     this.cutoutStrokes = [];
-    this.cutoutRedoStrokes = [];
+    this.customContourImgPts = null;
+    this.cutoutUndoStack = [];
+    this.cutoutRedoStack = [];
     this.activeCutoutStroke = null;
+    this.activeStrokeBeforeSnap = null;
+    this.contourDragIndex = -1;
+    this.contourDragSnapshot = null;
+    this.contourHoverVertex = -1;
+    this.contourHoverEdge = null;
     this.cutoutViewZoom = 1;
     this.cutoutViewPanX = 0;
     this.cutoutViewPanY = 0;
@@ -846,8 +907,15 @@ export class NewPuzzleModal {
     this.shapeCutoutBtn.addEventListener('click', () => {
       if (!this.pendingAlphaSample) return;
       this.cutoutStrokes = [];
-      this.cutoutRedoStrokes = [];
+      this.customContourImgPts = null;
+      this.cutoutUndoStack = [];
+      this.cutoutRedoStack = [];
       this.activeCutoutStroke = null;
+      this.activeStrokeBeforeSnap = null;
+      this.contourDragIndex = -1;
+      this.contourDragSnapshot = null;
+      this.contourHoverVertex = -1;
+      this.contourHoverEdge = null;
       this.cutoutViewZoom = 1;
       this.cutoutViewPanX = 0;
       this.cutoutViewPanY = 0;
@@ -879,41 +947,74 @@ export class NewPuzzleModal {
       this.updateConfigUI();
     });
 
+    const resetCustomContourForSlider = () => {
+      if (this.customContourImgPts) {
+        this.pushCutoutUndo(this.captureCutoutSnapshot());
+        this.customContourImgPts = null;
+      }
+    };
+
     this.cutoutToleranceInput.addEventListener('input', () => {
       const pct = Math.max(10, Math.min(90, parseInt(this.cutoutToleranceInput.value, 10) || 45));
       this.cutoutTolerance = pct / 100;
       this.cutoutToleranceLabel.textContent = `${pct} %`;
+      resetCustomContourForSlider();
       this.recomputeAutoCutoutShape();
+      this.syncShapeUI();
       this.updateConfigUI();
     });
     this.cutoutSmoothInput.addEventListener('input', () => {
       const pct = Math.max(0, Math.min(100, parseInt(this.cutoutSmoothInput.value, 10) || 0));
       this.cutoutSmooth = pct / 100;
       this.cutoutSmoothLabel.textContent = `${pct} %`;
+      resetCustomContourForSlider();
       this.recomputeAutoCutoutShape();
+      this.syncShapeUI();
       this.updateConfigUI();
     });
     this.cutoutMarginInput.addEventListener('input', () => {
       const px = Math.max(0, Math.min(16, parseInt(this.cutoutMarginInput.value, 10) || 0));
       this.cutoutMarginPx = px;
       this.cutoutMarginLabel.textContent = `${px} px`;
+      resetCustomContourForSlider();
       this.recomputeAutoCutoutShape();
+      this.syncShapeUI();
       this.updateConfigUI();
     });
     this.cutoutModeBgBtn.addEventListener('click', () => {
       this.cutoutMode = 'bg';
+      this.contourHoverVertex = -1;
+      this.contourHoverEdge = null;
       this.syncShapeUI();
+      this.drawPreview(this.getGrid().nx, this.getGrid().ny);
     });
     this.cutoutModeFgBtn.addEventListener('click', () => {
       this.cutoutMode = 'fg';
+      this.contourHoverVertex = -1;
+      this.contourHoverEdge = null;
       this.syncShapeUI();
+      this.drawPreview(this.getGrid().nx, this.getGrid().ny);
+    });
+    this.cutoutModeContourBtn.addEventListener('click', () => {
+      this.cutoutMode = 'contour';
+      this.contourHoverVertex = -1;
+      this.contourHoverEdge = null;
+      this.syncShapeUI();
+      this.drawPreview(this.getGrid().nx, this.getGrid().ny);
     });
     this.cutoutUndoBtn.addEventListener('click', () => this.undoCutoutStroke());
     this.cutoutRedoBtn.addEventListener('click', () => this.redoCutoutStroke());
     this.cutoutResetBtn.addEventListener('click', () => {
       this.cutoutStrokes = [];
-      this.cutoutRedoStrokes = [];
+      this.customContourImgPts = null;
+      this.cutoutUndoStack = [];
+      this.cutoutRedoStack = [];
       this.activeCutoutStroke = null;
+      this.activeStrokeBeforeSnap = null;
+      this.contourDragIndex = -1;
+      this.contourDragSnapshot = null;
+      this.contourHoverVertex = -1;
+      this.contourHoverEdge = null;
       this.cutoutTolerance = 0.45;
       this.cutoutSmooth = 0.30;
       this.cutoutMarginPx = 1;
@@ -935,29 +1036,48 @@ export class NewPuzzleModal {
       this.drawPreview(this.getGrid().nx, this.getGrid().ny);
     });
 
+    const getCurrentContourImgPts = (): Point[] | null => {
+      if (this.customContourImgPts && this.customContourImgPts.length >= 3) {
+        return this.customContourImgPts;
+      }
+      if (this.autoCutoutShape && this.autoCutoutShape.points.length >= 3) {
+        return outlineResultToImagePoints(this.autoCutoutShape);
+      }
+      return null;
+    };
+
+    const pointerToCanvasCoords = (e: PointerEvent | MouseEvent): { cx: number; cy: number } => {
+      const rect = this.previewCanvas.getBoundingClientRect();
+      return {
+        cx: (e.clientX - rect.left) * (this.previewCanvas.width / (rect.width || this.previewCanvas.width)),
+        cy: (e.clientY - rect.top) * (this.previewCanvas.height / (rect.height || this.previewCanvas.height)),
+      };
+    };
+
     const addCutoutSeedFromPointer = (e: PointerEvent, force: boolean): boolean => {
       if (!this.pendingImageEl || !this.activeCutoutStroke) return false;
       const iw = this.pendingImageEl.naturalWidth || this.pendingImageEl.width;
       const ih = this.pendingImageEl.naturalHeight || this.pendingImageEl.height;
-      const cw = this.previewCanvas.width;
-      const ch = this.previewCanvas.height;
       const { dw, dh, ox, oy } = this.getCutoutPreviewTransform(iw, ih);
-
-      const rect = this.previewCanvas.getBoundingClientRect();
-      const cx = (e.clientX - rect.left) * (cw / (rect.width || cw));
-      const cy = (e.clientY - rect.top) * (ch / (rect.height || ch));
+      const { cx, cy } = pointerToCanvasCoords(e);
       const nx = (cx - ox) / (dw || 1);
       const ny = (cy - oy) / (dh || 1);
       if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return false;
 
+      const seedKind = this.cutoutMode === 'fg' ? 'fg' : 'bg';
       const minStep = 0.025 / Math.max(1, this.cutoutViewZoom);
       if (!force && this.activeCutoutStroke.length > 0) {
         const last = this.activeCutoutStroke[this.activeCutoutStroke.length - 1];
-        if (last.kind === this.cutoutMode && Math.hypot(nx - last.x, ny - last.y) < minStep) {
+        if (last.kind === seedKind && Math.hypot(nx - last.x, ny - last.y) < minStep) {
           return false;
         }
       }
-      this.activeCutoutStroke.push({ x: nx, y: ny, kind: this.cutoutMode });
+      if (this.activeStrokeBeforeSnap) {
+        this.pushCutoutUndo(this.activeStrokeBeforeSnap);
+        this.activeStrokeBeforeSnap = null;
+      }
+      this.customContourImgPts = null;
+      this.activeCutoutStroke.push({ x: nx, y: ny, kind: seedKind });
       this.recomputeAutoCutoutShape();
       this.syncShapeUI();
       this.updateConfigUI();
@@ -968,6 +1088,35 @@ export class NewPuzzleModal {
       if (TilePathMethod.current instanceof TilePathMethodWoodcut && this.selectedShapeId === 'auto-cutout') {
         e.preventDefault();
       }
+    });
+
+    this.previewCanvas.addEventListener('dblclick', (e) => {
+      if (
+        !this.pendingImageEl ||
+        !(TilePathMethod.current instanceof TilePathMethodWoodcut) ||
+        this.selectedShapeId !== 'auto-cutout' ||
+        this.cutoutMode !== 'contour'
+      ) {
+        return;
+      }
+      const pts = getCurrentContourImgPts();
+      if (!pts) return;
+      const iw = this.pendingImageEl.naturalWidth || this.pendingImageEl.width;
+      const ih = this.pendingImageEl.naturalHeight || this.pendingImageEl.height;
+      const { scale, ox, oy } = this.getCutoutPreviewTransform(iw, ih);
+      const { cx, cy } = pointerToCanvasCoords(e);
+      const imgPt = { x: (cx - ox) / (scale || 1), y: (cy - oy) / (scale || 1) };
+      const vIdx = findNearestContourVertex(pts, imgPt, 10 / (scale || 1));
+      if (vIdx < 0) return;
+      const next = deleteContourVertex(pts, vIdx);
+      if (!next) return;
+      this.pushCutoutUndo(this.captureCutoutSnapshot());
+      this.customContourImgPts = next;
+      this.autoCutoutShape = imagePointsToOutlineResult(next, iw, ih);
+      this.contourHoverVertex = -1;
+      this.contourHoverEdge = null;
+      this.syncShapeUI();
+      this.updateConfigUI();
     });
 
     this.previewCanvas.addEventListener('pointerdown', (e) => {
@@ -986,16 +1135,77 @@ export class NewPuzzleModal {
           return;
         }
         if (e.button !== 0) return;
+
+        if (this.cutoutMode === 'contour') {
+          const pts = getCurrentContourImgPts();
+          if (!pts) return;
+          const iw = this.pendingImageEl.naturalWidth || this.pendingImageEl.width;
+          const ih = this.pendingImageEl.naturalHeight || this.pendingImageEl.height;
+          const { scale, ox, oy } = this.getCutoutPreviewTransform(iw, ih);
+          const { cx, cy } = pointerToCanvasCoords(e);
+          const imgPt = { x: (cx - ox) / (scale || 1), y: (cy - oy) / (scale || 1) };
+          const vIdx = findNearestContourVertex(pts, imgPt, 10 / (scale || 1));
+
+          if (vIdx >= 0 && e.shiftKey) {
+            const next = deleteContourVertex(pts, vIdx);
+            if (next) {
+              this.pushCutoutUndo(this.captureCutoutSnapshot());
+              this.customContourImgPts = next;
+              this.autoCutoutShape = imagePointsToOutlineResult(next, iw, ih);
+              this.contourHoverVertex = -1;
+              this.contourHoverEdge = null;
+              this.syncShapeUI();
+              this.updateConfigUI();
+            }
+            return;
+          }
+
+          if (vIdx >= 0) {
+            this.contourDragSnapshot = this.captureCutoutSnapshot();
+            this.contourDragIndex = vIdx;
+            this.contourDragMoved = false;
+            this.contourDragStartClientX = e.clientX;
+            this.contourDragStartClientY = e.clientY;
+            this.contourSelfIntersecting = false;
+            this.previewCanvas.setPointerCapture(e.pointerId);
+            return;
+          }
+
+          const edgeHit = findNearestContourEdge(pts, imgPt, 8 / (scale || 1));
+          if (edgeHit) {
+            this.contourDragSnapshot = this.captureCutoutSnapshot();
+            const clampedPt = {
+              x: Math.max(0, Math.min(iw, edgeHit.point.x)),
+              y: Math.max(0, Math.min(ih, edgeHit.point.y)),
+            };
+            const next = insertContourVertex(pts, edgeHit.edgeIndex, clampedPt);
+            this.customContourImgPts = next;
+            this.autoCutoutShape = imagePointsToOutlineResult(next, iw, ih);
+            this.contourDragIndex = edgeHit.edgeIndex + 1;
+            this.contourDragMoved = true;
+            this.contourDragStartClientX = e.clientX;
+            this.contourDragStartClientY = e.clientY;
+            this.contourSelfIntersecting = !isSimplePolygon(next);
+            this.contourHoverEdge = null;
+            this.contourHoverVertex = this.contourDragIndex;
+            this.previewCanvas.setPointerCapture(e.pointerId);
+            this.drawPreview(this.getGrid().nx, this.getGrid().ny);
+          }
+          return;
+        }
+
+        const beforeSnap = this.captureCutoutSnapshot();
         const stroke: SegmentationSeed[] = [];
         this.activeCutoutStroke = stroke;
+        this.activeStrokeBeforeSnap = beforeSnap;
         this.cutoutStrokes.push(stroke);
-        this.cutoutRedoStrokes = [];
         this.cutoutPainting = true;
         this.previewCanvas.setPointerCapture(e.pointerId);
         const added = addCutoutSeedFromPointer(e, true);
         if (!added && stroke.length === 0) {
           this.cutoutStrokes.pop();
           this.activeCutoutStroke = null;
+          this.activeStrokeBeforeSnap = null;
           this.cutoutPainting = false;
           this.syncShapeUI();
         }
@@ -1019,6 +1229,60 @@ export class NewPuzzleModal {
         this.cutoutViewPanX = this.cutoutPanOrigX + (e.clientX - this.cutoutPanStartX) * scaleX;
         this.cutoutViewPanY = this.cutoutPanOrigY + (e.clientY - this.cutoutPanStartY) * scaleY;
         this.drawPreview(this.getGrid().nx, this.getGrid().ny);
+        return;
+      }
+      if (this.contourDragIndex >= 0 && this.pendingImageEl) {
+        const pts = getCurrentContourImgPts();
+        if (!pts) return;
+        if (
+          !this.contourDragMoved &&
+          Math.hypot(e.clientX - this.contourDragStartClientX, e.clientY - this.contourDragStartClientY) > 2
+        ) {
+          this.contourDragMoved = true;
+        }
+        if (!this.contourDragMoved) return;
+        const iw = this.pendingImageEl.naturalWidth || this.pendingImageEl.width;
+        const ih = this.pendingImageEl.naturalHeight || this.pendingImageEl.height;
+        const { scale, ox, oy } = this.getCutoutPreviewTransform(iw, ih);
+        const { cx, cy } = pointerToCanvasCoords(e);
+        const clamped = {
+          x: Math.max(0, Math.min(iw, (cx - ox) / (scale || 1))),
+          y: Math.max(0, Math.min(ih, (cy - oy) / (scale || 1))),
+        };
+        const next = moveContourVertex(pts, this.contourDragIndex, clamped);
+        this.customContourImgPts = next;
+        this.contourSelfIntersecting = !isSimplePolygon(next);
+        this.autoCutoutShape = imagePointsToOutlineResult(next, iw, ih);
+        this.drawPreview(this.getGrid().nx, this.getGrid().ny);
+        return;
+      }
+      if (
+        !this.cutoutPainting &&
+        this.pendingImageEl &&
+        TilePathMethod.current instanceof TilePathMethodWoodcut &&
+        this.selectedShapeId === 'auto-cutout' &&
+        this.cutoutMode === 'contour'
+      ) {
+        const pts = getCurrentContourImgPts();
+        if (pts) {
+          const iw = this.pendingImageEl.naturalWidth || this.pendingImageEl.width;
+          const ih = this.pendingImageEl.naturalHeight || this.pendingImageEl.height;
+          const { scale, ox, oy } = this.getCutoutPreviewTransform(iw, ih);
+          const { cx, cy } = pointerToCanvasCoords(e);
+          const imgPt = { x: (cx - ox) / (scale || 1), y: (cy - oy) / (scale || 1) };
+          const vIdx = findNearestContourVertex(pts, imgPt, 10 / (scale || 1));
+          const edgeHit = vIdx < 0 ? findNearestContourEdge(pts, imgPt, 8 / (scale || 1)) : null;
+          const newEdge = edgeHit ? { edgeIndex: edgeHit.edgeIndex, point: edgeHit.point } : null;
+          const changed =
+            vIdx !== this.contourHoverVertex ||
+            (newEdge === null) !== (this.contourHoverEdge === null) ||
+            (newEdge && this.contourHoverEdge && newEdge.edgeIndex !== this.contourHoverEdge.edgeIndex);
+          this.contourHoverVertex = vIdx;
+          this.contourHoverEdge = newEdge;
+          if (changed) {
+            this.drawPreview(this.getGrid().nx, this.getGrid().ny);
+          }
+        }
         return;
       }
       if (this.cutoutPainting) {
@@ -1050,8 +1314,22 @@ export class NewPuzzleModal {
       this.drawPreview(this.getGrid().nx, this.getGrid().ny);
     });
     const endCropDrag = () => {
+      if (this.contourDragIndex >= 0) {
+        if (this.contourSelfIntersecting && this.contourDragSnapshot) {
+          this.applyCutoutSnapshot(this.contourDragSnapshot);
+        } else if (this.contourDragMoved && this.contourDragSnapshot) {
+          this.pushCutoutUndo(this.contourDragSnapshot);
+        }
+        this.contourDragIndex = -1;
+        this.contourDragSnapshot = null;
+        this.contourDragMoved = false;
+        this.contourSelfIntersecting = false;
+        this.syncShapeUI();
+        this.updateConfigUI();
+      }
       this.cutoutPainting = false;
       this.activeCutoutStroke = null;
+      this.activeStrokeBeforeSnap = null;
       this.cutoutPanning = false;
       this.previewCanvas.classList.remove('dragging');
       if (!this.cropDragging) return;
@@ -2035,7 +2313,9 @@ export class NewPuzzleModal {
           else ctx.lineTo(px, py);
         });
         ctx.closePath();
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+        ctx.strokeStyle = this.contourSelfIntersecting
+          ? 'rgba(235, 77, 75, 0.95)'
+          : 'rgba(255, 255, 255, 0.92)';
         ctx.lineWidth = 2;
         ctx.stroke();
         ctx.restore();
@@ -2043,18 +2323,56 @@ export class NewPuzzleModal {
         ctx.drawImage(this.pendingImageEl, ox, oy, dw, dh);
       }
 
+      const seedAlpha = this.cutoutMode === 'contour' ? 0.35 : 0.85;
       for (const seed of this.getAllCutoutSeeds()) {
         const sx = ox + seed.x * dw;
         const sy = oy + seed.y * dh;
         ctx.save();
         ctx.beginPath();
         ctx.arc(sx, sy, 4, 0, Math.PI * 2);
-        ctx.fillStyle = seed.kind === 'bg' ? 'rgba(235, 77, 75, 0.85)' : 'rgba(46, 204, 113, 0.85)';
+        ctx.fillStyle = seed.kind === 'bg' ? `rgba(235, 77, 75, ${seedAlpha})` : `rgba(46, 204, 113, ${seedAlpha})`;
         ctx.fill();
         ctx.lineWidth = 1.5;
-        ctx.strokeStyle = '#ffffff';
+        ctx.strokeStyle = `rgba(255, 255, 255, ${seedAlpha})`;
         ctx.stroke();
         ctx.restore();
+      }
+
+      if (this.cutoutMode === 'contour' && this.autoCutoutShape && this.autoCutoutShape.points.length >= 3) {
+        const cr = this.autoCutoutShape.cropRect;
+        const bx = ox + cr.sx * scale;
+        const by = oy + cr.sy * scale;
+        const bw = cr.sw * scale;
+        const bh = cr.sh * scale;
+
+        if (this.contourHoverEdge && this.contourHoverVertex < 0) {
+          const hx = ox + this.contourHoverEdge.point.x * scale;
+          const hy = oy + this.contourHoverEdge.point.y * scale;
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(hx, hy, 5, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(76, 139, 245, 0.7)';
+          ctx.fill();
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = '#ffffff';
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        this.autoCutoutShape.points.forEach((p, idx) => {
+          const vx = bx + p.x * bw;
+          const vy = by + p.y * bh;
+          const active = idx === this.contourHoverVertex || idx === this.contourDragIndex;
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(vx, vy, active ? 6 : 4.2, 0, Math.PI * 2);
+          ctx.fillStyle = active ? '#4c8bf5' : '#ffffff';
+          ctx.fill();
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = '#14171d';
+          ctx.stroke();
+          ctx.restore();
+        });
       }
       return;
     }

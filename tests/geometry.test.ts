@@ -24,6 +24,15 @@ import { intersectPolygonWithConvex, polygonSignedArea } from '../src/core/Polyg
 import { PUZZLE_SHAPES, parseSvgOutline } from '../src/core/PuzzleShapes';
 import { detectTransparencyFromRgba, extractAlphaOutlineFromRgba } from '../src/core/AlphaContour';
 import { featherAlphaMask, segmentForegroundFromRgba } from '../src/core/ForegroundSegmenter';
+import {
+  deleteContourVertex,
+  findNearestContourEdge,
+  findNearestContourVertex,
+  imagePointsToOutlineResult,
+  insertContourVertex,
+  moveContourVertex,
+  outlineResultToImagePoints,
+} from '../src/core/ContourEdit';
 import { chainBoundaryPolylines } from '../src/core/TileGroup';
 import { PrimitiveRenderer } from '../src/gl/PrimitiveRenderer';
 import {
@@ -1136,4 +1145,37 @@ test('featherAlphaMask creates soft anti-aliased edge with white RGB channels', 
   assert.equal(mask[coreIdx + 3], 255);
   assert.ok(mask[edgeIdx + 3] > 0 && mask[edgeIdx + 3] < 255, `expected soft edge alpha, got ${mask[edgeIdx + 3]}`);
   assert.equal(mask[farIdx + 3], 0);
+});
+
+test('ContourEdit supports vertex move, insert, delete with simplicity guard, and image-space round-trip', () => {
+  const square: Point[] = [
+    { x: 100, y: 100 },
+    { x: 300, y: 100 },
+    { x: 300, y: 300 },
+    { x: 100, y: 300 },
+  ];
+  const outline = imagePointsToOutlineResult(square, 500, 500);
+  assert.ok(outline);
+  const back = outlineResultToImagePoints(outline);
+  assert.equal(back.length, 4);
+  for (let i = 0; i < 4; i++) {
+    assert.ok(Math.hypot(back[i].x - square[i].x, back[i].y - square[i].y) < 1e-3);
+  }
+
+  assert.equal(findNearestContourVertex(square, { x: 298, y: 103 }, 10), 1);
+  assert.equal(findNearestContourVertex(square, { x: 200, y: 200 }, 10), -1);
+
+  const edgeHit = findNearestContourEdge(square, { x: 200, y: 104 }, 8);
+  assert.ok(edgeHit && edgeHit.edgeIndex === 0);
+  assert.ok(Math.abs(edgeHit.point.x - 200) < 1e-6 && Math.abs(edgeHit.point.y - 100) < 1e-6);
+
+  const inserted = insertContourVertex(square, 0, { x: 200, y: 100 });
+  assert.equal(inserted.length, 5);
+  const moved = moveContourVertex(inserted, 1, { x: 200, y: 60 });
+  assert.equal(moved[1].y, 60);
+
+  const deleted = deleteContourVertex(moved, 1);
+  assert.ok(deleted && deleted.length === 4);
+  const tri = square.slice(0, 3);
+  assert.equal(deleteContourVertex(tri, 0), null);
 });
