@@ -5,7 +5,13 @@ import {
   extractAlphaOutlineFromRgba,
   sampleImageToRgbaBuffer,
 } from '../core/AlphaContour';
-import { SegmentationSeed, segmentForegroundFromRgba } from '../core/ForegroundSegmenter';
+import {
+  CutoutBgMode,
+  SegmentationSeed,
+  featherAlphaMask,
+  fillBirchWoodBackground,
+  segmentForegroundFromRgba,
+} from '../core/ForegroundSegmenter';
 import {
   PUZZLE_SHAPES,
   PuzzleShapeId,
@@ -62,6 +68,8 @@ export interface CreatePuzzleRequest {
   crop?: { zoom: number; panX: number; panY: number } | null;
   explicitCropRect?: { sx: number; sy: number; sw: number; sh: number } | null;
   fillTransparentBackground?: boolean;
+  cutoutBgMode?: CutoutBgMode;
+  cutoutMaskCanvas?: HTMLCanvasElement | null;
 }
 
 export type NewPuzzleStartTab = 'local' | 'stock' | 'saved';
@@ -131,6 +139,7 @@ export class NewPuzzleModal {
   private readonly cutoutResetBtn = document.getElementById('btn-cutout-reset') as HTMLButtonElement;
   private readonly cutoutZoomInput = document.getElementById('new-cutout-zoom') as HTMLInputElement;
   private readonly cutoutZoomLabel = document.getElementById('new-cutout-zoom-label')!;
+  private readonly cutoutBgModeSelect = document.getElementById('new-cutout-bg-mode') as HTMLSelectElement;
   private readonly styleEditBtn = document.getElementById('btn-new-style-edit') as HTMLButtonElement;
   private readonly rerollBtn = document.getElementById('btn-new-reroll') as HTMLButtonElement;
   private readonly piecesPreviewCanvas = document.getElementById('new-pieces-preview-canvas') as HTMLCanvasElement;
@@ -203,6 +212,9 @@ export class NewPuzzleModal {
   private cutoutPanStartY = 0;
   private cutoutPanOrigX = 0;
   private cutoutPanOrigY = 0;
+  private cutoutBgMode: CutoutBgMode = 'original';
+  private autoCutoutMaskCanvas: HTMLCanvasElement | null = null;
+  private cutoutCompCanvas: HTMLCanvasElement | null = null;
 
   constructor(
     private readonly repo: PuzzleRepository,
@@ -328,6 +340,16 @@ export class NewPuzzleModal {
       s.origHeight,
       { smoothing: this.cutoutSmooth, marginPx: this.cutoutMarginPx }
     );
+    if (!this.autoCutoutMaskCanvas) {
+      this.autoCutoutMaskCanvas = document.createElement('canvas');
+    }
+    this.autoCutoutMaskCanvas.width = seg.width;
+    this.autoCutoutMaskCanvas.height = seg.height;
+    const maskCtx = this.autoCutoutMaskCanvas.getContext('2d')!;
+    const feathered = featherAlphaMask(seg.rgba, seg.width, seg.height, 1);
+    const imgData = maskCtx.createImageData(seg.width, seg.height);
+    imgData.data.set(feathered);
+    maskCtx.putImageData(imgData, 0, 0);
   }
 
   private getActiveShapeSpec(): { id: PuzzleShapeId; points: Point[] | null; aspect: number } {
@@ -401,6 +423,7 @@ export class NewPuzzleModal {
     this.cutoutRedoBtn.disabled = this.cutoutRedoStrokes.length === 0;
     this.cutoutZoomInput.value = String(this.cutoutViewZoom);
     this.cutoutZoomLabel.textContent = `${Math.round(this.cutoutViewZoom * 100)} %`;
+    this.cutoutBgModeSelect.value = this.cutoutBgMode;
   }
 
   private resetCrop(): void {
@@ -515,6 +538,8 @@ export class NewPuzzleModal {
     this.cropPanX = 0;
     this.cropPanY = 0;
     this.autoCutoutShape = null;
+    this.autoCutoutMaskCanvas = null;
+    this.cutoutBgMode = 'original';
     this.cutoutStrokes = [];
     this.cutoutRedoStrokes = [];
     this.activeCutoutStroke = null;
@@ -892,12 +917,17 @@ export class NewPuzzleModal {
       this.cutoutTolerance = 0.45;
       this.cutoutSmooth = 0.30;
       this.cutoutMarginPx = 1;
+      this.cutoutBgMode = 'original';
       this.cutoutViewZoom = 1;
       this.cutoutViewPanX = 0;
       this.cutoutViewPanY = 0;
       this.recomputeAutoCutoutShape();
       this.syncShapeUI();
       this.updateConfigUI();
+    });
+    this.cutoutBgModeSelect.addEventListener('change', () => {
+      this.cutoutBgMode = this.cutoutBgModeSelect.value as CutoutBgMode;
+      this.drawPreview(this.getGrid().nx, this.getGrid().ny);
     });
     this.cutoutZoomInput.addEventListener('input', () => {
       this.cutoutViewZoom = Math.max(1, Math.min(5, parseFloat(this.cutoutZoomInput.value) || 1));
@@ -1164,6 +1194,8 @@ export class NewPuzzleModal {
               : null,
           explicitCropRect,
           fillTransparentBackground: isAutoAlpha || (isAutoCutout && Boolean(this.autoAlphaShape)),
+          cutoutBgMode: isAutoCutout ? this.cutoutBgMode : 'original',
+          cutoutMaskCanvas: isAutoCutout ? this.autoCutoutMaskCanvas : null,
         });
         this.close();
       } finally {
@@ -1926,7 +1958,7 @@ export class NewPuzzleModal {
     const active = this.getActiveShapeSpec();
 
     if (TilePathMethod.current instanceof TilePathMethodWoodcut && this.selectedShapeId === 'auto-cutout') {
-      if (this.autoAlphaShape) {
+      if (this.autoAlphaShape || this.cutoutBgMode === 'transparent') {
         const cell = 12;
         for (let y = 0; y < canvas.height; y += cell) {
           for (let x = 0; x < canvas.width; x += cell) {
@@ -1959,11 +1991,39 @@ export class NewPuzzleModal {
         });
         ctx.closePath();
         ctx.clip();
-        if (this.autoAlphaShape) {
-          ctx.fillStyle = '#f4efe6';
-          ctx.fillRect(bx, by, bw, bh);
+
+        if (this.cutoutBgMode !== 'original' && this.autoCutoutMaskCanvas) {
+          if (this.cutoutBgMode === 'wood') {
+            fillBirchWoodBackground(ctx, bx, by, bw, bh);
+          } else {
+            const cell = 12;
+            for (let y = Math.floor(by / cell) * cell; y < by + bh; y += cell) {
+              for (let x = Math.floor(bx / cell) * cell; x < bx + bw; x += cell) {
+                ctx.fillStyle = ((x / cell + y / cell) & 1) === 0 ? '#1b2029' : '#252b36';
+                ctx.fillRect(x, y, cell, cell);
+              }
+            }
+          }
+          if (!this.cutoutCompCanvas) {
+            this.cutoutCompCanvas = document.createElement('canvas');
+          }
+          this.cutoutCompCanvas.width = canvas.width;
+          this.cutoutCompCanvas.height = canvas.height;
+          const compCtx = this.cutoutCompCanvas.getContext('2d')!;
+          compCtx.clearRect(0, 0, canvas.width, canvas.height);
+          compCtx.globalCompositeOperation = 'source-over';
+          compCtx.drawImage(this.pendingImageEl, ox, oy, dw, dh);
+          compCtx.globalCompositeOperation = 'destination-in';
+          compCtx.drawImage(this.autoCutoutMaskCanvas, ox, oy, dw, dh);
+          compCtx.globalCompositeOperation = 'source-over';
+          ctx.drawImage(this.cutoutCompCanvas, 0, 0);
+        } else {
+          if (this.autoAlphaShape) {
+            ctx.fillStyle = '#f4efe6';
+            ctx.fillRect(bx, by, bw, bh);
+          }
+          ctx.drawImage(this.pendingImageEl, ox, oy, dw, dh);
         }
-        ctx.drawImage(this.pendingImageEl, ox, oy, dw, dh);
         ctx.restore();
 
         ctx.save();

@@ -114,7 +114,9 @@ uniform sampler2D textureName;
 in vec2 texcoord;
 out vec4 FragColor;
 void main(void) {
-  FragColor = texture(textureName, texcoord);
+  vec4 c = texture(textureName, texcoord);
+  if (c.a < 0.02) discard;
+  FragColor = c;
 }`;
     Tile._texProgram = createShaderProgram(gl, vs, fs);
     Tile._texMvpLoc = gl.getUniformLocation(Tile._texProgram, 'uMVP');

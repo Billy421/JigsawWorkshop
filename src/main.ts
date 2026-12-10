@@ -12,6 +12,7 @@ import { Sound } from './core/Sound';
 import { Tile } from './core/Tile';
 import { TileGroup } from './core/TileGroup';
 import { UndoHistory } from './core/UndoHistory';
+import { fillBirchWoodBackground } from './core/ForegroundSegmenter';
 import { computeCropSourceRect, scaleNormalizedOutline } from './core/PuzzleShapes';
 import { hasUrlOption } from './core/UrlOptions';
 import { TilePathMethod } from './core/TilePathMethod';
@@ -450,21 +451,66 @@ class JigsawApp {
       canvasImg.width = outW;
       canvasImg.height = outH;
       const ctx = canvasImg.getContext('2d')!;
-      if (req.fillTransparentBackground) {
-        ctx.fillStyle = '#f4efe6';
-        ctx.fillRect(0, 0, outW, outH);
-      }
-      ctx.drawImage(req.imgElement, src.sx, src.sy, src.sw, src.sh, 0, 0, outW, outH);
+      const bgMode = req.cutoutBgMode ?? 'original';
+      const hasCutoutMask = Boolean(req.cutoutMaskCanvas && (bgMode === 'wood' || bgMode === 'transparent'));
 
-      const croppedBlob = await new Promise<Blob>((resolve, reject) => {
-        canvasImg.toBlob(
-          (b) => (b ? resolve(b) : reject(new Error('Ausschnitt konnte nicht kodiert werden.'))),
-          'image/jpeg',
-          0.92
+      if (hasCutoutMask && req.cutoutMaskCanvas) {
+        const fgCanvas = document.createElement('canvas');
+        fgCanvas.width = outW;
+        fgCanvas.height = outH;
+        const fgCtx = fgCanvas.getContext('2d')!;
+        fgCtx.drawImage(req.imgElement, src.sx, src.sy, src.sw, src.sh, 0, 0, outW, outH);
+        fgCtx.globalCompositeOperation = 'destination-in';
+        const mw = req.cutoutMaskCanvas.width;
+        const mh = req.cutoutMaskCanvas.height;
+        fgCtx.drawImage(
+          req.cutoutMaskCanvas,
+          (src.sx / (iw || 1)) * mw,
+          (src.sy / (ih || 1)) * mh,
+          (src.sw / (iw || 1)) * mw,
+          (src.sh / (ih || 1)) * mh,
+          0,
+          0,
+          outW,
+          outH
         );
-      });
+        fgCtx.globalCompositeOperation = 'source-over';
+
+        if (bgMode === 'wood') {
+          fillBirchWoodBackground(ctx, 0, 0, outW, outH);
+        } else {
+          ctx.clearRect(0, 0, outW, outH);
+        }
+        ctx.drawImage(fgCanvas, 0, 0);
+      } else {
+        if (req.fillTransparentBackground) {
+          ctx.fillStyle = '#f4efe6';
+          ctx.fillRect(0, 0, outW, outH);
+        }
+        ctx.drawImage(req.imgElement, src.sx, src.sy, src.sw, src.sh, 0, 0, outW, outH);
+      }
+
+      const encodeCanvas = (mime: string, q: number): Promise<Blob | null> =>
+        new Promise((resolve) => canvasImg.toBlob((b) => resolve(b), mime, q));
+
+      let croppedBlob: Blob | null = null;
+      let cropExt = 'jpg';
+      if (hasCutoutMask && bgMode === 'transparent') {
+        croppedBlob = await encodeCanvas('image/webp', 0.92);
+        if (croppedBlob && croppedBlob.type === 'image/webp' && croppedBlob.size > 0) {
+          cropExt = 'webp';
+        } else {
+          croppedBlob = await encodeCanvas('image/png', 1);
+          cropExt = 'png';
+        }
+      } else {
+        croppedBlob = await encodeCanvas('image/jpeg', 0.92);
+      }
+      if (!croppedBlob) {
+        throw new Error('Ausschnitt konnte nicht kodiert werden.');
+      }
       const baseTitle = sanitizeFileName(req.title, 'puzzle');
-      const cropFileName = `${baseTitle}-${req.shapeId ?? 'shape'}.jpg`;
+      const cropFileName = `${baseTitle}-${req.shapeId ?? 'shape'}.${cropExt}`;
       const prepared = await prepareImageForStorage(
         croppedBlob,
         cropFileName,

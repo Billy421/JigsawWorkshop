@@ -23,7 +23,7 @@ import { Tile } from '../src/core/Tile';
 import { intersectPolygonWithConvex, polygonSignedArea } from '../src/core/PolygonClip';
 import { PUZZLE_SHAPES, parseSvgOutline } from '../src/core/PuzzleShapes';
 import { detectTransparencyFromRgba, extractAlphaOutlineFromRgba } from '../src/core/AlphaContour';
-import { segmentForegroundFromRgba } from '../src/core/ForegroundSegmenter';
+import { featherAlphaMask, segmentForegroundFromRgba } from '../src/core/ForegroundSegmenter';
 import { chainBoundaryPolylines } from '../src/core/TileGroup';
 import { PrimitiveRenderer } from '../src/gl/PrimitiveRenderer';
 import {
@@ -1115,4 +1115,25 @@ test('AlphaContour maps outline coordinates accurately into cropRect without inw
   const polyImg = res.points.map((p) => ({ x: cr.sx + p.x * cr.sw, y: cr.sy + p.y * cr.sh }));
   assert.ok(pointInPolygon({ x: 205, y: 205 }, polyImg), 'top-left corner of opaque square must be inside contour');
   assert.ok(pointInPolygon({ x: 795, y: 795 }, polyImg), 'bottom-right corner of opaque square must be inside contour');
+});
+
+test('featherAlphaMask creates soft anti-aliased edge with white RGB channels', () => {
+  const w = 16;
+  const h = 16;
+  const rgbaBuf = new Uint8ClampedArray(w * h * 4);
+  for (let y = 5; y <= 10; y++) {
+    for (let x = 5; x <= 10; x++) {
+      rgbaBuf[(y * w + x) * 4 + 3] = 255;
+    }
+  }
+  const mask = featherAlphaMask(rgbaBuf, w, h, 1);
+  const coreIdx = (7 * w + 7) * 4;
+  const edgeIdx = (4 * w + 7) * 4;
+  const farIdx = (0 * w + 0) * 4;
+  assert.equal(mask[coreIdx], 255);
+  assert.equal(mask[coreIdx + 1], 255);
+  assert.equal(mask[coreIdx + 2], 255);
+  assert.equal(mask[coreIdx + 3], 255);
+  assert.ok(mask[edgeIdx + 3] > 0 && mask[edgeIdx + 3] < 255, `expected soft edge alpha, got ${mask[edgeIdx + 3]}`);
+  assert.equal(mask[farIdx + 3], 0);
 });

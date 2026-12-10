@@ -1,3 +1,5 @@
+export type CutoutBgMode = 'original' | 'wood' | 'transparent';
+
 export interface SegmentationSeed {
   /** Normalized image coordinate in [0, 1] */
   x: number;
@@ -514,4 +516,86 @@ export function segmentForegroundFromRgba(
     height,
     foregroundRatio: fgCount / n,
   };
+}
+
+/**
+ * Produces a white RGBA mask buffer with a softly feathered alpha channel
+ * suitable for `destination-in` compositing.
+ */
+export function featherAlphaMask(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  passes = 1
+): Uint8ClampedArray {
+  const n = width * height;
+  let alpha = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    alpha[i] = rgba[i * 4 + 3];
+  }
+
+  for (let p = 0; p < passes; p++) {
+    const next = new Float32Array(n);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        let sum = 0;
+        let cnt = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= height) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx;
+            if (nx < 0 || nx >= width) continue;
+            sum += alpha[ny * width + nx];
+            cnt++;
+          }
+        }
+        next[y * width + x] = cnt > 0 ? sum / cnt : alpha[y * width + x];
+      }
+    }
+    alpha = next;
+  }
+
+  const out = new Uint8ClampedArray(n * 4);
+  for (let i = 0; i < n; i++) {
+    const o = i * 4;
+    out[o] = 255;
+    out[o + 1] = 255;
+    out[o + 2] = 255;
+    out[o + 3] = Math.max(0, Math.min(255, Math.round(alpha[i])));
+  }
+  return out;
+}
+
+/**
+ * Fills a rectangle with a warm birch plywood tone and subtle grain lines.
+ */
+export function fillBirchWoodBackground(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+): void {
+  ctx.save();
+  ctx.fillStyle = '#efe3cc';
+  ctx.fillRect(x, y, w, h);
+
+  ctx.strokeStyle = 'rgba(168, 134, 92, 0.08)';
+  ctx.lineWidth = Math.max(1, Math.min(w, h) * 0.004);
+  const step = Math.max(6, h * 0.035);
+  for (let gy = y; gy <= y + h; gy += step) {
+    ctx.beginPath();
+    ctx.moveTo(x, gy);
+    ctx.bezierCurveTo(
+      x + w * 0.33,
+      gy + Math.sin(gy * 0.13) * step * 0.35,
+      x + w * 0.66,
+      gy - Math.cos(gy * 0.11) * step * 0.35,
+      x + w,
+      gy
+    );
+    ctx.stroke();
+  }
+  ctx.restore();
 }
