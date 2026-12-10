@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { BinaryReader, BinaryWriter } from '../src/core/BinaryIO';
 import { Bounds } from '../src/core/Bounds';
 import { buildDieCutBevelMesh } from '../src/core/DieCutBevel';
+import { extractAlphaOutlineFromRgba } from '../src/core/AlphaContour';
 import { Jigsaw } from '../src/core/Jigsaw';
 import { getPuzzleShapeById, scaleNormalizedOutline } from '../src/core/PuzzleShapes';
 import { UndoHistory } from '../src/core/UndoHistory';
@@ -600,6 +601,61 @@ test('Shaped Woodcut puzzles (circle & concave heart) build valid topology, snap
       assert.equal(restored.totalTiles, jigsaw.totalTiles);
       assert.equal(restored.getTileGroupsLeft(), jigsaw.getTileGroupsLeft());
     }
+  } finally {
+    TilePathMethod.current = prevMethod;
+  }
+});
+
+test('Auto-alpha contour from transparent RGBA builds valid Woodcut puzzle, snaps, and round-trips .jgw v3', () => {
+  const prevMethod = TilePathMethod.current;
+  const woodcutMethod = TilePathMethodWoodcut.instance().clone();
+  woodcutMethod._whimsies = false;
+  TilePathMethod.current = woodcutMethod;
+
+  try {
+    const w = 96;
+    const h = 96;
+    const rgbaBuf = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        // Concave crescent/C-like shape
+        const outer = Math.hypot(x - 48, y - 48) <= 36;
+        const notch = x > 48 && Math.abs(y - 48) < 16;
+        if (outer && !notch) {
+          rgbaBuf[(y * w + x) * 4 + 3] = 255;
+        }
+      }
+    }
+
+    const alphaRes = extractAlphaOutlineFromRgba(rgbaBuf, w, h, 600, 600, { smoothing: 0.45, marginPx: 4 });
+    assert.ok(alphaRes);
+    const outW = Math.round(alphaRes.cropRect.sw);
+    const outH = Math.round(alphaRes.cropRect.sh);
+    const fakeCanvas = { width: outW, height: outH } as unknown as HTMLCanvasElement;
+    const outline = scaleNormalizedOutline(alphaRes.points, outW, outH);
+
+    const jigsaw = Jigsaw.createNew('alpha-crescent.png', fakeCanvas, 6, 6, false, false, false, outline);
+    assert.ok(jigsaw.outline && jigsaw.outline.length === outline.length);
+    const groups = (jigsaw as unknown as { _tileGroups: TileGroup[] })._tileGroups;
+    const allTiles = groups.map((g) => g.tiles[0]);
+    assert.ok(allTiles.length >= 10);
+    for (const tile of allTiles) {
+      assert.ok(tile.edges && tile.edges.length >= 3 && tile.edges.length <= 31);
+    }
+
+    const t0 = allTiles.find((t) => t.getUnconnectedNeighbors().length > 0)!;
+    assert.ok(t0);
+    const nb = t0.getUnconnectedNeighbors()[0];
+    const before = jigsaw.getTileGroupsLeft();
+    nb.setMatrixFromPuzzleMatrix(t0.tileGroup.getPuzzleMatrix());
+    nb.tileGroup.invalidatePuzzleMatrix();
+    assert.equal(nb.tileGroup.checkMatch(jigsaw), true);
+    assert.equal(jigsaw.getTileGroupsLeft(), before - 1);
+
+    const bytes = jigsaw.serialize();
+    const restored = Jigsaw.deserialize('alpha-crescent.jgw', bytes.buffer as ArrayBuffer, fakeCanvas).jigsaw;
+    assert.ok(restored.outline && restored.outline.length === outline.length);
+    assert.equal(restored.totalTiles, jigsaw.totalTiles);
   } finally {
     TilePathMethod.current = prevMethod;
   }

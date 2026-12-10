@@ -22,6 +22,7 @@ import { Point, rgba } from '../src/core/types';
 import { Tile } from '../src/core/Tile';
 import { intersectPolygonWithConvex, polygonSignedArea } from '../src/core/PolygonClip';
 import { PUZZLE_SHAPES, parseSvgOutline } from '../src/core/PuzzleShapes';
+import { detectTransparencyFromRgba, extractAlphaOutlineFromRgba } from '../src/core/AlphaContour';
 import { chainBoundaryPolylines } from '../src/core/TileGroup';
 import { PrimitiveRenderer } from '../src/gl/PrimitiveRenderer';
 import {
@@ -853,4 +854,46 @@ test('PUZZLE_SHAPES are simple clockwise polygons in [0,1]x[0,1] and parseSvgOut
   const resPath = parseSvgOutline(svgPath, 'Blob');
   assert.ok(resPath.points.length >= 8);
   assert.ok(polygonSignedArea(resPath.points) > 0.1);
+});
+
+test('AlphaContour detects transparency and extracts simple CW outline with hole filling and margin', () => {
+  const w = 80;
+  const h = 80;
+  const opaqueRgba = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) opaqueRgba[i * 4 + 3] = 255;
+  assert.equal(detectTransparencyFromRgba(opaqueRgba, w, h).hasTransparency, false);
+
+  // Concave L-shape with an interior transparent hole and an isolated 2x2 dust speck
+  const rgbaBuf = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const inVerticalBar = x >= 15 && x < 35 && y >= 15 && y < 65;
+      const inHorizontalBar = x >= 15 && x < 65 && y >= 45 && y < 65;
+      const inHole = x >= 22 && x < 28 && y >= 50 && y < 56;
+      const inDust = x >= 70 && x < 72 && y >= 10 && y < 12;
+      if ((inVerticalBar || inHorizontalBar || inDust) && !inHole) {
+        rgbaBuf[(y * w + x) * 4 + 3] = 255;
+      }
+    }
+  }
+
+  const info = detectTransparencyFromRgba(rgbaBuf, w, h);
+  assert.equal(info.hasTransparency, true);
+
+  const noMargin = extractAlphaOutlineFromRgba(rgbaBuf, w, h, 400, 400, { smoothing: 0.45, marginPx: 0 });
+  assert.ok(noMargin);
+  assert.ok(noMargin.points.length >= 4);
+  assert.ok(isSimplePolygon(noMargin.points), 'alpha outline must be simple');
+  assert.ok(polygonSignedArea(noMargin.points) > 0.1, 'alpha outline must be clockwise');
+  for (const p of noMargin.points) {
+    assert.ok(p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1);
+  }
+  // Dust speck at x=70..72 (scaled x ~350) must be ignored
+  assert.ok(noMargin.cropRect.sx + noMargin.cropRect.sw < 345);
+
+  const withMargin = extractAlphaOutlineFromRgba(rgbaBuf, w, h, 400, 400, { smoothing: 0.85, marginPx: 12 });
+  assert.ok(withMargin);
+  assert.ok(isSimplePolygon(withMargin.points));
+  assert.ok(withMargin.cropRect.sw > noMargin.cropRect.sw);
+  assert.ok(withMargin.cropRect.sh > noMargin.cropRect.sh);
 });

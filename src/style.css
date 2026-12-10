@@ -1543,6 +1543,7 @@ html, body, #app {
 .crop-toolbar-row label {
   color: var(--text-muted);
   white-space: nowrap;
+  min-width: 96px;
 }
 
 .crop-toolbar-row input[type="range"] {

@@ -1,4 +1,11 @@
 import {
+  AlphaOutlineResult,
+  SampledRgbaBuffer,
+  detectTransparencyFromRgba,
+  extractAlphaOutlineFromRgba,
+  sampleImageToRgbaBuffer,
+} from '../core/AlphaContour';
+import {
   PUZZLE_SHAPES,
   PuzzleShapeId,
   computeCropSourceRect,
@@ -52,6 +59,8 @@ export interface CreatePuzzleRequest {
   shapeOutlineNorm?: Point[] | null;
   shapeAspect?: number;
   crop?: { zoom: number; panX: number; panY: number } | null;
+  explicitCropRect?: { sx: number; sy: number; sw: number; sh: number } | null;
+  fillTransparentBackground?: boolean;
 }
 
 export type NewPuzzleStartTab = 'local' | 'stock' | 'saved';
@@ -101,6 +110,11 @@ export class NewPuzzleModal {
   private readonly cropZoomInput = document.getElementById('new-crop-zoom') as HTMLInputElement;
   private readonly cropZoomLabel = document.getElementById('new-crop-zoom-label')!;
   private readonly cropResetBtn = document.getElementById('btn-new-crop-reset') as HTMLButtonElement;
+  private readonly alphaToolbar = document.getElementById('new-alpha-toolbar')!;
+  private readonly alphaSmoothInput = document.getElementById('new-alpha-smooth') as HTMLInputElement;
+  private readonly alphaSmoothLabel = document.getElementById('new-alpha-smooth-label')!;
+  private readonly alphaMarginInput = document.getElementById('new-alpha-margin') as HTMLInputElement;
+  private readonly alphaMarginLabel = document.getElementById('new-alpha-margin-label')!;
   private readonly styleEditBtn = document.getElementById('btn-new-style-edit') as HTMLButtonElement;
   private readonly rerollBtn = document.getElementById('btn-new-reroll') as HTMLButtonElement;
   private readonly piecesPreviewCanvas = document.getElementById('new-pieces-preview-canvas') as HTMLCanvasElement;
@@ -152,6 +166,10 @@ export class NewPuzzleModal {
   private cropDragStartY = 0;
   private cropDragStartPanX = 0;
   private cropDragStartPanY = 0;
+  private pendingAlphaSample: SampledRgbaBuffer | null = null;
+  private autoAlphaShape: AlphaOutlineResult | null = null;
+  private alphaSmooth = 0.45;
+  private alphaMarginPx = 4;
 
   constructor(
     private readonly repo: PuzzleRepository,
@@ -172,6 +190,12 @@ export class NewPuzzleModal {
       opt.value = s.id;
       opt.textContent = `${s.icon} ${s.name}`;
       this.shapeSelect.appendChild(opt);
+      if (s.id === 'rectangle' && this.autoAlphaShape) {
+        const alphaOpt = document.createElement('option');
+        alphaOpt.value = 'auto-alpha';
+        alphaOpt.textContent = '✨ Aus Bildtransparenz (Alpha)';
+        this.shapeSelect.appendChild(alphaOpt);
+      }
     }
     if (this.customSvgShape) {
       const opt = document.createElement('option');
@@ -183,9 +207,32 @@ export class NewPuzzleModal {
     this.syncShapeUI();
   }
 
+  private recomputeAutoAlphaShape(): void {
+    if (!this.pendingAlphaSample) {
+      this.autoAlphaShape = null;
+      return;
+    }
+    const s = this.pendingAlphaSample;
+    this.autoAlphaShape = extractAlphaOutlineFromRgba(
+      s.rgba,
+      s.width,
+      s.height,
+      s.origWidth,
+      s.origHeight,
+      { smoothing: this.alphaSmooth, marginPx: this.alphaMarginPx }
+    );
+  }
+
   private getActiveShapeSpec(): { id: PuzzleShapeId; points: Point[] | null; aspect: number } {
     if (!(TilePathMethod.current instanceof TilePathMethodWoodcut)) {
       return { id: 'rectangle', points: null, aspect: this.pendingAspect };
+    }
+    if (this.selectedShapeId === 'auto-alpha' && this.autoAlphaShape) {
+      return {
+        id: 'auto-alpha',
+        points: this.autoAlphaShape.points,
+        aspect: this.autoAlphaShape.aspect,
+      };
     }
     if (this.selectedShapeId === 'custom-svg' && this.customSvgShape) {
       return {
@@ -209,11 +256,17 @@ export class NewPuzzleModal {
     const isWoodcut = TilePathMethod.current instanceof TilePathMethodWoodcut;
     this.shapeField.classList.toggle('hidden', !isWoodcut);
     const active = this.getActiveShapeSpec();
-    const hasCustomShape = isWoodcut && active.id !== 'rectangle' && Boolean(active.points);
-    this.cropToolbar.classList.toggle('hidden', !hasCustomShape);
-    this.previewCanvas.classList.toggle('crop-active', hasCustomShape);
+    const isAutoAlpha = isWoodcut && active.id === 'auto-alpha' && Boolean(this.autoAlphaShape);
+    const hasCropEditor = isWoodcut && active.id !== 'rectangle' && active.id !== 'auto-alpha' && Boolean(active.points);
+    this.alphaToolbar.classList.toggle('hidden', !isAutoAlpha);
+    this.cropToolbar.classList.toggle('hidden', !hasCropEditor);
+    this.previewCanvas.classList.toggle('crop-active', hasCropEditor);
     this.cropZoomInput.value = String(this.cropZoom);
     this.cropZoomLabel.textContent = `${Math.round(this.cropZoom * 100)} %`;
+    this.alphaSmoothInput.value = String(Math.round(this.alphaSmooth * 100));
+    this.alphaSmoothLabel.textContent = `${Math.round(this.alphaSmooth * 100)} %`;
+    this.alphaMarginInput.value = String(this.alphaMarginPx);
+    this.alphaMarginLabel.textContent = `${this.alphaMarginPx} px`;
   }
 
   private resetCrop(): void {
@@ -326,6 +379,27 @@ export class NewPuzzleModal {
     this.cropZoom = 1;
     this.cropPanX = 0;
     this.cropPanY = 0;
+
+    this.pendingAlphaSample = sampleImageToRgbaBuffer(img, 256);
+    const alphaInfo = detectTransparencyFromRgba(
+      this.pendingAlphaSample.rgba,
+      this.pendingAlphaSample.width,
+      this.pendingAlphaSample.height
+    );
+    if (alphaInfo.hasTransparency) {
+      this.recomputeAutoAlphaShape();
+      if (this.autoAlphaShape) {
+        this.selectedShapeId = 'auto-alpha';
+      } else if (this.selectedShapeId === 'auto-alpha') {
+        this.selectedShapeId = 'rectangle';
+      }
+    } else {
+      this.autoAlphaShape = null;
+      if (this.selectedShapeId === 'auto-alpha') {
+        this.selectedShapeId = 'rectangle';
+      }
+    }
+    this.populateShapes();
 
     const iw = img.naturalWidth || img.width;
     const ih = img.naturalHeight || img.height;
@@ -605,9 +679,24 @@ export class NewPuzzleModal {
     });
     this.cropResetBtn.addEventListener('click', () => this.resetCrop());
 
+    this.alphaSmoothInput.addEventListener('input', () => {
+      const pct = Math.max(0, Math.min(100, parseInt(this.alphaSmoothInput.value, 10) || 0));
+      this.alphaSmooth = pct / 100;
+      this.alphaSmoothLabel.textContent = `${pct} %`;
+      this.recomputeAutoAlphaShape();
+      this.updateConfigUI();
+    });
+    this.alphaMarginInput.addEventListener('input', () => {
+      const px = Math.max(0, Math.min(16, parseInt(this.alphaMarginInput.value, 10) || 0));
+      this.alphaMarginPx = px;
+      this.alphaMarginLabel.textContent = `${px} px`;
+      this.recomputeAutoAlphaShape();
+      this.updateConfigUI();
+    });
+
     this.previewCanvas.addEventListener('pointerdown', (e) => {
       const active = this.getActiveShapeSpec();
-      if (!active.points || !this.pendingImageEl) return;
+      if (!active.points || active.id === 'auto-alpha' || !this.pendingImageEl) return;
       this.cropDragging = true;
       this.cropDragStartX = e.clientX;
       this.cropDragStartY = e.clientY;
@@ -652,7 +741,7 @@ export class NewPuzzleModal {
       'wheel',
       (e) => {
         const active = this.getActiveShapeSpec();
-        if (!active.points || e.deltaY === 0) return;
+        if (!active.points || active.id === 'auto-alpha' || e.deltaY === 0) return;
         e.preventDefault();
         const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
         this.cropZoom = Math.max(1, Math.min(4, Number((this.cropZoom * factor).toFixed(2))));
@@ -701,6 +790,7 @@ export class NewPuzzleModal {
       }
 
       const activeShape = this.getActiveShapeSpec();
+      const isAutoAlpha = activeShape.id === 'auto-alpha' && Boolean(this.autoAlphaShape);
       const title = this.titleInput.value.trim() || this.pendingStoredImage.fileName.replace(/\.[^.]+$/, '');
       this.createBtn.disabled = true;
       try {
@@ -715,9 +805,12 @@ export class NewPuzzleModal {
           shapeId: activeShape.id,
           shapeOutlineNorm: activeShape.points,
           shapeAspect: activeShape.aspect,
-          crop: activeShape.points
-            ? { zoom: this.cropZoom, panX: this.cropPanX, panY: this.cropPanY }
-            : null,
+          crop:
+            activeShape.points && !isAutoAlpha
+              ? { zoom: this.cropZoom, panX: this.cropPanX, panY: this.cropPanY }
+              : null,
+          explicitCropRect: isAutoAlpha ? this.autoAlphaShape?.cropRect ?? null : null,
+          fillTransparentBackground: isAutoAlpha,
         });
         this.close();
       } finally {
@@ -1415,7 +1508,10 @@ export class NewPuzzleModal {
     const active = this.getActiveShapeSpec();
     let effW = iw;
     let effH = ih;
-    if (active.points) {
+    if (active.id === 'auto-alpha' && this.autoAlphaShape) {
+      effW = Math.max(1, Math.round(this.autoAlphaShape.cropRect.sw));
+      effH = Math.max(1, Math.round(this.autoAlphaShape.cropRect.sh));
+    } else if (active.points) {
       const crop = computeCropSourceRect(iw, ih, active.aspect, this.cropZoom, this.cropPanX, this.cropPanY);
       effW = Math.max(1, Math.round(crop.sw));
       effH = Math.max(1, Math.round(crop.sh));
@@ -1474,6 +1570,17 @@ export class NewPuzzleModal {
     const active = this.getActiveShapeSpec();
 
     if (active.points && active.points.length >= 3) {
+      const isAutoAlpha = active.id === 'auto-alpha' && Boolean(this.autoAlphaShape);
+      if (isAutoAlpha) {
+        const cell = 12;
+        for (let y = 0; y < canvas.height; y += cell) {
+          for (let x = 0; x < canvas.width; x += cell) {
+            ctx.fillStyle = ((x / cell + y / cell) & 1) === 0 ? '#1b2029' : '#252b36';
+            ctx.fillRect(x, y, cell, cell);
+          }
+        }
+      }
+
       const pad = 12;
       const maxW = canvas.width - pad * 2;
       const maxH = canvas.height - pad * 2;
@@ -1489,7 +1596,10 @@ export class NewPuzzleModal {
       const boxX = (canvas.width - boxW) * 0.5;
       const boxY = (canvas.height - boxH) * 0.5;
 
-      const crop = computeCropSourceRect(iw, ih, active.aspect, this.cropZoom, this.cropPanX, this.cropPanY);
+      const crop =
+        isAutoAlpha && this.autoAlphaShape
+          ? this.autoAlphaShape.cropRect
+          : computeCropSourceRect(iw, ih, active.aspect, this.cropZoom, this.cropPanX, this.cropPanY);
       const scale = boxW / (crop.sw || 1);
       const imgX = boxX - crop.sx * scale;
       const imgY = boxY - crop.sy * scale;
@@ -1511,6 +1621,10 @@ export class NewPuzzleModal {
       });
       ctx.closePath();
       ctx.clip();
+      if (isAutoAlpha) {
+        ctx.fillStyle = '#f4efe6';
+        ctx.fillRect(boxX, boxY, boxW, boxH);
+      }
       ctx.drawImage(this.pendingImageEl, imgX, imgY, imgW, imgH);
       ctx.restore();
 

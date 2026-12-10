@@ -436,7 +436,7 @@ class JigsawApp {
       const ih = req.imgElement.naturalHeight || req.imgElement.height;
       const aspect = req.shapeAspect ?? iw / (ih || 1);
       const crop = req.crop ?? { zoom: 1, panX: 0, panY: 0 };
-      const src = computeCropSourceRect(iw, ih, aspect, crop.zoom, crop.panX, crop.panY);
+      const src = req.explicitCropRect ?? computeCropSourceRect(iw, ih, aspect, crop.zoom, crop.panX, crop.panY);
 
       let outW = Math.max(64, Math.round(src.sw));
       let outH = Math.max(64, Math.round(src.sh));
@@ -450,6 +450,10 @@ class JigsawApp {
       canvasImg.width = outW;
       canvasImg.height = outH;
       const ctx = canvasImg.getContext('2d')!;
+      if (req.fillTransparentBackground) {
+        ctx.fillStyle = '#f4efe6';
+        ctx.fillRect(0, 0, outW, outH);
+      }
       ctx.drawImage(req.imgElement, src.sx, src.sy, src.sw, src.sh, 0, 0, outW, outH);
 
       const croppedBlob = await new Promise<Blob>((resolve, reject) => {

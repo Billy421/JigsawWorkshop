@@ -355,6 +355,19 @@
                   </div>
                   <div class="crop-hint">Ziehen zum Verschieben · Mausrad zum Zoomen</div>
                 </div>
+                <div id="new-alpha-toolbar" class="crop-toolbar hidden">
+                  <div class="crop-toolbar-row">
+                    <label for="new-alpha-smooth">Kontur-Glättung</label>
+                    <input type="range" id="new-alpha-smooth" min="0" max="100" step="5" value="45" />
+                    <span id="new-alpha-smooth-label" class="crop-zoom-label">45 %</span>
+                  </div>
+                  <div class="crop-toolbar-row">
+                    <label for="new-alpha-margin">Rand-Abstand</label>
+                    <input type="range" id="new-alpha-margin" min="0" max="16" step="1" value="4" />
+                    <span id="new-alpha-margin-label" class="crop-zoom-label">4 px</span>
+                  </div>
+                  <div class="crop-hint">Kontur automatisch aus Bildtransparenz (PNG/WebP) erkannt</div>
+                </div>
                 <div id="new-attribution" class="attribution-bar hidden"></div>
               </div>
               <div class="form-col">
