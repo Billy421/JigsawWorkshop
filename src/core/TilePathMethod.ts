@@ -635,6 +635,7 @@ export class TilePathMethodWoodcut extends TilePathMethod {
   public _waistMax = 0.75;
   public _curl = 0.55;
   public _doubleChance = 0.5;
+  public _flatChance = 0;
   public _wave = 0.45;
   public _whimsies = false;
   public _whimsyTheme: WhimsyThemeId = 'mix';
@@ -665,6 +666,7 @@ export class TilePathMethodWoodcut extends TilePathMethod {
     this._waistMax = 0.75;
     this._curl = 0.55;
     this._doubleChance = 0.5;
+    this._flatChance = 0;
     this._wave = 0.45;
     this._whimsies = false;
     this._whimsyTheme = 'mix';
@@ -685,6 +687,7 @@ export class TilePathMethodWoodcut extends TilePathMethod {
     m._waistMax = this._waistMax;
     m._curl = this._curl;
     m._doubleChance = this._doubleChance;
+    m._flatChance = this._flatChance;
     m._wave = this._wave;
     m._whimsies = this._whimsies;
     m._whimsyTheme = this._whimsyTheme;
@@ -743,7 +746,21 @@ export class TilePathMethodWoodcut extends TilePathMethod {
       });
 
       let ctrl: Point[];
-      if (TilePathMethod.r(0, 1) < this._doubleChance) {
+      if (this._flatChance > 0 && TilePathMethod.r(0, 1) < this._flatChance) {
+        const waveAmp = d * 0.22 * this._wave * (TilePathMethod.rb() ? 1 : -1);
+        if (Math.abs(waveAmp) < 0.01) {
+          ctrl = [pt(0, 0), pt(1, 0)];
+        } else {
+          const waveAt = (v: number) => waveAmp * Math.sin(Math.PI * 2 * v);
+          ctrl = [
+            pt(0, 0),
+            pt(0.25, waveAt(0.25)),
+            pt(0.5, 0),
+            pt(0.75, waveAt(0.75)),
+            pt(1, 0),
+          ];
+        }
+      } else if (TilePathMethod.r(0, 1) < this._doubleChance) {
         const c1 = 0.30 + TilePathMethod.rpm(0, 0.04 * this._middle);
         const c2 = 0.70 + TilePathMethod.rpm(0, 0.04 * this._middle);
         const side1 = TilePathMethod.rb() ? -1 : 1;
@@ -814,7 +831,7 @@ export class TilePathMethodWoodcut extends TilePathMethod {
         ];
       }
 
-      newPoints = this._interpolations === 0
+      newPoints = this._interpolations === 0 || ctrl.length <= 2
         ? ctrl
         : interpolateBezier(ctrl, this._interpolations, this._interpolationDistance);
     } while (!TilePathMethodWoodcut.checkPath(newPoints) && guard < 100);
@@ -845,9 +862,10 @@ export class TilePathMethodWoodcut extends TilePathMethod {
   }
 
   public serializeXml(): string {
+    const flatAttr = this._flatChance > 0 ? ` flatChance="${this._flatChance}"` : '';
     const whimsiesAttr = this._whimsies ? ' whimsies="true"' : '';
     const themeAttr = this._whimsies && this._whimsyTheme !== 'mix' ? ` whimsyTheme="${this._whimsyTheme}"` : '';
-    return `<Woodcut variance="${this._variance}" excess="${this._excess}" middle="${this._middle}" heightMin="${this._heightMin}" heightMax="${this._heightMax}" breadthMin="${this._breadthMin}" breadthMax="${this._breadthMax}" waistMin="${this._waistMin}" waistMax="${this._waistMax}" curl="${this._curl}" doubleChance="${this._doubleChance}" wave="${this._wave}" interpolations="${this._interpolations}" interpolationDistance="${this._interpolationDistance}"${whimsiesAttr}${themeAttr} />`;
+    return `<Woodcut variance="${this._variance}" excess="${this._excess}" middle="${this._middle}" heightMin="${this._heightMin}" heightMax="${this._heightMax}" breadthMin="${this._breadthMin}" breadthMax="${this._breadthMax}" waistMin="${this._waistMin}" waistMax="${this._waistMax}" curl="${this._curl}" doubleChance="${this._doubleChance}"${flatAttr} wave="${this._wave}" interpolations="${this._interpolations}" interpolationDistance="${this._interpolationDistance}"${whimsiesAttr}${themeAttr} />`;
   }
 
   public static fromElement(el: Element): TilePathMethodWoodcut {
@@ -864,6 +882,7 @@ export class TilePathMethodWoodcut extends TilePathMethod {
     m._waistMax = parseAttrFloat(el, 'waistMax', m._waistMax);
     m._curl = parseAttrFloat(el, 'curl', m._curl);
     m._doubleChance = parseAttrFloat(el, 'doubleChance', m._doubleChance);
+    m._flatChance = Math.max(0, Math.min(1, parseAttrFloat(el, 'flatChance', m._flatChance)));
     m._wave = parseAttrFloat(el, 'wave', m._wave);
     m._whimsies = el.getAttribute('whimsies')?.toLowerCase() === 'true';
     const rawTheme = el.getAttribute('whimsyTheme');

@@ -556,6 +556,90 @@ test('WHIMSY_THEMES and TilePathMethodWoodcut whimsyTheme XML round-trip', () =>
   assert.equal(parsedMix._whimsyTheme, 'mix');
 });
 
+test('TilePathMethodWoodcut _flatChance generates earless edges and round-trips XML', () => {
+  const parseMockElement = (xml: string): Element => {
+    const attrs = new Map<string, string>();
+    for (const m of xml.matchAll(/(\w+)="([^"]*)"/g)) {
+      attrs.set(m[1], m[2]);
+    }
+    return { getAttribute: (name: string) => attrs.get(name) ?? null } as unknown as Element;
+  };
+
+  const base = TilePathMethodWoodcut.instance().clone();
+  assert.equal(base._flatChance, 0);
+  const baseXml = base.serializeXml();
+  assert.ok(!baseXml.includes('flatChance='), 'default flatChance=0 should omit attribute for backward compatibility');
+  assert.equal(TilePathMethodWoodcut.fromElement(parseMockElement(baseXml))._flatChance, 0);
+
+  base._flatChance = 0.42;
+  const cloned = base.clone();
+  assert.equal(cloned._flatChance, 0.42);
+  const xmlWithFlat = cloned.serializeXml();
+  assert.ok(xmlWithFlat.includes('flatChance="0.42"'), `expected flatChance="0.42" in ${xmlWithFlat}`);
+  assert.equal(TilePathMethodWoodcut.fromElement(parseMockElement(xmlWithFlat))._flatChance, 0.42);
+
+  cloned.setDefault();
+  assert.equal(cloned._flatChance, 0);
+
+  const maxPerpDist = (pts: Point[]): number => {
+    const s = pts[0];
+    const e = pts[pts.length - 1];
+    const vx = e.x - s.x;
+    const vy = e.y - s.y;
+    const len = Math.hypot(vx, vy) || 1;
+    const nx = vy / len;
+    const ny = -vx / len;
+    let maxD = 0;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const d = Math.abs((pts[i].x - s.x) * nx + (pts[i].y - s.y) * ny);
+      if (d > maxD) maxD = d;
+    }
+    return maxD;
+  };
+
+  // Straight earless edge when _flatChance = 1 and _wave = 0
+  const straight = TilePathMethodWoodcut.instance().clone();
+  straight._flatChance = 1;
+  straight._wave = 0;
+  const straightPts = TilePathMethod.withSeed(42, () =>
+    straight.getPath({ x: 20, y: 20 }, { x: 120, y: 20 }, 100, 100, 20, 20, false)
+  );
+  assert.equal(straightPts.length, 2);
+  assert.equal(maxPerpDist(straightPts), 0);
+
+  // Wavy earless edge when _flatChance = 1 and _wave = 0.5
+  const wavy = TilePathMethodWoodcut.instance().clone();
+  wavy._flatChance = 1;
+  wavy._wave = 0.5;
+  const wavyPts = TilePathMethod.withSeed(42, () =>
+    wavy.getPath({ x: 20, y: 20 }, { x: 120, y: 20 }, 100, 100, 20, 20, false)
+  );
+  assert.ok(wavyPts.length > 2);
+  assert.ok(maxPerpDist(wavyPts) <= 0.25 * 20, `wavy earless edge should stay shallow, got ${maxPerpDist(wavyPts)}`);
+
+  // Preview grid with _flatChance = 1 produces 9 valid tiles with all 12 seams earless
+  const allFlat = TilePathMethodWoodcut.instance().clone();
+  allFlat._flatChance = 1;
+  allFlat._wave = 0;
+  const flatGrid = buildPreviewGrid(allFlat, 320, 12345, 3);
+  assert.equal(flatGrid.tiles.length, 9);
+  assert.equal(flatGrid.seams.length, 12);
+  for (const seam of flatGrid.seams) {
+    assert.equal(seam.points.length, 2, 'all seams with flatChance=1 and wave=0 should be 2-point straight edges');
+  }
+  for (const tile of flatGrid.tiles) {
+    assertValidNonOverlappingBevel(tile, 4.5, 'woodcut-flat-preview-tile');
+  }
+
+  // Mixed grid with _flatChance = 0.5 has both earless and tabbed seams
+  const mixed = TilePathMethodWoodcut.instance().clone();
+  mixed._flatChance = 0.5;
+  mixed._wave = 0;
+  const mixedGrid = buildPreviewGrid(mixed, 320, 12345, 3);
+  const flatCount = mixedGrid.seams.filter((s) => s.points.length === 2).length;
+  assert.ok(flatCount > 0 && flatCount < mixedGrid.seams.length, `expected mix of earless and tabbed seams, got ${flatCount}/${mixedGrid.seams.length}`);
+});
+
 function makeSquareGridTile(gx: number, gy: number, size = 100): Tile {
   const tile = new Tile();
   const ox = gx * size;

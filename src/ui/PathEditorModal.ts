@@ -36,6 +36,7 @@ type HighlightFeature =
   | 'interpolations'
   | 'curl'
   | 'doubleChance'
+  | 'flatChance'
   | 'wave'
   | 'whimsies'
   | 'variation'
@@ -56,8 +57,9 @@ const FEATURE_HINTS: Record<Exclude<HighlightFeature, null>, string> = {
   wing: 'Kantenwelle (Position): Wo sich die leichte Welle zwischen Ecke und Nase befindet.',
   flap: 'Kantenwelle (Auslenkung): Wie stark sich die Kante neben der Nase wölbt.',
   interpolations: 'Kanten-Abrundung: 0 = eckige Linien, höhere Werte = glatte Kurven.',
-  curl: 'Haken-Schwung: Wie stark sich die Nasen im Holzpuzzle-Stil zur Seite neigen.',
+  curl: 'Haken-Schwung: Wie star/*  */k sich die Nasen im Holzpuzzle-Stil zur Seite neigen.',
   doubleChance: 'Doppel-Öhrchen: Anteil der Kanten mit zwei gegenläufigen oder doppelten Öhrchen.',
+  flatChance: 'Ohne Öhrchen: Anteil der Kanten ohne Nase (gerade oder sanft geschwungen je nach Kanten-Schwung).',
   wave: 'Kanten-Schwung: Wie stark die S-Welle entlang der Grundkante verläuft.',
   whimsies: 'Figurenteile (Whimsies): Bettet thematisch passende Silhouetten (Tiere, Natur, Meer, Kosmos…) in ein freies Voronoi-Netz ein.',
   variation: 'Form-Variation: Wie stark sich einzelne Nasen voneinander unterscheiden.',
@@ -929,6 +931,18 @@ export class PathEditorModal {
       });
 
       this.addSingleSlider(group, {
+        label: 'Ohne Öhrchen',
+        feature: 'flatChance',
+        min: 0,
+        max: 100,
+        step: 1,
+        get: () => Math.round(m._flatChance * 100),
+        set: (v) => (m._flatChance = v / 100),
+        leftEnd: 'Immer Öhrchen',
+        rightEnd: 'Glatte Kanten',
+      });
+
+      this.addSingleSlider(group, {
         label: 'Haken-Schwung',
         feature: 'curl',
         min: 0,
@@ -1186,16 +1200,6 @@ export class PathEditorModal {
       });
 
       this.addSingleSlider(woodGrid, {
-        label: 'Doppel-Öhrchen',
-        feature: 'doubleChance',
-        min: 0,
-        max: 100,
-        step: 1,
-        get: () => Math.round(m._doubleChance * 100),
-        set: (v) => (m._doubleChance = v / 100),
-      });
-
-      this.addSingleSlider(woodGrid, {
         label: 'Kanten-Schwung',
         feature: 'wave',
         min: 0,
@@ -1203,6 +1207,26 @@ export class PathEditorModal {
         step: 1,
         get: () => Math.round(m._wave * 100),
         set: (v) => (m._wave = v / 100),
+      });
+
+      this.addSingleSlider(woodGrid, {
+        label: 'Ohne Öhrchen',
+        feature: 'flatChance',
+        min: 0,
+        max: 100,
+        step: 1,
+        get: () => Math.round(m._flatChance * 100),
+        set: (v) => (m._flatChance = v / 100),
+      });
+
+      this.addSingleSlider(woodGrid, {
+        label: 'Doppel-Öhrchen',
+        feature: 'doubleChance',
+        min: 0,
+        max: 100,
+        step: 1,
+        get: () => Math.round(m._doubleChance * 100),
+        set: (v) => (m._doubleChance = v / 100),
       });
 
       this.addToggleRow(woodGrid, {
@@ -1588,7 +1612,11 @@ export class PathEditorModal {
     const isWoodcut = m instanceof TilePathMethodWoodcut;
     if (!isClassic && !isOnePoint && !isWoodcut) return;
 
-    if (isWoodcut && (feature === 'curl' || feature === 'doubleChance' || feature === 'wave' || feature === 'breadth' || feature === 'waist')) {
+    if (isWoodcut && (feature === 'curl' || feature === 'doubleChance' || feature === 'flatChance' || feature === 'wave' || feature === 'breadth' || feature === 'waist')) {
+      if (feature === 'flatChance') {
+        for (const each of allSeams) drawSeamStroke(each, 2.5);
+        return;
+      }
       drawSeamStroke(seam, 2.75);
       if (feature === 'doubleChance') {
         drawDot(seam.points[Math.round((seam.points.length - 1) * 0.30)], 4);
