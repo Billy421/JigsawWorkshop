@@ -150,6 +150,8 @@ export class NewPuzzleModal {
   private readonly cutoutResetBtn = document.getElementById('btn-cutout-reset') as HTMLButtonElement;
   private readonly cutoutZoomInput = document.getElementById('new-cutout-zoom') as HTMLInputElement;
   private readonly cutoutZoomLabel = document.getElementById('new-cutout-zoom-label')!;
+  private readonly cutoutExpandBtn = document.getElementById('btn-cutout-expand') as HTMLButtonElement;
+  private readonly newPuzzleGrid = document.querySelector('#new-step-config .new-puzzle-grid') as HTMLElement;
   private readonly cutoutBgModeSelect = document.getElementById('new-cutout-bg-mode') as HTMLSelectElement;
   private readonly cutoutHintEl = document.getElementById('new-cutout-hint')!;
   private readonly styleEditBtn = document.getElementById('btn-new-style-edit') as HTMLButtonElement;
@@ -238,6 +240,7 @@ export class NewPuzzleModal {
   private contourHoverVertex = -1;
   private contourHoverEdge: { edgeIndex: number; point: Point } | null = null;
   private contourSelfIntersecting = false;
+  private cutoutPreviewExpanded = false;
 
   constructor(
     private readonly repo: PuzzleRepository,
@@ -295,6 +298,18 @@ export class NewPuzzleModal {
       s.origHeight,
       { smoothing: this.alphaSmooth, marginPx: this.alphaMarginPx }
     );
+  }
+
+  private setCutoutPreviewExpanded(expanded: boolean): void {
+    if (this.cutoutPreviewExpanded === expanded) return;
+    this.cutoutPreviewExpanded = expanded;
+    this.newPuzzleGrid.classList.toggle('preview-expanded', expanded);
+    this.previewCanvas.width = expanded ? 860 : 480;
+    this.previewCanvas.height = expanded ? 540 : 330;
+    this.cutoutExpandBtn.textContent = expanded ? '⤡ Normal' : '⤢ Groß';
+    if (this.pendingImageEl) {
+      this.drawPreview(this.getGrid().nx, this.getGrid().ny);
+    }
   }
 
   private getAllCutoutSeeds(): SegmentationSeed[] {
@@ -473,6 +488,9 @@ export class NewPuzzleModal {
     this.cutoutRedoBtn.disabled = this.cutoutRedoStack.length === 0;
     this.cutoutZoomInput.value = String(this.cutoutViewZoom);
     this.cutoutZoomLabel.textContent = `${Math.round(this.cutoutViewZoom * 100)} %`;
+    if (!isAutoCutout && this.cutoutPreviewExpanded) {
+      this.setCutoutPreviewExpanded(false);
+    }
     this.cutoutBgModeSelect.value = this.cutoutBgMode;
     this.cutoutHintEl.textContent =
       this.cutoutMode === 'contour'
@@ -604,6 +622,7 @@ export class NewPuzzleModal {
     this.contourDragSnapshot = null;
     this.contourHoverVertex = -1;
     this.contourHoverEdge = null;
+    this.setCutoutPreviewExpanded(false);
     this.cutoutViewZoom = 1;
     this.cutoutViewPanX = 0;
     this.cutoutViewPanY = 0;
@@ -676,6 +695,7 @@ export class NewPuzzleModal {
     this.downloadAbort?.abort();
     this.clearPendingThumbTimers();
     this.revokeObjectUrls();
+    this.setCutoutPreviewExpanded(false);
     this.modal.classList.add('hidden');
   }
 
@@ -1031,9 +1051,12 @@ export class NewPuzzleModal {
       this.drawPreview(this.getGrid().nx, this.getGrid().ny);
     });
     this.cutoutZoomInput.addEventListener('input', () => {
-      this.cutoutViewZoom = Math.max(1, Math.min(5, parseFloat(this.cutoutZoomInput.value) || 1));
+      this.cutoutViewZoom = Math.max(1, Math.min(12, parseFloat(this.cutoutZoomInput.value) || 1));
       this.cutoutZoomLabel.textContent = `${Math.round(this.cutoutViewZoom * 100)} %`;
       this.drawPreview(this.getGrid().nx, this.getGrid().ny);
+    });
+    this.cutoutExpandBtn.addEventListener('click', () => {
+      this.setCutoutPreviewExpanded(!this.cutoutPreviewExpanded);
     });
 
     const getCurrentContourImgPts = (): Point[] | null => {
@@ -1357,8 +1380,8 @@ export class NewPuzzleModal {
           const imgX = (cx - prev.ox) / (prev.scale || 1);
           const imgY = (cy - prev.oy) / (prev.scale || 1);
 
-          const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
-          this.cutoutViewZoom = Math.max(1, Math.min(5, Number((this.cutoutViewZoom * factor).toFixed(2))));
+          const factor = e.deltaY < 0 ? 1.2 : 1 / 1.2;
+          this.cutoutViewZoom = Math.max(1, Math.min(12, Number((this.cutoutViewZoom * factor).toFixed(2))));
 
           const baseScale = Math.min(this.previewCanvas.width / (iw || 1), this.previewCanvas.height / (ih || 1));
           const newScale = baseScale * this.cutoutViewZoom;
