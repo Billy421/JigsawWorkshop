@@ -1625,12 +1625,11 @@ function buildOffsetRibbonTriangles(
     const e2 = baseEdges[(i + 1) % baseEdges.length];
     const expandDot = e1.nx * e2.tx + e1.ny * e2.ty;
     const normDot = e1.nx * e2.nx + e1.ny * e2.ny;
-    if (expandDot < -1e-4 && normDot < 0) {
+    if (expandDot <= 0 && normDot < 0) {
       const clamped = Math.max(-1, Math.min(1, normDot));
       const angle = Math.acos(clamped);
       const steps = Math.max(2, Math.ceil(angle / maxBevelStep));
-      const cross = e1.nx * e2.ny - e1.ny * e2.nx;
-      const rotSign = cross >= 0 ? 1 : -1;
+      const rotSign = -side;
       for (let k = 1; k < steps; k++) {
         const a = rotSign * angle * (k / steps);
         const ca = Math.cos(a);
@@ -1724,10 +1723,10 @@ function buildOffsetRibbonTriangles(
     const vy = posY(v, tNow);
     const L = (vx - ux) * e.tx + (vy - uy) * e.ty;
     const dL = (v.vx - u.vx) * e.tx + (v.vy - u.vy) * e.ty;
-    if (L <= 1e-6) {
+    if (dL < -1e-6) {
+      e.collapseT = L <= 1e-6 ? tNow : tNow + L / -dL;
+    } else if (L <= 1e-6 && dL <= 1e-6) {
       e.collapseT = tNow;
-    } else if (dL < -1e-6) {
-      e.collapseT = tNow + L / -dL;
     } else {
       e.collapseT = Infinity;
     }
@@ -1805,7 +1804,10 @@ function buildOffsetRibbonTriangles(
       nextE.prev = prevE;
       prevE.rightChain.push(cPt);
       nextE.leftChain.push(cPt);
-      const mv = miterVelocity(prevE, nextE);
+      const expandDot = prevE.nx * nextE.tx + prevE.ny * nextE.ty;
+      const normDot = prevE.nx * nextE.nx + prevE.ny * nextE.ny;
+      const isPinchOff = expandDot < -1e-4 || (expandDot <= 1e-4 && normDot < 0);
+      const mv = isPinchOff ? { vx: 0, vy: 0 } : miterVelocity(prevE, nextE);
       const mNode: RibbonNode = { x: cx, y: cy, refT: tNow, vx: mv.vx, vy: mv.vy };
       prevE.endNode = mNode;
       nextE.startNode = mNode;
@@ -1834,8 +1836,12 @@ function buildOffsetRibbonTriangles(
   for (let i = 0; i < m; i++) {
     const e = edges[i];
     if (!e.alive) continue;
-    e.leftChain.push({ x: posX(e.startNode, tEnd), y: posY(e.startNode, tEnd), t: tEnd });
-    e.rightChain.push({ x: posX(e.endNode, tEnd), y: posY(e.endNode, tEnd), t: tEnd });
+    if (e.startNode.vx !== 0 || e.startNode.vy !== 0) {
+      e.leftChain.push({ x: posX(e.startNode, tEnd), y: posY(e.startNode, tEnd), t: tEnd });
+    }
+    if (e.endNode.vx !== 0 || e.endNode.vy !== 0) {
+      e.rightChain.push({ x: posX(e.endNode, tEnd), y: posY(e.endNode, tEnd), t: tEnd });
+    }
     emitEdgeTriangles(e);
   }
 }

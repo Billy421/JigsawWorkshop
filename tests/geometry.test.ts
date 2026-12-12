@@ -872,6 +872,112 @@ test('PrimitiveRenderer.buildGlowPolylineTriangles: real classic tile polygon pr
   }
 });
 
+function assertGlowWithinBounds(
+  poly: readonly Point[],
+  isLoop: boolean,
+  glowWidth: number,
+  coreWidth: number,
+  label: string
+): void {
+  const data = PrimitiveRenderer.buildGlowPolylineTriangles(
+    poly,
+    isLoop,
+    glowWidth,
+    rgba(255, 195, 25, 120),
+    coreWidth,
+    rgba(255, 250, 190, 245)
+  );
+  assert.ok(data.length > 0 && data.length % 18 === 0, `${label}: expected valid triangles`);
+
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const p of poly) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const margin = Math.max(glowWidth, coreWidth * 0.5) * 1.5;
+
+  for (let i = 0; i < data.length; i += 6) {
+    const x = data[i];
+    const y = data[i + 1];
+    const a = data[i + 5];
+    assert.ok(Number.isFinite(x) && Number.isFinite(y), `${label}: non-finite vertex (${x}, ${y})`);
+    assert.ok(a >= 0 && a <= 1, `${label}: alpha=${a} out of [0, 1]`);
+    assert.ok(
+      x >= minX - margin && x <= maxX + margin && y >= minY - margin && y <= maxY + margin,
+      `${label}: vertex (${x.toFixed(2)}, ${y.toFixed(2)}) outside bounds [${(minX - margin).toFixed(2)}, ${(maxX + margin).toFixed(2)}] x [${(minY - margin).toFixed(2)}, ${(maxY + margin).toFixed(2)}]`
+    );
+  }
+}
+
+test('PrimitiveRenderer.buildGlowPolylineTriangles: narrow bulb pinch-off does not produce outward miter spike', () => {
+  // Narrow jigsaw-like bulb whose flanks diverge by ~2 deg toward the tip and whose tip radius < glowWidth
+  const pts: Point[] = [
+    { x: 0, y: 0 },
+    { x: 30, y: 0 },
+    { x: 29, y: -15 }, // left flank slightly widening outward
+    { x: 32, y: -18 }, // narrow rounded tip (width ~6, radius ~3 < glowWidth=8)
+    { x: 35, y: -15 }, // right flank slightly widening outward
+    { x: 34, y: 0 },
+    { x: 64, y: 0 },
+    { x: 64, y: 40 },
+    { x: 0, y: 40 },
+  ];
+  assertGlowWithinBounds(pts, true, 8, 2, 'bulb pinch-off');
+});
+
+test('PrimitiveRenderer.buildGlowPolylineTriangles: acute spike and near-180 hairpin bevel without overshoot', () => {
+  // Acute ~10 deg spike (turn angle 170 deg) + near-180 deg hairpin
+  const spike: Point[] = [
+    { x: 0, y: 0 },
+    { x: 50, y: 0 },
+    { x: 80, y: 4 },
+    { x: 50, y: 8 },
+    { x: 50, y: 50 },
+    { x: 0, y: 50 },
+  ];
+  assertGlowWithinBounds(spike, true, 8, 2, 'acute spike');
+
+  const hairpin: Point[] = [
+    { x: 0, y: 0 },
+    { x: 40, y: 0 },
+    { x: 80, y: 0.05 },
+    { x: 40, y: 0.1 },
+    { x: 40, y: 40 },
+    { x: 0, y: 40 },
+  ];
+  assertGlowWithinBounds(hairpin, true, 8, 2, 'near-180 hairpin');
+});
+
+test('PrimitiveRenderer.buildGlowPolylineTriangles: randomized tile and whimsy polygons stay within bounds', () => {
+  const methods: TilePathMethod[] = [
+    TilePathMethodClassic.instance(),
+    TilePathMethodOnePoint.instance(),
+    TilePathMethodWoodcut.instance(),
+  ];
+
+  for (let mIdx = 0; mIdx < methods.length; mIdx++) {
+    const method = methods[mIdx];
+    for (let trial = 0; trial < 15; trial++) {
+      const s = 60 + (trial % 4) * 20;
+      const top = method.getPath({ x: 0, y: 0 }, { x: s, y: 0 }, s, s, s * 0.2, s * 0.2, trial % 2 === 0);
+      const right = method.getPath({ x: s, y: 0 }, { x: s, y: s }, s, s, s * 0.2, s * 0.2, trial % 3 === 0);
+      const bottom = method.getPath({ x: s, y: s }, { x: 0, y: s }, s, s, s * 0.2, s * 0.2, trial % 2 === 1);
+      const left = method.getPath({ x: 0, y: s }, { x: 0, y: 0 }, s, s, s * 0.2, s * 0.2, trial % 3 === 1);
+      const poly = [...top.slice(0, -1), ...right.slice(0, -1), ...bottom.slice(0, -1), ...left.slice(0, -1)];
+      assertGlowWithinBounds(poly, true, Math.max(1.0, s * 0.03), Math.max(0.5, s * 0.012), `tile m=${mIdx} t=${trial}`);
+      // Also test with larger glowWidth relative to tileSize to stress pinch-offs
+      assertGlowWithinBounds(poly, true, s * 0.12, s * 0.03, `tile-wide m=${mIdx} t=${trial}`);
+    }
+  }
+
+  for (const shape of WHIMSY_SHAPES) {
+    const poly = transformWhimsyPolygon(shape, 50, 50, 50, 0);
+    assertGlowWithinBounds(poly, true, 6, 2, `whimsy ${shape.name}`);
+  }
+});
+
 test('PolygonClip.intersectPolygonWithConvex handles convex, concave split, contained, and disjoint cases', () => {
   const square: Point[] = [
     { x: 0, y: 0 },
