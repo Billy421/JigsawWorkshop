@@ -82,7 +82,7 @@ class JigsawApp {
   private dragCounter = 0;
 
   // Undo / Redo state
-  private readonly undoHistory = new UndoHistory<JigsawStateSnapshot>(100);
+  private readonly undoHistory = new UndoHistory<JigsawStateSnapshot>(1000);
   private pendingDragSnapshot: JigsawStateSnapshot | null = null;
   private dragDidMutate = false;
   private wheelUndoGroup: TileGroup | null = null;

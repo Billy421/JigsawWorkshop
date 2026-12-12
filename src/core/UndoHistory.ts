@@ -3,7 +3,7 @@ export class UndoHistory<T> {
   private readonly _redoStack: T[] = [];
   private readonly _maxEntries: number;
 
-  constructor(maxEntries = 100) {
+  constructor(maxEntries = 1000) {
     this._maxEntries = Math.max(1, maxEntries);
   }
 

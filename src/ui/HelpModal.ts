@@ -162,7 +162,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
       {
         heading: 'Ansicht in der Werkzeugleiste',
         bullets: [
-          'Rückgängig / Wiederholen: Über die beiden Pfeil-Buttons links in der Werkzeugleiste (oder Strg+Z / Strg+Y) kannst du bis zu 100 Schritte – inklusive Verschieben, Drehen, Einrasten und Sortieren in Boxen – rückgängig machen und wiederherstellen.',
+          'Rückgängig / Wiederholen: Über die beiden Pfeil-Buttons links in der Werkzeugleiste (oder Strg+Z / Strg+Y) kannst du bis zu 1000 Schritte – inklusive Verschieben, Drehen, Einrasten und Sortieren in Boxen – rückgängig machen und wiederherstellen.',
           'Alles: Passt den Zoom so an, dass alle freien Teile und belegten Boxen vollständig sichtbar sind.',
           '1:1: Setzt den Zoom exakt auf die Originalgröße (100 %) rund um die Bildschirmmitte.',
           'Darstellung: Öffnet das schwebende Darstellungsfenster für Puzzleteile & Effekte (plastische Stanzkanten, sichtbare Schnittkanten/Teiledicke, Kontaktschatten liegender Teile, Lift-Animation beim Anheben/Absetzen) sowie Tisch & Sortierboxen (farbige Sortierbox-Flächen, Tischbeleuchtung/Vignette, Auto-Kontrast bei neuen Puzzles und „Standard“ zum Zurücksetzen).',
