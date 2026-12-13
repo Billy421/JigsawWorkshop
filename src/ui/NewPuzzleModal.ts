@@ -16,11 +16,15 @@ import {
 } from '../core/ContourEdit';
 import {
   CutoutBgMode,
+  CutoutMethod,
+  ForegroundSegmentResult,
   SegmentationSeed,
   featherAlphaMask,
   fillBirchWoodBackground,
   segmentForegroundFromRgba,
 } from '../core/ForegroundSegmenter';
+import { segmentForegroundGrabCut } from '../core/GrabCutSegmenter';
+import { samSegmenter } from '../core/SamSegmenter';
 import { isSimplePolygon } from '../core/WhimsyShapes';
 import {
   PUZZLE_SHAPES,
@@ -136,6 +140,8 @@ export class NewPuzzleModal {
   private readonly alphaMarginInput = document.getElementById('new-alpha-margin') as HTMLInputElement;
   private readonly alphaMarginLabel = document.getElementById('new-alpha-margin-label')!;
   private readonly cutoutToolbar = document.getElementById('new-cutout-toolbar')!;
+  private readonly cutoutMethodSelect = document.getElementById('new-cutout-method') as HTMLSelectElement;
+  private readonly cutoutStatusEl = document.getElementById('new-cutout-status')!;
   private readonly cutoutToleranceInput = document.getElementById('new-cutout-tolerance') as HTMLInputElement;
   private readonly cutoutToleranceLabel = document.getElementById('new-cutout-tolerance-label')!;
   private readonly cutoutSmoothInput = document.getElementById('new-cutout-smooth') as HTMLInputElement;
@@ -213,7 +219,12 @@ export class NewPuzzleModal {
   private cutoutTolerance = 0.45;
   private cutoutSmooth = 0.30;
   private cutoutMarginPx = 1;
+  private cutoutMethod: CutoutMethod = 'mbd';
   private cutoutMode: 'bg' | 'fg' | 'contour' = 'bg';
+  private samImageKey = 0;
+  private samRequestId = 0;
+  private lastCutoutSeg: ForegroundSegmentResult | null = null;
+  private samToleranceTimer: number | null = null;
   private cutoutStrokes: SegmentationSeed[][] = [];
   private customContourImgPts: Point[] | null = null;
   private cutoutUndoStack: { strokes: SegmentationSeed[][]; customContourImgPts: Point[] | null }[] = [];
@@ -382,16 +393,23 @@ export class NewPuzzleModal {
     this.updateConfigUI();
   }
 
-  private recomputeAutoCutoutShape(): void {
-    if (!this.pendingAlphaSample) {
-      this.autoCutoutShape = null;
+  private setCutoutStatus(message: string | null, state: 'info' | 'loading' | 'error' = 'info'): void {
+    if (!message) {
+      this.cutoutStatusEl.textContent = '';
+      this.cutoutStatusEl.classList.add('hidden');
+      this.cutoutStatusEl.classList.remove('loading', 'error');
       return;
     }
+    this.cutoutStatusEl.textContent = message;
+    this.cutoutStatusEl.classList.remove('hidden', 'loading', 'error');
+    if (state === 'loading') this.cutoutStatusEl.classList.add('loading');
+    if (state === 'error') this.cutoutStatusEl.classList.add('error');
+  }
+
+  private applyCutoutSegResult(seg: ForegroundSegmentResult): void {
+    if (!this.pendingAlphaSample) return;
     const s = this.pendingAlphaSample;
-    const seg = segmentForegroundFromRgba(s.rgba, s.width, s.height, {
-      tolerance: this.cutoutTolerance,
-      seeds: this.getAllCutoutSeeds(),
-    });
+    this.lastCutoutSeg = seg;
     if (this.customContourImgPts && this.customContourImgPts.length >= 3) {
       this.autoCutoutShape = imagePointsToOutlineResult(this.customContourImgPts, s.origWidth, s.origHeight);
     } else {
@@ -414,6 +432,63 @@ export class NewPuzzleModal {
     const imgData = maskCtx.createImageData(seg.width, seg.height);
     imgData.data.set(feathered);
     maskCtx.putImageData(imgData, 0, 0);
+  }
+
+  private async runSamSegmentation(reqId: number): Promise<void> {
+    if (!this.pendingAlphaSample) return;
+    const s = this.pendingAlphaSample;
+    const imageKey = this.samImageKey;
+    try {
+      const seg = await samSegmenter.segment(imageKey, s.rgba, s.width, s.height, {
+        tolerance: this.cutoutTolerance,
+        seeds: this.getAllCutoutSeeds(),
+        onStatus: (msg) => {
+          if (reqId === this.samRequestId && this.cutoutMethod === 'sam') {
+            this.setCutoutStatus(msg, 'loading');
+          }
+        },
+      });
+      if (reqId !== this.samRequestId || this.cutoutMethod !== 'sam') return;
+      this.applyCutoutSegResult(seg);
+      const backendLabel = samSegmenter.activeBackend === 'webgpu' ? 'WebGPU' : 'WASM';
+      this.setCutoutStatus(`KI bereit (${backendLabel})`, 'info');
+      this.syncShapeUI();
+      this.updateConfigUI();
+    } catch (err) {
+      if (reqId !== this.samRequestId || this.cutoutMethod !== 'sam') return;
+      const msg = err instanceof Error ? err.message : String(err);
+      this.setCutoutStatus(`KI-Fehler: ${msg}`, 'error');
+    }
+  }
+
+  private recomputeAutoCutoutShape(opts?: { maskOnly?: boolean }): void {
+    if (!this.pendingAlphaSample) {
+      this.autoCutoutShape = null;
+      return;
+    }
+    if (opts?.maskOnly && this.lastCutoutSeg) {
+      this.applyCutoutSegResult(this.lastCutoutSeg);
+      return;
+    }
+    const s = this.pendingAlphaSample;
+    if (this.cutoutMethod === 'sam') {
+      const reqId = ++this.samRequestId;
+      this.setCutoutStatus('KI-Segmentierung läuft…', 'loading');
+      void this.runSamSegmentation(reqId);
+      return;
+    }
+    this.setCutoutStatus(null);
+    const seg =
+      this.cutoutMethod === 'grabcut'
+        ? segmentForegroundGrabCut(s.rgba, s.width, s.height, {
+            tolerance: this.cutoutTolerance,
+            seeds: this.getAllCutoutSeeds(),
+          })
+        : segmentForegroundFromRgba(s.rgba, s.width, s.height, {
+            tolerance: this.cutoutTolerance,
+            seeds: this.getAllCutoutSeeds(),
+          });
+    this.applyCutoutSegResult(seg);
   }
 
   private getActiveShapeSpec(): { id: PuzzleShapeId; points: Point[] | null; aspect: number } {
@@ -492,10 +567,13 @@ export class NewPuzzleModal {
       this.setCutoutPreviewExpanded(false);
     }
     this.cutoutBgModeSelect.value = this.cutoutBgMode;
+    this.cutoutMethodSelect.value = this.cutoutMethod;
     this.cutoutHintEl.textContent =
       this.cutoutMode === 'contour'
         ? 'Ziehen: Punkt verschieben · Klick auf Linie: einfügen · Doppelklick/Shift+Klick: löschen · Mausrad: Zoom'
-        : 'Linksklick: Punkt/Malen · Mausrad: Zoomen · Rechtsklick: Verschieben · Strg+Z/Y: Undo/Redo';
+        : this.cutoutMethod === 'sam'
+          ? 'Linksklick: KI-Punkt setzen (+ Motiv / − Hintergrund) · Mausrad: Zoomen · Rechtsklick: Verschieben · Strg+Z/Y: Undo/Redo'
+          : 'Linksklick: Punkt/Malen · Mausrad: Zoomen · Rechtsklick: Verschieben · Strg+Z/Y: Undo/Redo';
   }
 
   private resetCrop(): void {
@@ -611,6 +689,15 @@ export class NewPuzzleModal {
     this.cropPanY = 0;
     this.autoCutoutShape = null;
     this.autoCutoutMaskCanvas = null;
+    this.lastCutoutSeg = null;
+    this.samImageKey++;
+    this.samRequestId++;
+    if (this.samToleranceTimer !== null) {
+      window.clearTimeout(this.samToleranceTimer);
+      this.samToleranceTimer = null;
+    }
+    samSegmenter.clearImageCache();
+    this.setCutoutStatus(null);
     this.cutoutBgMode = 'original';
     this.cutoutStrokes = [];
     this.customContourImgPts = null;
@@ -693,6 +780,11 @@ export class NewPuzzleModal {
   public close(): void {
     this.searchAbort?.abort();
     this.downloadAbort?.abort();
+    this.samRequestId++;
+    if (this.samToleranceTimer !== null) {
+      window.clearTimeout(this.samToleranceTimer);
+      this.samToleranceTimer = null;
+    }
     this.clearPendingThumbTimers();
     this.revokeObjectUrls();
     this.setCutoutPreviewExpanded(false);
@@ -928,6 +1020,7 @@ export class NewPuzzleModal {
       if (!this.pendingAlphaSample) return;
       this.cutoutStrokes = [];
       this.customContourImgPts = null;
+      this.lastCutoutSeg = null;
       this.cutoutUndoStack = [];
       this.cutoutRedoStack = [];
       this.activeCutoutStroke = null;
@@ -942,6 +1035,18 @@ export class NewPuzzleModal {
       this.recomputeAutoCutoutShape();
       this.selectedShapeId = 'auto-cutout';
       this.populateShapes();
+      this.updateConfigUI();
+    });
+
+    this.cutoutMethodSelect.addEventListener('change', () => {
+      this.cutoutMethod = this.cutoutMethodSelect.value as CutoutMethod;
+      this.lastCutoutSeg = null;
+      this.customContourImgPts = null;
+      if (this.cutoutMethod === 'sam' && this.cutoutStrokes.length === 0) {
+        this.cutoutMode = 'fg';
+      }
+      this.recomputeAutoCutoutShape();
+      this.syncShapeUI();
       this.updateConfigUI();
     });
 
@@ -979,16 +1084,47 @@ export class NewPuzzleModal {
       this.cutoutTolerance = pct / 100;
       this.cutoutToleranceLabel.textContent = `${pct} %`;
       resetCustomContourForSlider();
-      this.recomputeAutoCutoutShape();
-      this.syncShapeUI();
-      this.updateConfigUI();
+      if (this.cutoutMethod === 'sam') {
+        if (this.pendingAlphaSample) {
+          const s = this.pendingAlphaSample;
+          const cachedSeg = samSegmenter.rethresholdCachedMask(
+            this.samImageKey,
+            s.rgba,
+            s.width,
+            s.height,
+            this.cutoutTolerance,
+            this.getAllCutoutSeeds()
+          );
+          if (cachedSeg) {
+            if (this.samToleranceTimer !== null) {
+              window.clearTimeout(this.samToleranceTimer);
+              this.samToleranceTimer = null;
+            }
+            this.applyCutoutSegResult(cachedSeg);
+            this.syncShapeUI();
+            this.updateConfigUI();
+            return;
+          }
+        }
+        if (this.samToleranceTimer !== null) {
+          window.clearTimeout(this.samToleranceTimer);
+        }
+        this.samToleranceTimer = window.setTimeout(() => {
+          this.samToleranceTimer = null;
+          this.recomputeAutoCutoutShape();
+        }, 80);
+      } else {
+        this.recomputeAutoCutoutShape();
+        this.syncShapeUI();
+        this.updateConfigUI();
+      }
     });
     this.cutoutSmoothInput.addEventListener('input', () => {
       const pct = Math.max(0, Math.min(100, parseInt(this.cutoutSmoothInput.value, 10) || 0));
       this.cutoutSmooth = pct / 100;
       this.cutoutSmoothLabel.textContent = `${pct} %`;
       resetCustomContourForSlider();
-      this.recomputeAutoCutoutShape();
+      this.recomputeAutoCutoutShape({ maskOnly: true });
       this.syncShapeUI();
       this.updateConfigUI();
     });
@@ -997,7 +1133,7 @@ export class NewPuzzleModal {
       this.cutoutMarginPx = px;
       this.cutoutMarginLabel.textContent = `${px} px`;
       resetCustomContourForSlider();
-      this.recomputeAutoCutoutShape();
+      this.recomputeAutoCutoutShape({ maskOnly: true });
       this.syncShapeUI();
       this.updateConfigUI();
     });
@@ -1222,9 +1358,15 @@ export class NewPuzzleModal {
         this.activeCutoutStroke = stroke;
         this.activeStrokeBeforeSnap = beforeSnap;
         this.cutoutStrokes.push(stroke);
-        this.cutoutPainting = true;
-        this.previewCanvas.setPointerCapture(e.pointerId);
+        if (this.cutoutMethod !== 'sam') {
+          this.cutoutPainting = true;
+          this.previewCanvas.setPointerCapture(e.pointerId);
+        }
         const added = addCutoutSeedFromPointer(e, true);
+        if (this.cutoutMethod === 'sam') {
+          this.activeCutoutStroke = null;
+          this.activeStrokeBeforeSnap = null;
+        }
         if (!added && stroke.length === 0) {
           this.cutoutStrokes.pop();
           this.activeCutoutStroke = null;

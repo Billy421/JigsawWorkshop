@@ -370,6 +370,15 @@
                 </div>
                 <div id="new-cutout-toolbar" class="crop-toolbar hidden">
                   <div class="crop-toolbar-row">
+                    <label for="new-cutout-method">Verfahren</label>
+                    <select id="new-cutout-method" class="select-input">
+                      <option value="mbd" selected>Schnell (Farbflutung)</option>
+                      <option value="grabcut">GrabCut (Kanten &amp; Farbe)</option>
+                      <option value="sam">Interaktive KI (SAM)</option>
+                    </select>
+                  </div>
+                  <div id="new-cutout-status" class="cutout-status hidden"></div>
+                  <div class="crop-toolbar-row">
                     <label for="new-cutout-tolerance">Toleranz</label>
                     <input type="range" id="new-cutout-tolerance" min="10" max="90" step="2" value="45" />
                     <span id="new-cutout-tolerance-label" class="crop-zoom-label">45 %</span>

@@ -1,4 +1,5 @@
 export type CutoutBgMode = 'original' | 'wood' | 'transparent';
+export type CutoutMethod = 'mbd' | 'grabcut' | 'sam';
 
 export interface SegmentationSeed {
   /** Normalized image coordinate in [0, 1] */
@@ -30,7 +31,7 @@ function labF(t: number): number {
   return t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
 }
 
-function rgbToLab(r: number, g: number, b: number): [number, number, number] {
+export function rgbToLab(r: number, g: number, b: number): [number, number, number] {
   const rl = srgbToLinear(r);
   const gl = srgbToLinear(g);
   const bl = srgbToLinear(b);

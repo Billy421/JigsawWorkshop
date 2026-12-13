@@ -1544,6 +1544,24 @@ html, body, #app {
   color: #fff;
 }
 
+.cutout-status {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.cutout-status.loading {
+  color: var(--accent);
+  background: rgba(76, 141, 255, 0.1);
+}
+
+.cutout-status.error {
+  color: #ff7a7a;
+  background: rgba(255, 90, 90, 0.12);
+}
+
 .crop-toolbar {
   width: 100%;
   display: flex;

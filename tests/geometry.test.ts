@@ -24,6 +24,8 @@ import { intersectPolygonWithConvex, polygonSignedArea } from '../src/core/Polyg
 import { PUZZLE_SHAPES, parseSvgOutline } from '../src/core/PuzzleShapes';
 import { detectTransparencyFromRgba, extractAlphaOutlineFromRgba } from '../src/core/AlphaContour';
 import { featherAlphaMask, segmentForegroundFromRgba } from '../src/core/ForegroundSegmenter';
+import { segmentForegroundGrabCut } from '../src/core/GrabCutSegmenter';
+import { buildSamResultFromMask, extractSamPromptPoints } from '../src/core/SamSegmenter';
 import {
   deleteContourVertex,
   findNearestContourEdge,
@@ -1368,4 +1370,149 @@ test('ContourEdit supports vertex move, insert, delete with simplicity guard, an
   assert.ok(deleted && deleted.length === 4);
   const tri = square.slice(0, 3);
   assert.equal(deleteContourVertex(tri, 0), null);
+});
+
+test('GrabCutSegmenter separates centered subject from multi-colored gradient background', () => {
+  const w = 96;
+  const h = 96;
+  const rgbaBuf = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      const inSubject = Math.hypot(x - 48, y - 48) <= 22;
+      if (inSubject) {
+        rgbaBuf[idx] = 210;
+        rgbaBuf[idx + 1] = 45;
+        rgbaBuf[idx + 2] = 40;
+      } else {
+        // Multi-colored gradient background (blue sky top -> green grass bottom)
+        const t = y / (h - 1);
+        rgbaBuf[idx] = Math.round(40 + t * 50);
+        rgbaBuf[idx + 1] = Math.round(110 + t * 80);
+        rgbaBuf[idx + 2] = Math.round(210 - t * 140);
+      }
+      rgbaBuf[idx + 3] = 255;
+    }
+  }
+
+  const seg = segmentForegroundGrabCut(rgbaBuf, w, h, { tolerance: 0.45 });
+  assert.equal(seg.rgba[(48 * w + 48) * 4 + 3], 255, 'center subject must be foreground');
+  assert.equal(seg.rgba[(2 * w + 2) * 4 + 3], 0, 'top-left corner must be background');
+  assert.equal(seg.rgba[((h - 3) * w + (w - 3)) * 4 + 3], 0, 'bottom-right corner must be background');
+  assert.ok(seg.foregroundRatio > 0.1 && seg.foregroundRatio < 0.35, `unexpected fgRatio=${seg.foregroundRatio}`);
+});
+
+test('GrabCutSegmenter respects explicit fg and bg user seeds', () => {
+  const w = 80;
+  const h = 80;
+  const rgbaBuf = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      const inCenter = x >= 28 && x <= 52 && y >= 28 && y <= 52;
+      const inTopBar = y <= 14 && x >= 24 && x <= 56;
+      if (inCenter) {
+        rgbaBuf[idx] = 190;
+        rgbaBuf[idx + 1] = 70;
+        rgbaBuf[idx + 2] = 50;
+      } else if (inTopBar) {
+        rgbaBuf[idx] = 60;
+        rgbaBuf[idx + 1] = 90;
+        rgbaBuf[idx + 2] = 180;
+      } else {
+        rgbaBuf[idx] = 235;
+        rgbaBuf[idx + 1] = 235;
+        rgbaBuf[idx + 2] = 235;
+      }
+      rgbaBuf[idx + 3] = 255;
+    }
+  }
+
+  const seg = segmentForegroundGrabCut(rgbaBuf, w, h, {
+    tolerance: 0.45,
+    seeds: [
+      { x: 40 / (w - 1), y: 40 / (h - 1), kind: 'bg' },
+      { x: 40 / (w - 1), y: 7 / (h - 1), kind: 'fg' },
+    ],
+  });
+  assert.equal(seg.rgba[(40 * w + 40) * 4 + 3], 0, 'bg-seeded center must be background');
+  assert.equal(seg.rgba[(7 * w + 40) * 4 + 3], 255, 'fg-seeded top bar must be foreground');
+});
+
+test('GrabCutSegmenter preserves existing transparency', () => {
+  const w = 80;
+  const h = 80;
+  const rgbaBuf = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      const inCircle = Math.hypot(x - 40, y - 40) <= 18;
+      if (inCircle) {
+        rgbaBuf[idx] = 200;
+        rgbaBuf[idx + 1] = 140;
+        rgbaBuf[idx + 2] = 60;
+        rgbaBuf[idx + 3] = 255;
+      }
+    }
+  }
+  const seg = segmentForegroundGrabCut(rgbaBuf, w, h, { tolerance: 0.45 });
+  assert.equal(seg.rgba[(40 * w + 40) * 4 + 3], 255, 'opaque center stays foreground');
+  assert.equal(seg.rgba[(5 * w + 5) * 4 + 3], 0, 'transparent corner stays transparent');
+});
+
+test('extractSamPromptPoints maps empty, explicit, and dense seeds into bounded pixel prompts', () => {
+  const empty = extractSamPromptPoints([], 200, 100);
+  assert.deepEqual(empty.points, [[100, 50]]);
+  assert.deepEqual(empty.labels, [1]);
+
+  const explicit = extractSamPromptPoints(
+    [
+      { x: 0.25, y: 0.5, kind: 'fg' },
+      { x: 0.75, y: 0.25, kind: 'bg' },
+    ],
+    101,
+    101
+  );
+  assert.deepEqual(explicit.points, [
+    [25, 50],
+    [75, 25],
+  ]);
+  assert.deepEqual(explicit.labels, [1, 0]);
+
+  const denseSeeds = [];
+  for (let i = 0; i < 60; i++) {
+    denseSeeds.push({
+      x: i / 59,
+      y: i % 2 === 0 ? 0.3 : 0.7,
+      kind: i % 3 === 0 ? ('bg' as const) : ('fg' as const),
+    });
+  }
+  const bounded = extractSamPromptPoints(denseSeeds, 300, 200, 24);
+  assert.ok(bounded.points.length <= 24, `expected <= 24 points, got ${bounded.points.length}`);
+  assert.ok(bounded.labels.includes(1) && bounded.labels.includes(0), 'must preserve both fg and bg labels');
+});
+
+test('buildSamResultFromMask thresholds float logits by tolerance and handles binary uint8 masks', () => {
+  const w = 4;
+  const h = 1;
+  const rgba = new Uint8ClampedArray(w * h * 4).fill(255);
+  // Float logits spanning negative to positive
+  const logits = new Float32Array([-1.5, -0.5, 0.5, 1.5]);
+
+  const lowTol = buildSamResultFromMask(rgba, w, h, logits, true, 0, 0.25);
+  const highTol = buildSamResultFromMask(rgba, w, h, logits, true, 0, 0.75);
+  assert.ok(highTol.foregroundRatio > lowTol.foregroundRatio, 'higher tolerance must keep more foreground');
+  assert.equal(lowTol.rgba[3 * 4 + 3], 255);
+  assert.equal(lowTol.rgba[0 * 4 + 3], 0);
+  assert.equal(highTol.rgba[1 * 4 + 3], 255);
+
+  // Binary uint8 mask with existing transparency on pixel 0
+  const rgbaTrans = new Uint8ClampedArray(w * h * 4).fill(255);
+  rgbaTrans[3] = 0;
+  const binMask = new Uint8Array([1, 1, 0, 1]);
+  const binRes = buildSamResultFromMask(rgbaTrans, w, h, binMask, false, 0, 0.45);
+  assert.equal(binRes.rgba[0 * 4 + 3], 0, 'original transparent pixel stays transparent');
+  assert.equal(binRes.rgba[1 * 4 + 3], 255);
+  assert.equal(binRes.rgba[2 * 4 + 3], 0);
+  assert.equal(binRes.rgba[3 * 4 + 3], 255);
 });
