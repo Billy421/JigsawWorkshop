@@ -730,3 +730,115 @@ test('Auto-cutout from opaque photo builds valid Woodcut puzzle, snaps, and roun
     TilePathMethod.current = prevMethod;
   }
 });
+
+test('Woodcut Whimsy and shaped puzzles with flatChance=0 decorate nearly all interior edges and leave no tabless tiles', () => {
+  const prevMethod = TilePathMethod.current;
+  const woodcutMethod = TilePathMethodWoodcut.instance().clone();
+  woodcutMethod._flatChance = 0;
+  woodcutMethod._doubleChance = 0.5;
+  woodcutMethod._variance = 0.38;
+  woodcutMethod._wave = 0.45;
+  TilePathMethod.current = woodcutMethod;
+
+  try {
+    const circleShape = getPuzzleShapeById('circle')!;
+    assert.ok(circleShape && circleShape.points.length >= 3);
+
+    const cases: {
+      label: string;
+      W: number;
+      H: number;
+      nx: number;
+      ny: number;
+      whimsies: boolean;
+      outline?: ReturnType<typeof scaleNormalizedOutline>;
+    }[] = [
+      { label: 'whimsy-1000x800', W: 1000, H: 800, nx: 10, ny: 8, whimsies: true },
+      { label: 'whimsy-600x480', W: 600, H: 480, nx: 10, ny: 8, whimsies: true },
+      {
+        label: 'circle-800x800',
+        W: 800,
+        H: 800,
+        nx: 10,
+        ny: 10,
+        whimsies: false,
+        outline: scaleNormalizedOutline(circleShape.points, 800, 800),
+      },
+    ];
+
+    for (const c of cases) {
+      woodcutMethod._whimsies = c.whimsies;
+      const fakeCanvas = { width: c.W, height: c.H } as unknown as HTMLCanvasElement;
+      const jigsaw = Jigsaw.createNew(`${c.label}.jpg`, fakeCanvas, c.nx, c.ny, false, false, false, c.outline);
+      const groups = (jigsaw as unknown as { _tileGroups: TileGroup[] })._tileGroups;
+      const allTiles = groups.map((g) => g.tiles[0]);
+      const cellSize = Math.sqrt((c.W * c.H) / (c.nx * c.ny));
+
+      let interiorEdges = 0;
+      let tabbedInteriorEdges = 0;
+      let longInteriorEdges = 0;
+      let tabbedLongInteriorEdges = 0;
+      let completelyTablessTiles = 0;
+
+      for (const tile of allTiles) {
+        const poly = (tile as unknown as { _polygon: { x: number; y: number }[] })._polygon;
+        assert.ok(poly.length >= 3, `${c.label}: tile polygon must have >= 3 vertices`);
+        let area = 0;
+        for (let i = 0; i < poly.length; i++) {
+          const a = poly[i];
+          const b = poly[(i + 1) % poly.length];
+          area += a.x * b.y - b.x * a.y;
+        }
+        assert.ok(area * 0.5 > 20, `${c.label}: tile area must be positive, got ${area * 0.5}`);
+
+        if (tile.isWhimsy) continue;
+        let tileInterior = 0;
+        let tileTabbed = 0;
+        for (const e of tile.edges ?? []) {
+          if (e.isBorder || !e.neighbor || e.neighbor.isWhimsy) continue;
+          tileInterior++;
+          interiorEdges++;
+          const isTabbed = e.path.length > 2;
+          if (isTabbed) {
+            tileTabbed++;
+            tabbedInteriorEdges++;
+          }
+          const start = e.path[0];
+          const end = e.path[e.path.length - 1];
+          const len = Math.hypot(end.x - start.x, end.y - start.y);
+          if (len >= cellSize * 0.25) {
+            longInteriorEdges++;
+            if (isTabbed) tabbedLongInteriorEdges++;
+          }
+        }
+        if (tileInterior > 0 && tileTabbed === 0) {
+          completelyTablessTiles++;
+        }
+      }
+
+      const overallTabRatio = tabbedInteriorEdges / Math.max(1, interiorEdges);
+      const longTabRatio = tabbedLongInteriorEdges / Math.max(1, longInteriorEdges);
+      assert.ok(
+        overallTabRatio >= 0.80,
+        `${c.label}: expected >= 80% tabbed interior edges, got ${(overallTabRatio * 100).toFixed(1)}%`
+      );
+      assert.ok(
+        longTabRatio >= 0.96,
+        `${c.label}: expected >= 96% tabbed edges for len >= 0.25*cellSize, got ${(longTabRatio * 100).toFixed(1)}%`
+      );
+      assert.equal(completelyTablessTiles, 0, `${c.label}: expected 0 completely tabless non-whimsy tiles`);
+
+      // Verify snapping still works cleanly
+      const t0 = allTiles.find((t) => t.getUnconnectedNeighbors().length > 0)!;
+      assert.ok(t0);
+      const nb = t0.getUnconnectedNeighbors()[0];
+      const before = jigsaw.getTileGroupsLeft();
+      nb.setMatrixFromPuzzleMatrix(t0.tileGroup.getPuzzleMatrix());
+      nb.tileGroup.invalidatePuzzleMatrix();
+      assert.equal(nb.tileGroup.checkMatch(jigsaw), true, `${c.label}: neighbor snap failed`);
+      assert.equal(jigsaw.getTileGroupsLeft(), before - 1);
+    }
+  } finally {
+    TilePathMethod.current = prevMethod;
+  }
+});

@@ -396,6 +396,24 @@ function pointToSegmentDistSq(p: Point, a: Point, b: Point): number {
   return dx * dx + dy * dy;
 }
 
+function closestPointOnSegment(p: Point, a: Point, b: Point): Point {
+  const abx = b.x - a.x;
+  const aby = b.y - a.y;
+  const lenSq = abx * abx + aby * aby;
+  if (lenSq < 1e-12) return a;
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / lenSq));
+  return { x: a.x + t * abx, y: a.y + t * aby };
+}
+
+function pointToPolylineDistSq(p: Point, poly: readonly Point[]): number {
+  let best = Infinity;
+  for (let j = 0; j < poly.length - 1; j++) {
+    const dSq = pointToSegmentDistSq(p, poly[j], poly[j + 1]);
+    if (dSq < best) best = dSq;
+  }
+  return best;
+}
+
 function polylinesTooClose(cand: readonly Point[], other: readonly Point[], minDist: number): boolean {
   if (polylinesCross(cand, other)) return true;
   if (cand.length < 2 || other.length < 2) return false;
@@ -417,8 +435,11 @@ function polylinesTooClose(cand: readonly Point[], other: readonly Point[], minD
     const p = cand[i];
     if (sharesCStart && distSq(p, cStart) < guardSq) continue;
     if (sharesCEnd && distSq(p, cEnd) < guardSq) continue;
-    for (let j = 0; j < other.length - 1; j++) {
-      if (pointToSegmentDistSq(p, other[j], other[j + 1]) < minDistSq) return true;
+    const dSq = pointToPolylineDistSq(p, other);
+    if (dSq < minDistSq) {
+      const pChord = closestPointOnSegment(p, cStart, cEnd);
+      const chordDSq = pointToPolylineDistSq(pChord, other);
+      if (dSq < chordDSq - 1e-2) return true;
     }
   }
 
@@ -426,8 +447,10 @@ function polylinesTooClose(cand: readonly Point[], other: readonly Point[], minD
     const p = other[i];
     if (sharesOStart && distSq(p, oStart) < guardSq) continue;
     if (sharesOEnd && distSq(p, oEnd) < guardSq) continue;
-    for (let j = 0; j < cand.length - 1; j++) {
-      if (pointToSegmentDistSq(p, cand[j], cand[j + 1]) < minDistSq) return true;
+    const dSq = pointToPolylineDistSq(p, cand);
+    if (dSq < minDistSq) {
+      const chordDSq = pointToSegmentDistSq(p, cStart, cEnd);
+      if (dSq < chordDSq - 1e-2) return true;
     }
   }
 
@@ -1034,6 +1057,41 @@ function generateWhimsyLayout(
     pairCellEdges(cells);
   }
 
+  // Precompute base inradii before decorating edges so earlier curves don't shrink perimeter estimates
+  const baseInradii = cells.map((c) => cellInradiusEstimate(c));
+
+  let baseNoFlatMethod: TilePathMethod = method;
+  let singleTabMethod: TilePathMethod = method;
+  let gentleSingleMethod: TilePathMethod = method;
+  let calmSingleMethod: TilePathMethod = method;
+  let flatMethod: TilePathMethodWoodcut | null = null;
+
+  if (method instanceof TilePathMethodWoodcut) {
+    const baseNoFlat = method.clone();
+    baseNoFlat._flatChance = 0;
+    baseNoFlatMethod = baseNoFlat;
+
+    const single = method.clone();
+    single._flatChance = 0;
+    single._doubleChance = 0;
+    singleTabMethod = single;
+
+    const gentle = single.clone();
+    gentle._wave = method._wave * 0.45;
+    gentleSingleMethod = gentle;
+
+    const calm = single.clone();
+    calm._wave = 0;
+    calm._curl = method._curl * 0.5;
+    calmSingleMethod = calm;
+
+    if (method._flatChance > 0) {
+      const flat = method.clone();
+      flat._flatChance = 1;
+      flatMethod = flat;
+    }
+  }
+
   // Decorate paired regular edges with Woodcut curves, ensuring no edge crossings
   for (let ci = 0; ci < cells.length; ci++) {
     const cellA = cells[ci];
@@ -1048,46 +1106,97 @@ function generateWhimsyLayout(
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const len = Math.hypot(dx, dy);
-      if (len < cellSize * 0.48) continue;
 
-      const inradiusA = cellInradiusEstimate(cellA);
-      const inradiusB = cellInradiusEstimate(cellB);
-      const baseMaxTab = Math.min(len * 0.22, cellSize * 0.18, inradiusA * 0.42, inradiusB * 0.42);
-      if (baseMaxTab < 4) continue;
+      const isFlatRoll = flatMethod !== null && TilePathMethod.r(0, 1) < (method as TilePathMethodWoodcut)._flatChance;
+      if (isFlatRoll) {
+        if (flatMethod!._wave < 0.01) continue;
+        if (len < Math.max(10, cellSize * 0.22)) continue;
+      } else {
+        if (len < Math.max(10, cellSize * 0.22)) continue;
+      }
 
-      const minClearance = Math.max(5, Math.min(len * 0.18, cellSize * 0.16));
+      const inradiusA = baseInradii[ci];
+      const inradiusB = baseInradii[edgeA.neighborCell];
+      const baseMaxTab = Math.min(len * 0.25, cellSize * 0.2, inradiusA * 0.48, inradiusB * 0.48);
+      if (baseMaxTab < 2.5) continue;
+
+      const minClearance = Math.max(2.5, Math.min(len * 0.08, cellSize * 0.07));
       const ux = dx / len;
       const uy = dy / len;
       const perpX = uy;
       const perpY = -ux;
 
-      let chosen: Point[] | null = null;
-      for (let attempt = 0; attempt < 8; attempt++) {
-        const tabScale = attempt >= 4 ? 0.65 : 1;
-        const dw = baseMaxTab * tabScale;
-        const dh = dw;
-        const localPts = method.getPath({ x: dw, y: dh }, { x: dw + len, y: dh }, len, len, dw, dh, false);
-        const worldPts: Point[] = localPts.map((lp, idx) => {
+      const isCandidateValid = (cand: Point[], clearance: number): boolean => {
+        for (let k = 0; k < cellA.edges.length; k++) {
+          if (k !== ei && polylinesTooClose(cand, cellA.edges[k].pts, clearance)) return false;
+        }
+        for (let k = 0; k < cellB.edges.length; k++) {
+          if (k !== edgeA.neighborEdge && polylinesTooClose(cand, cellB.edges[k].pts, clearance)) return false;
+        }
+        return true;
+      };
+
+      const toWorld = (localPts: Point[], dw: number, dh: number, normalSign: 1 | -1): Point[] =>
+        localPts.map((lp, idx) => {
           if (idx === 0) return a;
           if (idx === localPts.length - 1) return b;
           const along = lp.x - dw;
-          const normal = lp.y - dh;
+          const normal = (lp.y - dh) * normalSign;
           return {
             x: a.x + ux * along + perpX * normal,
             y: a.y + uy * along + perpY * normal,
           };
         });
 
-        let tooClose = false;
-        for (let k = 0; k < cellA.edges.length && !tooClose; k++) {
-          if (k !== ei && polylinesTooClose(worldPts, cellA.edges[k].pts, minClearance)) tooClose = true;
+      let chosen: Point[] | null = null;
+      if (isFlatRoll) {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const dw = baseMaxTab;
+          const dh = dw;
+          const localPts = flatMethod!.getPath({ x: dw, y: dh }, { x: dw + len, y: dh }, len, len, dw, dh, false);
+          for (const sign of [1, -1] as const) {
+            const worldPts = toWorld(localPts, dw, dh, sign);
+            if (isCandidateValid(worldPts, minClearance)) {
+              chosen = worldPts;
+              break;
+            }
+          }
+          if (chosen) break;
         }
-        for (let k = 0; k < cellB.edges.length && !tooClose; k++) {
-          if (k !== edgeA.neighborEdge && polylinesTooClose(worldPts, cellB.edges[k].pts, minClearance)) tooClose = true;
-        }
-        if (!tooClose) {
-          chosen = worldPts;
-          break;
+      } else {
+        for (let attempt = 0; attempt < 16; attempt++) {
+          let tabScale: number;
+          let activeMethod: TilePathMethod;
+          let clearance: number;
+          if (attempt < 4) {
+            tabScale = 1.0;
+            activeMethod = len < cellSize * 0.62 ? singleTabMethod : baseNoFlatMethod;
+            clearance = minClearance;
+          } else if (attempt < 8) {
+            tabScale = 0.72;
+            activeMethod = gentleSingleMethod;
+            clearance = minClearance * 0.85;
+          } else if (attempt < 12) {
+            tabScale = 0.52;
+            activeMethod = calmSingleMethod;
+            clearance = minClearance * 0.6;
+          } else {
+            tabScale = 0.36;
+            activeMethod = calmSingleMethod;
+            clearance = Math.max(2.0, minClearance * 0.45);
+          }
+
+          const dw = baseMaxTab * tabScale;
+          const dh = dw;
+          const localPts = activeMethod.getPath({ x: dw, y: dh }, { x: dw + len, y: dh }, len, len, dw, dh, false);
+          for (const sign of [1, -1] as const) {
+            const worldPts = toWorld(localPts, dw, dh, sign);
+            if (isCandidateValid(worldPts, clearance)) {
+              chosen = worldPts;
+              break;
+            }
+          }
+          if (chosen) break;
         }
       }
 
