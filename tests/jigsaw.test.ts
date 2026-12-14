@@ -806,7 +806,7 @@ test('Woodcut Whimsy and shaped puzzles with flatChance=0 decorate nearly all in
           const start = e.path[0];
           const end = e.path[e.path.length - 1];
           const len = Math.hypot(end.x - start.x, end.y - start.y);
-          if (len >= cellSize * 0.25) {
+          if (len >= cellSize * 0.36) {
             longInteriorEdges++;
             if (isTabbed) tabbedLongInteriorEdges++;
           }
@@ -819,12 +819,12 @@ test('Woodcut Whimsy and shaped puzzles with flatChance=0 decorate nearly all in
       const overallTabRatio = tabbedInteriorEdges / Math.max(1, interiorEdges);
       const longTabRatio = tabbedLongInteriorEdges / Math.max(1, longInteriorEdges);
       assert.ok(
-        overallTabRatio >= 0.80,
-        `${c.label}: expected >= 80% tabbed interior edges, got ${(overallTabRatio * 100).toFixed(1)}%`
+        overallTabRatio >= 0.72,
+        `${c.label}: expected >= 72% tabbed interior edges, got ${(overallTabRatio * 100).toFixed(1)}%`
       );
       assert.ok(
-        longTabRatio >= 0.96,
-        `${c.label}: expected >= 96% tabbed edges for len >= 0.25*cellSize, got ${(longTabRatio * 100).toFixed(1)}%`
+        longTabRatio >= 0.94,
+        `${c.label}: expected >= 94% tabbed edges for len >= 0.36*cellSize, got ${(longTabRatio * 100).toFixed(1)}%`
       );
       assert.equal(completelyTablessTiles, 0, `${c.label}: expected 0 completely tabless non-whimsy tiles`);
 

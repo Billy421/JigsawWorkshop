@@ -1110,15 +1110,16 @@ function generateWhimsyLayout(
       const isFlatRoll = flatMethod !== null && TilePathMethod.r(0, 1) < (method as TilePathMethodWoodcut)._flatChance;
       if (isFlatRoll) {
         if (flatMethod!._wave < 0.01) continue;
-        if (len < Math.max(10, cellSize * 0.22)) continue;
+        if (len < Math.max(14, cellSize * 0.34)) continue;
       } else {
-        if (len < Math.max(10, cellSize * 0.22)) continue;
+        if (len < Math.max(14, cellSize * 0.34)) continue;
       }
 
       const inradiusA = baseInradii[ci];
       const inradiusB = baseInradii[edgeA.neighborCell];
+      const minTabSize = Math.max(4, cellSize * 0.08);
       const baseMaxTab = Math.min(len * 0.25, cellSize * 0.2, inradiusA * 0.48, inradiusB * 0.48);
-      if (baseMaxTab < 2.5) continue;
+      if (baseMaxTab < minTabSize) continue;
 
       const minClearance = Math.max(2.5, Math.min(len * 0.08, cellSize * 0.07));
       const ux = dx / len;
@@ -1164,7 +1165,7 @@ function generateWhimsyLayout(
           if (chosen) break;
         }
       } else {
-        for (let attempt = 0; attempt < 16; attempt++) {
+        for (let attempt = 0; attempt < 12; attempt++) {
           let tabScale: number;
           let activeMethod: TilePathMethod;
           let clearance: number;
@@ -1173,20 +1174,17 @@ function generateWhimsyLayout(
             activeMethod = len < cellSize * 0.62 ? singleTabMethod : baseNoFlatMethod;
             clearance = minClearance;
           } else if (attempt < 8) {
-            tabScale = 0.72;
+            tabScale = 0.78;
             activeMethod = gentleSingleMethod;
             clearance = minClearance * 0.85;
-          } else if (attempt < 12) {
-            tabScale = 0.52;
-            activeMethod = calmSingleMethod;
-            clearance = minClearance * 0.6;
           } else {
-            tabScale = 0.36;
+            tabScale = 0.62;
             activeMethod = calmSingleMethod;
-            clearance = Math.max(2.0, minClearance * 0.45);
+            clearance = Math.max(2.5, minClearance * 0.65);
           }
 
           const dw = baseMaxTab * tabScale;
+          if (dw < minTabSize) break;
           const dh = dw;
           const localPts = activeMethod.getPath({ x: dw, y: dh }, { x: dw + len, y: dh }, len, len, dw, dh, false);
           for (const sign of [1, -1] as const) {
