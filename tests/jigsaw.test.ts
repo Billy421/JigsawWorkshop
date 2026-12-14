@@ -7,9 +7,11 @@ import { extractAlphaOutlineFromRgba } from '../src/core/AlphaContour';
 import { segmentForegroundFromRgba } from '../src/core/ForegroundSegmenter';
 import { Jigsaw } from '../src/core/Jigsaw';
 import { getPuzzleShapeById, scaleNormalizedOutline } from '../src/core/PuzzleShapes';
+import { Tile, type TileEdge } from '../src/core/Tile';
 import { UndoHistory } from '../src/core/UndoHistory';
 import type { TileGroup } from '../src/core/TileGroup';
 import { TilePathMethod, TilePathMethodWoodcut } from '../src/core/TilePathMethod';
+import { computeGroupDepthSlot } from '../src/gl/JigsawRenderer';
 import { calculateProgress } from '../src/storage/ImageUtils';
 
 test('Jigsaw.peekPictureName reads v1 and v0 .jgw headers and handles corrupt buffers', () => {
@@ -366,6 +368,63 @@ test('Jigsaw captureState and restoreState support undo/redo of moves, box trans
   assert.equal(topLeftTile.rightConnected, true);
   assert.equal(rightTile.leftConnected, true);
   assert.equal(topLeftTile.tileGroup, rightTile.tileGroup);
+});
+
+test('computeGroupDepthSlot keeps all tile faces and cut-edge rims inside WebGL depth range [-1, 1]', () => {
+  for (const totalGroups of [1, 2, 3, 4, 5, 8, 9, 50, 500]) {
+    let prevSlot = computeGroupDepthSlot(0, totalGroups);
+    assert.ok(
+      -1 < prevSlot.depth && prevSlot.depth < prevSlot.rimDepth && prevSlot.rimDepth + prevSlot.rimSpan < 1,
+      `total=${totalGroups}, gi=0 out of range: ${JSON.stringify(prevSlot)}`
+    );
+    for (let gi = 1; gi < totalGroups; gi++) {
+      const slot = computeGroupDepthSlot(gi, totalGroups);
+      assert.ok(
+        -1 < slot.depth && slot.depth < slot.rimDepth && slot.rimDepth + slot.rimSpan < 1,
+        `total=${totalGroups}, gi=${gi} out of range: ${JSON.stringify(slot)}`
+      );
+      assert.ok(
+        slot.rimDepth + slot.rimSpan < prevSlot.depth,
+        `total=${totalGroups}, gi=${gi} overlaps previous group depth`
+      );
+      prevSlot = slot;
+    }
+  }
+});
+
+test('Tile getConnectionState and setConnectionState preserve and restore more than 31 graph edges', () => {
+  const tile = new Tile();
+  const edges: TileEdge[] = [];
+  for (let i = 0; i < 40; i++) {
+    edges.push({
+      neighbor: null,
+      connected: false,
+      isBorder: false,
+      path: [{ x: i, y: 0 }, { x: i + 1, y: 0 }],
+    });
+  }
+  tile.edges = edges;
+
+  const unconnectedState = tile.getConnectionState();
+  const unconnectedKey = tile.outlineKey();
+
+  tile.edges[0].connected = true;
+  tile.edges[31].connected = true;
+  tile.edges[39].connected = true;
+  const connectedState = tile.getConnectionState();
+  assert.notEqual(tile.outlineKey(), unconnectedKey);
+
+  tile.setConnectionState(unconnectedState);
+  for (let i = 0; i < 40; i++) {
+    assert.equal(tile.edges[i].connected, false, `edge ${i} should be unconnected after restore`);
+  }
+  assert.equal(tile.outlineKey(), unconnectedKey);
+
+  tile.setConnectionState(connectedState);
+  assert.equal(tile.edges[0].connected, true);
+  assert.equal(tile.edges[31].connected, true);
+  assert.equal(tile.edges[39].connected, true);
+  assert.equal(tile.edges[1].connected, false);
 });
 
 test('Whimsy Woodcut puzzle builds graph topology, snaps, supports undo/redo, edge sorting, and .jgw v2 round-trip', () => {

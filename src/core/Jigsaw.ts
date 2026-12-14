@@ -2,7 +2,7 @@ import { Bounds } from './Bounds';
 import { Box } from './Box';
 import { buildNewJigsawData, resizeImageIfTooBig } from './JigsawFactory';
 import { deserializeJgwData, peekJgwPictureName, serializeJgw } from './JgwSerializer';
-import { Tile } from './Tile';
+import { Tile, TileConnectionState } from './Tile';
 import { TileGroup } from './TileGroup';
 import { Color, Matrix2D, Point } from './types';
 
@@ -24,8 +24,8 @@ export interface JigsawInitData {
 
 export interface JigsawGroupSnapshot {
   readonly tiles: readonly Tile[];
-  /** Connection bitmask per tile (4-bit for grid tiles, up to 31-bit for graph tiles) */
-  readonly connections: Uint32Array;
+  /** Connection state per tile (4-bit for grid tiles, full bitmask or byte array for graph tiles) */
+  readonly connections: readonly TileConnectionState[];
   /** 1..9 for box index, 0 for loose on table */
   readonly boxIndex: number;
   /** Canonical transform matrix of tiles[0] */
@@ -518,10 +518,7 @@ export class Jigsaw {
       const tiles = tg.tiles;
       const count = tiles.length;
       if (count === 0) return;
-      const connections = new Uint32Array(count);
-      for (let i = 0; i < count; i++) {
-        connections[i] = tiles[i].getConnectionMask();
-      }
+      const connections = tiles.map((t) => t.getConnectionState());
       const m = tiles[0].matrix;
       groups.push({
         tiles: [...tiles],
@@ -565,7 +562,7 @@ export class Jigsaw {
       const tg = new TileGroup();
       for (let i = 0; i < gs.tiles.length; i++) {
         const tile = gs.tiles[i];
-        tile.setConnectionMask(gs.connections[i]);
+        tile.setConnectionState(gs.connections[i]);
         tile.tileGroup = null as unknown as TileGroup;
         tg.addTile(tile);
       }

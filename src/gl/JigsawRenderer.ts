@@ -10,6 +10,34 @@ import { PrimitiveRenderer } from './PrimitiveRenderer';
 import { RenderContext } from './RenderContext';
 import { Texture } from './Texture';
 
+export interface GroupDepthSlot {
+  readonly depth: number;
+  readonly rimDepth: number;
+  readonly rimSpan: number;
+}
+
+/**
+ * Computes the centered Z depth for group `groupIndex` out of `totalGroups` in [-0.9, 0.9]
+ * so the back-most group's extruded cut-edge rim never exceeds WebGL's far plane (z = 1.0).
+ */
+export function computeGroupDepth(groupIndex: number, totalGroups: number): number {
+  const safeTotal = Math.max(1, totalGroups);
+  const invTotal = 1.8 / safeTotal;
+  return 0.9 - (groupIndex + 0.5) * invTotal;
+}
+
+/**
+ * Computes the tile face depth and cut-edge rim depth/span for group `groupIndex` out of `totalGroups`.
+ */
+export function computeGroupDepthSlot(groupIndex: number, totalGroups: number): GroupDepthSlot {
+  const safeTotal = Math.max(1, totalGroups);
+  const invTotal = 1.8 / safeTotal;
+  const depth = 0.9 - (groupIndex + 0.5) * invTotal;
+  const rimOffset = invTotal * 0.2;
+  const rimSpan = invTotal * 0.25;
+  return { depth, rimDepth: depth + rimOffset, rimSpan };
+}
+
 /**
  * WebGL2 rendering pipeline for a Jigsaw puzzle instance.
  */
@@ -362,7 +390,7 @@ export class JigsawRenderer {
     for (let gi = 0; gi < total; gi++) {
       const tg = groups[gi];
       if ((excludeBoxed && tg.box) || liftedGroups.has(tg)) continue;
-      const depth = 0.9 - gi * invTotal;
+      const depth = computeGroupDepth(gi, total);
       let groupHasVisible = false;
       for (const tile of tg.tiles) {
         if (context.isVisible(tile.calculateBounds())) {

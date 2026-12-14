@@ -25,6 +25,8 @@ export interface GraphTileEdgeRef {
   neighborEdgeIndex: number;
 }
 
+export type TileConnectionState = number | Uint8Array;
+
 export class Tile {
   public left: Tile | null = null;
   public right: Tile | null = null;
@@ -256,6 +258,56 @@ void main(void) {
       }
       return;
     }
+    this.leftConnected = (mask & 1) !== 0;
+    this.rightConnected = (mask & 2) !== 0;
+    this.topConnected = (mask & 4) !== 0;
+    this.bottomConnected = (mask & 8) !== 0;
+  }
+
+  public getConnectionState(): TileConnectionState {
+    if (this.edges) {
+      const len = this.edges.length;
+      if (len <= 32) {
+        let mask = 0;
+        for (let i = 0; i < len; i++) {
+          if (this.edges[i].connected) mask |= 1 << i;
+        }
+        return mask >>> 0;
+      }
+      const bytes = new Uint8Array(Math.ceil(len / 8));
+      for (let i = 0; i < len; i++) {
+        if (this.edges[i].connected) bytes[i >> 3] |= 1 << (i & 7);
+      }
+      return bytes;
+    }
+    return (
+      (this.leftConnected ? 1 : 0) |
+      (this.rightConnected ? 2 : 0) |
+      (this.topConnected ? 4 : 0) |
+      (this.bottomConnected ? 8 : 0)
+    );
+  }
+
+  public setConnectionState(state: TileConnectionState): void {
+    if (this.edges) {
+      const len = this.edges.length;
+      if (typeof state === 'number') {
+        const limit = Math.min(32, len);
+        for (let i = 0; i < limit; i++) {
+          this.edges[i].connected = ((state >>> i) & 1) !== 0;
+        }
+        for (let i = limit; i < len; i++) {
+          this.edges[i].connected = false;
+        }
+      } else {
+        for (let i = 0; i < len; i++) {
+          const byteIdx = i >> 3;
+          this.edges[i].connected = byteIdx < state.length && ((state[byteIdx] >>> (i & 7)) & 1) !== 0;
+        }
+      }
+      return;
+    }
+    const mask = typeof state === 'number' ? state : state[0] ?? 0;
     this.leftConnected = (mask & 1) !== 0;
     this.rightConnected = (mask & 2) !== 0;
     this.topConnected = (mask & 4) !== 0;
