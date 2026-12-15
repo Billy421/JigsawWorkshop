@@ -238,6 +238,19 @@ export class Jigsaw {
     return this._selected ? this._selected.checkMatch(this) : false;
   }
 
+  public releaseSelected(dropTargetBoxId: number | null = null): { matched: boolean; movedToDropBox: boolean } {
+    if (!this._selected) {
+      return { matched: false, movedToDropBox: false };
+    }
+    const matched = this.checkMatch();
+    const movedToDropBox =
+      !matched &&
+      dropTargetBoxId !== null &&
+      this.moveToBox(this._selected, dropTargetBoxId);
+    this.unselectTile();
+    return { matched, movedToDropBox };
+  }
+
   public calculateBounds(): Bounds | null {
     let bounds: Bounds | null = null;
     for (const tg of this._tileGroups) {

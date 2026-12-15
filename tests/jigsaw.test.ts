@@ -901,3 +901,61 @@ test('Woodcut Whimsy and shaped puzzles with flatChance=0 decorate nearly all in
     TilePathMethod.current = prevMethod;
   }
 });
+
+test('Jigsaw.releaseSelected checks for match before moving to drop-target box', () => {
+  TilePathMethod.seedRandom(1234);
+  const fakeImage = { width: 400, height: 400 } as HTMLCanvasElement;
+  const jigsaw = Jigsaw.createNew('release-test.jpg', fakeImage, 2, 2, true, false, false);
+
+  const rawJigsaw = jigsaw as unknown as {
+    _tileGroups: TileGroup[];
+    _selected: TileGroup | null;
+    _selectedTile: Tile | null;
+  };
+  const groups = [...rawJigsaw._tileGroups];
+  assert.equal(groups.length, 4);
+
+  // Pick a tile and one of its unconnected neighbors
+  const anchorTile = groups[0].tiles[0];
+  const neighborTile = anchorTile.getUnconnectedNeighbors()[0];
+  assert.ok(neighborTile);
+  const anchorGroup = anchorTile.tileGroup;
+  const neighborGroup = neighborTile.tileGroup;
+
+  // 1. Positioned to match neighbor while dropTargetBoxId = 1: must snap instead of moving to box 1
+  neighborTile.setMatrixFromPuzzleMatrix(anchorGroup.getPuzzleMatrix());
+  neighborGroup.invalidatePuzzleMatrix();
+  rawJigsaw._selected = neighborGroup;
+  rawJigsaw._selectedTile = neighborTile;
+
+  const snapResult = jigsaw.releaseSelected(1);
+  assert.deepEqual(snapResult, { matched: true, movedToDropBox: false });
+  assert.equal(jigsaw.selected, null);
+  assert.equal(anchorGroup.contains(neighborTile), true);
+  assert.equal(anchorGroup.box, null);
+  assert.equal(jigsaw.getTileGroupsLeft(), 3);
+
+  // 2. Pick a remaining non-matching group, move it far away, and release with dropTargetBoxId = 1: must move to box 1
+  const nonMatchingGroup = rawJigsaw._tileGroups.find((g) => g !== anchorGroup)!;
+  assert.ok(nonMatchingGroup);
+  nonMatchingGroup.move(5000, 5000);
+  rawJigsaw._selected = nonMatchingGroup;
+  rawJigsaw._selectedTile = nonMatchingGroup.tiles[0];
+
+  const boxResult = jigsaw.releaseSelected(1);
+  assert.deepEqual(boxResult, { matched: false, movedToDropBox: true });
+  assert.equal(jigsaw.selected, null);
+  assert.equal(nonMatchingGroup.box?.index, 1);
+
+  // 3. With dropTargetBoxId = null (e.g. Ctrl held), a non-matching group is neither matched nor moved
+  const thirdGroup = rawJigsaw._tileGroups.find((g) => g !== anchorGroup && g !== nonMatchingGroup)!;
+  assert.ok(thirdGroup);
+  thirdGroup.move(-5000, -5000);
+  rawJigsaw._selected = thirdGroup;
+  rawJigsaw._selectedTile = thirdGroup.tiles[0];
+
+  const noOpResult = jigsaw.releaseSelected(null);
+  assert.deepEqual(noOpResult, { matched: false, movedToDropBox: false });
+  assert.equal(jigsaw.selected, null);
+  assert.equal(thirdGroup.box, null);
+});

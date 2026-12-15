@@ -1666,15 +1666,12 @@ class JigsawApp {
     const hadActiveEdit = Boolean(this.jigsaw.selected || this.jigsaw.selectedBox);
     if (this.jigsaw.selected) {
       const droppedGroups = [...this.jigsaw.getLiftedGroups()];
-      const movedToDropBox =
-        this.dropTargetBoxId !== null &&
-        !e.ctrlKey &&
-        this.jigsaw.moveToBox(this.jigsaw.selected, this.dropTargetBoxId);
-      const matched = !movedToDropBox && this.jigsaw.checkMatch();
+      const { matched, movedToDropBox } = this.jigsaw.releaseSelected(
+        e.ctrlKey ? null : this.dropTargetBoxId
+      );
       if (movedToDropBox || matched) {
         this.dragDidMutate = true;
       }
-      this.jigsaw.unselectTile();
       if (!movedToDropBox && !matched) {
         this.startSettleDown(droppedGroups);
       } else {
