@@ -1,4 +1,4 @@
-import { Box } from './Box';
+import { Box, DEFAULT_BOX_COUNT } from './Box';
 import type { JigsawInitData } from './Jigsaw';
 import { distanceToPolygonBoundary, intersectPolygonWithConvex, pointInPolygon as polyContainsPoint } from './PolygonClip';
 import { Tile, TileEdge } from './Tile';
@@ -1396,7 +1396,7 @@ export function buildWhimsyJigsawData(
 
   const avgSize = Math.max(16, Math.round(cellSize));
   const boxes: Box[] = [];
-  for (let i = 1; i <= 9; i++) {
+  for (let i = 1; i <= DEFAULT_BOX_COUNT; i++) {
     boxes.push(new Box(i, avgSize));
   }
 

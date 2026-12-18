@@ -1,7 +1,8 @@
 import { Bounds } from './Bounds';
-import { Box } from './Box';
+import { Box, MAX_BOX_COUNT } from './Box';
 import { buildNewJigsawData, resizeImageIfTooBig } from './JigsawFactory';
 import { deserializeJgwData, peekJgwPictureName, serializeJgw } from './JgwSerializer';
+import { Settings } from './Settings';
 import { Tile, TileConnectionState } from './Tile';
 import { TileGroup } from './TileGroup';
 import { Color, Matrix2D, Point } from './types';
@@ -26,7 +27,7 @@ export interface JigsawGroupSnapshot {
   readonly tiles: readonly Tile[];
   /** Connection state per tile (4-bit for grid tiles, full bitmask or byte array for graph tiles) */
   readonly connections: readonly TileConnectionState[];
-  /** 1..9 for box index, 0 for loose on table */
+  /** 1..N for box index, 0 for loose on table */
   readonly boxIndex: number;
   /** Canonical transform matrix of tiles[0] */
   readonly m11: number;
@@ -62,6 +63,7 @@ export class Jigsaw {
   public readonly outline: Point[] | null;
 
   private readonly _matrix: Matrix2D;
+  private readonly _boxUnitSize: number;
   private _selected: TileGroup | null = null;
   private _selectedTile: Tile | null = null;
   private _tileGroupsLeft = 0;
@@ -121,6 +123,7 @@ export class Jigsaw {
     this._tileGroups = tileGroups;
     this._boxes = [...boxes];
     this._boxesOrdered = [...boxes];
+    this._boxUnitSize = boxes[0]?.unitSize ?? (width + height) / 2;
     this.image = image;
     this.outline = outline;
     let total = 0;
@@ -288,7 +291,15 @@ export class Jigsaw {
   }
 
   public getBoxColor(boxId: number): Color {
-    return this._boxesOrdered[boxId - 1].color;
+    return this._boxesOrdered[boxId - 1]?.color ?? Settings.instance.getBoxColor(boxId);
+  }
+
+  public addBox(): Box | null {
+    if (this._boxesOrdered.length >= MAX_BOX_COUNT) return null;
+    const box = new Box(this._boxesOrdered.length + 1, this._boxUnitSize);
+    this._boxesOrdered.push(box);
+    this._boxes.push(box);
+    return box;
   }
 
   public getBoxCounts(): number[] {
@@ -567,6 +578,16 @@ export class Jigsaw {
     }
 
     this._tileGroups.length = 0;
+    let maxBoxIdx = 0;
+    for (const gs of snapshot.groups) {
+      if (gs.boxIndex > maxBoxIdx) maxBoxIdx = gs.boxIndex;
+    }
+    for (const boxIdx of snapshot.boxOrder) {
+      if (boxIdx > maxBoxIdx) maxBoxIdx = boxIdx;
+    }
+    while (this._boxesOrdered.length < maxBoxIdx && this.addBox()) {
+      // expand boxes to fit snapshot indices
+    }
     for (const box of this._boxesOrdered) {
       box.tileGroups.length = 0;
     }
@@ -594,11 +615,19 @@ export class Jigsaw {
     }
 
     this._boxes.length = 0;
+    const seen = new Set<Box>();
     for (const boxIdx of snapshot.boxOrder) {
       const box = this._boxesOrdered[boxIdx - 1];
-      if (box) this._boxes.push(box);
+      if (box && !seen.has(box)) {
+        seen.add(box);
+        this._boxes.push(box);
+      }
     }
     for (const box of this._boxesOrdered) {
+      if (!seen.has(box)) {
+        seen.add(box);
+        this._boxes.push(box);
+      }
       box.recalculateBounds();
     }
 

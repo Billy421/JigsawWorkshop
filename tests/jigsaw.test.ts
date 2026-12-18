@@ -5,7 +5,7 @@ import { Bounds } from '../src/core/Bounds';
 import { buildDieCutBevelMesh } from '../src/core/DieCutBevel';
 import { extractAlphaOutlineFromRgba } from '../src/core/AlphaContour';
 import { segmentForegroundFromRgba } from '../src/core/ForegroundSegmenter';
-import { Jigsaw } from '../src/core/Jigsaw';
+import { Jigsaw, type JigsawStateSnapshot } from '../src/core/Jigsaw';
 import { getPuzzleShapeById, scaleNormalizedOutline } from '../src/core/PuzzleShapes';
 import { Tile, type TileEdge } from '../src/core/Tile';
 import { UndoHistory } from '../src/core/UndoHistory';
@@ -958,4 +958,40 @@ test('Jigsaw.releaseSelected checks for match before moving to drop-target box',
   assert.deepEqual(noOpResult, { matched: false, movedToDropBox: false });
   assert.equal(jigsaw.selected, null);
   assert.equal(thirdGroup.box, null);
+});
+
+test('Jigsaw.addBox, serialization round-trip, and undo/redo preserve extra boxes beyond 9', () => {
+  TilePathMethod.seedRandom(42);
+  const fakeImage = { width: 400, height: 400 } as HTMLCanvasElement;
+  const jigsaw = Jigsaw.createNew('extra-boxes.jpg', fakeImage, 2, 2, true, false, false);
+  assert.equal(jigsaw.boxesOrdered.length, 9);
+
+  const box10 = jigsaw.addBox();
+  const box11 = jigsaw.addBox();
+  assert.equal(box10?.index, 10);
+  assert.equal(box11?.index, 11);
+  assert.equal(jigsaw.boxesOrdered.length, 11);
+
+  const history = new UndoHistory<JigsawStateSnapshot>();
+  const beforeMove = jigsaw.captureState();
+  const g0 = jigsaw.tileGroups[0];
+  const tile0 = g0.tiles[0];
+  assert.equal(jigsaw.moveToBox(g0, 11), true);
+  assert.equal(g0.box?.index, 11);
+  assert.equal(jigsaw.getBoxCounts()[10], 1);
+
+  // Serialize and deserialize round-trip reconstructs all boxes 1..11 contiguously
+  const bytes = jigsaw.serialize();
+  const { jigsaw: restored } = Jigsaw.deserialize('extra-boxes.jgw', bytes.buffer as ArrayBuffer, fakeImage);
+  assert.equal(restored.boxesOrdered.length, 11);
+  assert.equal(restored.getBoxCounts()[10], 1);
+
+  // Undo back to pre-move state keeps box 10 and 11 intact in Z-order
+  history.push(beforeMove);
+  const undoSnap = history.undo(jigsaw.captureState())!;
+  jigsaw.restoreState(undoSnap);
+  assert.equal(tile0.tileGroup.box, null);
+  assert.equal(jigsaw.getBoxCounts()[10], 0);
+  assert.equal(jigsaw.boxesOrdered.length, 11);
+  assert.equal(jigsaw.boxes.length, 11);
 });

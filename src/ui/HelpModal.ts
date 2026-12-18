@@ -118,9 +118,9 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
         heading: 'Tastenkürzel',
         shortcuts: [
           {
-            keys: ['1', '–', '9'],
-            action: 'In Sortierbox 1–9 verschieben',
-            details: 'Verschiebt das Teil unter dem Mauszeiger oder alle aktuell ausgewählten Teile in die gewählte Box.',
+            keys: ['1', '–', '9', 'A', '–', 'Z'],
+            action: 'In Sortierbox 1–9 oder A–Z verschieben',
+            details: 'Verschiebt das Teil unter dem Mauszeiger oder alle aktuell ausgewählten Teile in die gewählte Box (Zusatzboxen A–Z nach Hinzufügen über „+“).',
           },
           {
             keys: ['0'],
@@ -177,19 +177,20 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     id: 'boxes',
     icon: '📦',
     title: 'Sortierboxen',
-    subtitle: 'Teile in 9 farbigen Boxen organisieren',
-    keywords: ['box', 'boxen', 'sortieren', 'ablegen', 'drop', 'mittelklick', 'farbe', '0', '1', '9'],
+    subtitle: 'Teile in farbigen Boxen (1–9, A–Z) organisieren',
+    keywords: ['box', 'boxen', 'sortieren', 'ablegen', 'drop', 'mittelklick', 'farbe', '0', '1', '9', '+', 'a', 'z', 'buchstaben', 'hinzufügen'],
     blocks: [
       {
         heading: 'Wie Sortierboxen funktionieren',
         paragraphs: [
-          'JigsawWeb bietet dir 9 farblich gekennzeichnete Sortierboxen (1–9) sowie die freie Spielfläche (0). Damit kannst du z. B. Randteile, Himmel, Gebäude oder bestimmte Farben sauber trennen.',
+          'JigsawWeb startet mit 9 farblich gekennzeichneten Sortierboxen (1–9) sowie der freien Spielfläche (0). Über den „+“-Button am Ende der Boxenleiste kannst du bei Bedarf weitere Boxen mit Buchstaben (A, B, C, … bis Z) hinzufügen. Damit kannst du z. B. Randteile, Himmel, Gebäude oder bestimmte Farben sauber trennen.',
         ],
         bullets: [
-          'Einsortieren per Taste: Bewege den Mauszeiger über ein Teil (oder markiere mehrere Teile per Mehrfachauswahl) und drücke eine Zahlentaste 1 bis 9.',
+          'Weitere Boxen hinzufügen (+): Klicke rechts neben den Box-Buttons auf „+“, um eine neue Sortierbox (A, B, C, … bis maximal Z) anzulegen. Zusätzliche Boxen bleiben automatisch im Spielstand (.jgw / .jgwz) gespeichert.',
+          'Einsortieren per Taste: Bewege den Mauszeiger über ein Teil (oder markiere mehrere Teile per Mehrfachauswahl) und drücke eine Zahlentaste 1 bis 9 bzw. eine Buchstabentaste A bis Z für hinzugefügte Zusatzboxen.',
           'Aus Box herausnehmen: Drücke 0 über einem Teil (oder einer Auswahl), um es zurück auf die freie Fläche zu legen.',
           'Ganze Box verschieben: Klicke mit links auf den freien Hintergrund innerhalb einer Box und ziehe sie an eine beliebige Stelle.',
-          'Schnell zu einer Box springen: Oben in der Werkzeugleiste sind immer alle Box-Buttons (0–9) in fester Reihenfolge sichtbar. Gefüllte Boxen sind vollfarbig dargestellt, leere Boxen dezent mit gestricheltem Rand. Ein Linksklick auf eine gefüllte Box zoomt direkt auf den jeweiligen Bereich.',
+          'Schnell zu einer Box springen: Oben in der Werkzeugleiste sind alle Box-Buttons (0–9 sowie hinzugefügte Boxen A–Z) in fester Reihenfolge sichtbar. Gefüllte Boxen sind vollfarbig dargestellt, leere Boxen dezent mit gestricheltem Rand. Ein Linksklick auf eine gefüllte Box zoomt direkt auf den jeweiligen Bereich.',
         ],
       },
       {
@@ -198,12 +199,12 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
           'Wenn du viele Teile hintereinander in dieselbe Box sortieren möchtest, aktiviere den Ablegemodus:',
         ],
         bullets: [
-          'Aktivieren: Klicke mit der mittleren Maustaste auf einen Box-Button (0–9, auch auf leere Boxen) in der Werkzeugleiste oder direkt auf das farbige Nummern-Badge einer Box auf der Spielfläche.',
-          'Anwenden: Der aktive Button und die Zielbox leuchten mit gelbem Rahmen, und der Mauszeiger auf der Spielfläche zeigt ein farbiges Nummern-Badge der Zielbox. Jedes Teil, das du jetzt anklickst oder verschiebst, landet beim Loslassen automatisch in dieser Box (bei „0“ wird es aus seiner Box gelöst) – passt es jedoch an ein anderes Teil, rastet es zuerst dort ein und wird nicht in die Box verschoben.',
+          'Aktivieren: Klicke mit der mittleren Maustaste auf einen Box-Button (0–9 oder A–Z, auch auf leere Boxen) in der Werkzeugleiste oder direkt auf das farbige Nummern-/Buchstaben-Badge einer Box auf der Spielfläche.',
+          'Anwenden: Der aktive Button und die Zielbox leuchten mit gelbem Rahmen, und der Mauszeiger auf der Spielfläche zeigt ein farbiges Badge der Zielbox. Jedes Teil, das du jetzt anklickst oder verschiebst, landet beim Loslassen automatisch in dieser Box (bei „0“ wird es aus seiner Box gelöst) – passt es jedoch an ein anderes Teil, rastet es zuerst dort ein und wird nicht in die Box verschoben.',
           'Einmal überspringen: Halte beim Loslassen Strg gedrückt, um ein Teil normal abzulegen, ohne den Modus zu verlassen.',
           'Beenden: Erneuter Mittelklick auf den aktiven Button/das Badge oder Drücken von Esc beendet den Modus.',
         ],
-        tip: 'Kombiniere Mehrfachauswahl (Shift + Ziehen) mit den Zahlentasten 1–9, um ganze Bereiche in einem Schritt zu sortieren.',
+        tip: 'Kombiniere Mehrfachauswahl (Shift + Ziehen) mit den Tasten 1–9 und A–Z, um ganze Bereiche in einem Schritt zu sortieren.',
       },
     ],
   },

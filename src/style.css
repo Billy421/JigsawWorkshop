@@ -263,6 +263,7 @@ html, body, #app {
 
 .box-buttons {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 5px;
   margin-left: 4px;
@@ -319,6 +320,21 @@ html, body, #app {
 .box-btn.drop-target:hover {
   transform: translateY(-1px) scale(1.14);
   box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px #ffe082, 0 3px 10px rgba(0, 0, 0, 0.55);
+}
+
+.box-btn-add {
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(230, 233, 239, 0.78);
+  border-style: dashed;
+  border-color: rgba(230, 233, 239, 0.38);
+  font-size: 14px;
+  box-shadow: none;
+}
+
+.box-btn-add:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.75);
 }
 
 .toggles {

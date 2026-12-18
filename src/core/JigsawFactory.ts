@@ -1,4 +1,4 @@
-import { Box } from './Box';
+import { Box, DEFAULT_BOX_COUNT } from './Box';
 import { Intersect } from './Intersect';
 import type { JigsawInitData } from './Jigsaw';
 import { Tile } from './Tile';
@@ -224,7 +224,7 @@ export function buildNewJigsawData(
 
   const boxes: Box[] = [];
   const d = (w + h) / 2;
-  for (let i = 1; i <= 9; i++) {
+  for (let i = 1; i <= DEFAULT_BOX_COUNT; i++) {
     boxes.push(new Box(i, d));
   }
 

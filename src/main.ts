@@ -5,7 +5,7 @@ import {
   recommendBackgroundPresetForImage,
 } from './core/Background';
 import { Bounds } from './core/Bounds';
-import { Box } from './core/Box';
+import { Box, DEFAULT_BOX_COUNT, getBoxLabel, MAX_BOX_COUNT, parseBoxKey } from './core/Box';
 import { Jigsaw, JigsawStateSnapshot, resizeImageIfTooBig } from './core/Jigsaw';
 import { Settings } from './core/Settings';
 import { Sound } from './core/Sound';
@@ -186,6 +186,7 @@ class JigsawApp {
         if (rgbChanged) this.autoSave.markDirty();
         this.backgroundPopover.refresh();
       },
+      getBoxCount: () => this.jigsaw?.boxesOrdered.length ?? DEFAULT_BOX_COUNT,
     });
     this.displayPopover = new DisplayPopover({
       onBeforeOpen: () => {
@@ -1210,7 +1211,7 @@ class JigsawApp {
     const backColor = Settings.instance.getEffectiveBackColor();
     const counts = this.jigsaw.getBoxCounts();
     let key = `drop:${this.dropTargetBoxId ?? ''}|0:${looseCount}:${backColor.r},${backColor.g},${backColor.b};`;
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < counts.length; i++) {
       const c = this.jigsaw.getBoxColor(i + 1);
       key += `${i + 1}:${counts[i]}:${c.r},${c.g},${c.b};`;
     }
@@ -1243,18 +1244,19 @@ class JigsawApp {
         )
       );
     }
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < counts.length; i++) {
       const boxId = i + 1;
+      const label = getBoxLabel(boxId);
       const c = this.jigsaw.getBoxColor(boxId);
       const isEmpty = counts[i] <= 0;
       const countLabel = isEmpty ? 'leer' : `${counts[i]} ${counts[i] === 1 ? 'Gruppe' : 'Gruppen'}`;
       const isDropTarget = this.dropTargetBoxId === boxId;
       const title = isDropTarget
-        ? `Box ${boxId} (${countLabel}) · Aktiv: angeklickte/verschobene Teile landen hier (Mittelklick zum Beenden)`
-        : `Box ${boxId} (${countLabel}) · Mittelklick: angeklickte/verschobene Teile hier ablegen`;
+        ? `Box ${label} (${countLabel}) · Aktiv: angeklickte/verschobene Teile landen hier (Mittelklick zum Beenden)`
+        : `Box ${label} (${countLabel}) · Mittelklick: angeklickte/verschobene Teile hier ablegen`;
       this.boxButtonsContainer.appendChild(
         this.createBoxButton(
-          String(boxId),
+          label,
           title,
           c,
           () => {
@@ -1268,6 +1270,22 @@ class JigsawApp {
           isEmpty
         )
       );
+    }
+    if (counts.length < MAX_BOX_COUNT) {
+      const nextLabel = getBoxLabel(counts.length + 1);
+      const addBtn = document.createElement('button');
+      addBtn.id = 'btn-add-box';
+      addBtn.type = 'button';
+      addBtn.className = 'box-btn box-btn-add';
+      addBtn.textContent = '+';
+      addBtn.title = `Weitere Sortierbox hinzufügen (Box ${nextLabel})`;
+      addBtn.setAttribute('aria-label', addBtn.title);
+      addBtn.addEventListener('click', () => {
+        if (this.jigsaw?.addBox()) {
+          this.adjustBoxButtons();
+        }
+      });
+      this.boxButtonsContainer.appendChild(addBtn);
     }
   }
 
@@ -1817,9 +1835,10 @@ class JigsawApp {
     }
 
     if (!this.jigsaw) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || this.isAnyModalOpen()) return;
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
-    if (e.key >= '0' && e.key <= '9') {
-      const box = parseInt(e.key, 10);
+    const box = parseBoxKey(e.key);
+    if (box !== null) {
       this.clearWheelUndoCoalescing();
       const before = this.jigsaw.captureState();
       if (this.jigsaw.moveToBoxAt(this.mousePosWorld, box)) {

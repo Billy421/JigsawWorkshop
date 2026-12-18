@@ -362,4 +362,23 @@ test('DropTargetCursor builds a valid SVG cursor with box color, label, and cont
   const css = buildDropTargetCursorCss(9, { r: 200, g: 50, b: 50, a: 255 });
   assert.ok(css.startsWith('url("data:image/svg+xml,'));
   assert.ok(css.endsWith('") 2 2, default'));
+
+  const letterASvg = buildDropTargetCursorSvg(10, { r: 236, g: 72, b: 153, a: 255 });
+  assert.ok(letterASvg.includes('>A</text>'));
+  const letterZSvg = buildDropTargetCursorSvg(35, { r: 80, g: 140, b: 220, a: 255 });
+  assert.ok(letterZSvg.includes('>Z</text>'));
+});
+
+test('Settings supports extended box colors beyond 9 boxes', () => {
+  const s = Settings.instance;
+  const orig10 = s.getBoxColor(10);
+  try {
+    const c10 = s.getBoxColor(10);
+    const c35 = s.getBoxColor(35);
+    assert.ok(c10.a > 0 && c35.a > 0);
+    s.setBoxColor(10, { r: 12, g: 34, b: 56, a: 40 });
+    assert.deepEqual(s.getBoxColor(10), { r: 12, g: 34, b: 56, a: 40 });
+  } finally {
+    s.setBoxColor(10, orig10);
+  }
 });

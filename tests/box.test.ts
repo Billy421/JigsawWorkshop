@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Bounds } from '../src/core/Bounds';
-import { Box } from '../src/core/Box';
+import { Box, DEFAULT_BOX_COUNT, getBoxLabel, MAX_BOX_COUNT, parseBoxKey } from '../src/core/Box';
 import { DEFAULT_BOX_COLORS } from '../src/core/Settings';
 import type { TileGroup } from '../src/core/TileGroup';
 import { isLightColor } from '../src/core/types';
@@ -111,10 +111,37 @@ test('Box.addTileGroup preserves position when piece is already completely insid
 });
 
 test('Harmonious box color defaults and contrast helper', () => {
-  assert.equal(DEFAULT_BOX_COLORS.length, 9);
+  assert.ok(DEFAULT_BOX_COLORS.length >= 21);
   assert.equal(isLightColor(DEFAULT_BOX_COLORS[0]), false); // Cobalt blue -> white text
   assert.equal(isLightColor(DEFAULT_BOX_COLORS[3]), true);  // Amber gold -> dark text
   assert.equal(isLightColor(DEFAULT_BOX_COLORS[8]), true);  // Pearl gray -> dark text
+});
+
+test('getBoxLabel, parseBoxKey, and badge geometry support boxes 1..9 and A..Z', () => {
+  assert.equal(DEFAULT_BOX_COUNT, 9);
+  assert.equal(MAX_BOX_COUNT, 35);
+  assert.equal(getBoxLabel(0), '0');
+  assert.equal(getBoxLabel(1), '1');
+  assert.equal(getBoxLabel(9), '9');
+  assert.equal(getBoxLabel(10), 'A');
+  assert.equal(getBoxLabel(35), 'Z');
+
+  assert.equal(parseBoxKey('0'), 0);
+  assert.equal(parseBoxKey('9'), 9);
+  assert.equal(parseBoxKey('a'), 10);
+  assert.equal(parseBoxKey('A'), 10);
+  assert.equal(parseBoxKey('z'), 35);
+  assert.equal(parseBoxKey('Z'), 35);
+  assert.equal(parseBoxKey('Enter'), null);
+  assert.equal(parseBoxKey(' '), null);
+
+  const boxA = new Box(10, 120);
+  boxA.addTileGroup(makeStubGroup(50, 50, 150, 150));
+  assert.ok(boxA.getBadgeGeometry() !== null);
+
+  const boxZ = new Box(35, 120);
+  boxZ.addTileGroup(makeStubGroup(50, 50, 150, 150));
+  assert.ok(boxZ.getBadgeGeometry() !== null);
 });
 
 test('Box.calculateFreeRectangles computes and tracks free rectangles dynamically', () => {

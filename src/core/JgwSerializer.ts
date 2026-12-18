@@ -1,5 +1,5 @@
 import { BinaryReader, BinaryWriter } from './BinaryIO';
-import { Box } from './Box';
+import { Box, DEFAULT_BOX_COUNT, MAX_BOX_COUNT } from './Box';
 import type { Jigsaw, JigsawInitData } from './Jigsaw';
 import { GraphTileEdgeRef, Tile } from './Tile';
 import { TileGroup } from './TileGroup';
@@ -136,7 +136,14 @@ export function deserializeJgwData(
   const groups = new Map<number, TileGroup>();
   const boxes = new Map<number, Box>();
   const d = (width + height) / 2;
-  for (let i = 0; i < 9; i++) boxes.set(i, new Box(i + 1, d));
+  const ensureBox = (boxIndex: number): Box | undefined => {
+    if (boxIndex < 0 || boxIndex >= MAX_BOX_COUNT) return undefined;
+    for (let i = boxes.size; i <= boxIndex; i++) {
+      boxes.set(i, new Box(i + 1, d));
+    }
+    return boxes.get(boxIndex);
+  };
+  ensureBox(DEFAULT_BOX_COUNT - 1);
 
   const m11 = r.readFloat32();
   const m12 = r.readFloat32();
@@ -154,7 +161,7 @@ export function deserializeJgwData(
     }
     const loaded: { tile: Tile; edgeRefs: GraphTileEdgeRef[] }[] = new Array(tileCount);
     for (let i = 0; i < tileCount; i++) {
-      loaded[i] = Tile.deserializeGraph(r, groups, boxes, () => new TileGroup());
+      loaded[i] = Tile.deserializeGraph(r, groups, ensureBox, () => new TileGroup());
     }
     for (let i = 0; i < tileCount; i++) {
       const { tile, edgeRefs } = loaded[i];
@@ -181,7 +188,7 @@ export function deserializeJgwData(
   } else {
     const tiles: Tile[] = [];
     for (let i = 0; i < nx * ny; i++) {
-      tiles.push(Tile.deserialize(r, groups, boxes, () => new TileGroup()));
+      tiles.push(Tile.deserialize(r, groups, ensureBox, () => new TileGroup()));
     }
 
     for (let t = 0; t < tiles.length; t++) {

@@ -1,3 +1,4 @@
+import { getBoxLabel, MAX_BOX_COUNT } from '../core/Box';
 import { Color, isLightColor } from '../core/types';
 
 function clampChannel(v: number): number {
@@ -14,7 +15,7 @@ export function buildDropTargetCursorSvg(boxId: number, color: Color): string {
   const g = clampChannel(color.g);
   const b = clampChannel(color.b);
   const textColor = isLightColor({ r, g, b, a: 255 }) ? '#181c24' : '#ffffff';
-  const label = String(Math.max(0, Math.min(9, Math.trunc(boxId))));
+  const label = getBoxLabel(Math.max(0, Math.min(MAX_BOX_COUNT, Math.trunc(boxId))));
 
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">` +

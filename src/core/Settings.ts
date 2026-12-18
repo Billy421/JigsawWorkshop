@@ -4,6 +4,7 @@ import {
   getBackgroundPreset,
   isValidBackgroundPresetId,
 } from './Background';
+import { DEFAULT_BOX_COUNT, MAX_BOX_COUNT } from './Box';
 import { Color, rgba } from './types';
 
 const STORAGE_KEY = 'JigsawWeb.Settings.v1';
@@ -30,7 +31,50 @@ export const DEFAULT_BOX_COLORS: readonly Color[] = [
   rgba(24, 174, 178, 36),  // 7: Teal
   rgba(71, 85, 105, 36),   // 8: Slate Charcoal
   rgba(226, 232, 240, 36), // 9: Pearl Gray
+  rgba(236, 72, 153, 36),  // 10 (A): Rose Pink
+  rgba(132, 204, 22, 36),  // 11 (B): Lime Green
+  rgba(14, 165, 233, 36),  // 12 (C): Sky Blue
+  rgba(180, 118, 66, 36),  // 13 (D): Warm Bronze
+  rgba(192, 132, 252, 36), // 14 (E): Soft Lavender
+  rgba(244, 63, 94, 36),   // 15 (F): Crimson Rose
+  rgba(16, 185, 129, 36),  // 16 (G): Mint Jade
+  rgba(250, 204, 21, 36),  // 17 (H): Sun Yellow
+  rgba(99, 102, 241, 36),  // 18 (I): Indigo
+  rgba(251, 146, 60, 36),  // 19 (J): Peach Orange
+  rgba(45, 212, 191, 36),  // 20 (K): Turquoise
+  rgba(148, 163, 184, 36), // 21 (L): Cool Silver
 ];
+
+function hslToRgba(h: number, s: number, l: number, a: number): Color {
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const hp = (((h % 360) + 360) % 360) / 60;
+  const x = c * (1 - Math.abs((hp % 2) - 1));
+  let r1 = 0;
+  let g1 = 0;
+  let b1 = 0;
+  if (hp < 1) { r1 = c; g1 = x; }
+  else if (hp < 2) { r1 = x; g1 = c; }
+  else if (hp < 3) { g1 = c; b1 = x; }
+  else if (hp < 4) { g1 = x; b1 = c; }
+  else if (hp < 5) { r1 = x; b1 = c; }
+  else { r1 = c; b1 = x; }
+  const m = l - c / 2;
+  return rgba(
+    Math.round((r1 + m) * 255),
+    Math.round((g1 + m) * 255),
+    Math.round((b1 + m) * 255),
+    a
+  );
+}
+
+export function getDefaultBoxColor(boxIndex: number): Color {
+  const preset = DEFAULT_BOX_COLORS[boxIndex - 1];
+  if (preset) return { ...preset };
+  const idx = Math.max(0, boxIndex - 1);
+  const hue = (idx * 137.508) % 360;
+  const lightness = idx % 2 === 0 ? 0.54 : 0.64;
+  return hslToRgba(hue, 0.68, lightness, 36);
+}
 
 function cloneDefaultBoxColors(): Color[] {
   return DEFAULT_BOX_COLORS.map((c) => ({ ...c }));
@@ -127,10 +171,19 @@ export class Settings {
         this._clickVolume = Math.max(0, Math.min(1, data.clickVolume));
       }
       if (typeof data.clickMuted === 'boolean') this._clickMuted = data.clickMuted;
-      if (Array.isArray(data.boxColors) && data.boxColors.length === 9) {
-        this._boxColors = matchesPalette(data.boxColors, LEGACY_DEFAULT_BOX_COLORS)
-          ? cloneDefaultBoxColors()
-          : data.boxColors;
+      if (Array.isArray(data.boxColors) && data.boxColors.length >= DEFAULT_BOX_COUNT) {
+        if (
+          data.boxColors.length === DEFAULT_BOX_COUNT &&
+          matchesPalette(data.boxColors, LEGACY_DEFAULT_BOX_COLORS)
+        ) {
+          this._boxColors = cloneDefaultBoxColors();
+        } else {
+          const loaded = data.boxColors.slice(0, MAX_BOX_COUNT).map((c) => ({ ...c }));
+          while (loaded.length < DEFAULT_BOX_COLORS.length) {
+            loaded.push(getDefaultBoxColor(loaded.length + 1));
+          }
+          this._boxColors = loaded;
+        }
       }
       if (typeof data.moveTilesToGrid === 'boolean') this._moveTilesToGrid = data.moveTilesToGrid;
       if (typeof data.rotateTiles === 'boolean') this._rotateTiles = data.rotateTiles;
@@ -215,11 +268,14 @@ export class Settings {
   }
 
   public getBoxColor(boxIndex: number): Color {
-    return this._boxColors[boxIndex - 1] ?? rgba(128, 128, 128, 31);
+    return this._boxColors[boxIndex - 1] ?? getDefaultBoxColor(boxIndex);
   }
 
   public setBoxColor(boxIndex: number, color: Color): void {
-    if (boxIndex >= 1 && boxIndex <= 9) {
+    if (boxIndex >= 1 && boxIndex <= MAX_BOX_COUNT) {
+      while (this._boxColors.length < boxIndex) {
+        this._boxColors.push(getDefaultBoxColor(this._boxColors.length + 1));
+      }
       this._boxColors[boxIndex - 1] = color;
       this.save();
     }

@@ -964,7 +964,7 @@ void main(void) {
   public static deserialize(
     r: BinaryReader,
     tileGroups: Map<number, TileGroup>,
-    boxes: Map<number, Box>,
+    getBox: (boxIndex: number) => Box | undefined,
     createGroup: () => TileGroup
   ): Tile {
     const boxIndex = r.readInt32();
@@ -1014,7 +1014,7 @@ void main(void) {
       group = createGroup();
       tileGroups.set(groupIndex, group);
       if (boxIndex >= 0) {
-        const box = boxes.get(boxIndex);
+        const box = getBox(boxIndex);
         if (box) {
           group.box = box;
           box.tileGroups.push(group);
@@ -1081,7 +1081,7 @@ void main(void) {
   public static deserializeGraph(
     r: BinaryReader,
     tileGroups: Map<number, TileGroup>,
-    boxes: Map<number, Box>,
+    getBox: (boxIndex: number) => Box | undefined,
     createGroup: () => TileGroup
   ): { tile: Tile; edgeRefs: GraphTileEdgeRef[] } {
     const boxIndex = r.readInt32();
@@ -1144,7 +1144,7 @@ void main(void) {
       group = createGroup();
       tileGroups.set(groupIndex, group);
       if (boxIndex >= 0) {
-        const box = boxes.get(boxIndex);
+        const box = getBox(boxIndex);
         if (box) {
           group.box = box;
           box.tileGroups.push(group);

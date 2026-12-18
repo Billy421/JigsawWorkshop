@@ -7,6 +7,24 @@ import { RenderContext } from '../gl/RenderContext';
 import type { Jigsaw } from './Jigsaw';
 import type { TileGroup } from './TileGroup';
 
+export const DEFAULT_BOX_COUNT = 9;
+export const MAX_BOX_COUNT = 35;
+
+export function getBoxLabel(boxId: number): string {
+  if (boxId === 0) return '0';
+  if (boxId >= 1 && boxId <= 9) return String(boxId);
+  if (boxId >= 10 && boxId <= MAX_BOX_COUNT) return String.fromCharCode(65 + (boxId - 10));
+  return String(boxId);
+}
+
+export function parseBoxKey(key: string): number | null {
+  if (key.length !== 1) return null;
+  if (key >= '0' && key <= '9') return parseInt(key, 10);
+  const upper = key.toUpperCase();
+  if (upper >= 'A' && upper <= 'Z') return 10 + (upper.charCodeAt(0) - 65);
+  return null;
+}
+
 export interface BoxBadgeGeometry {
   cx: number;
   cy: number;
@@ -34,6 +52,10 @@ export class Box {
   constructor(index: number, d: number) {
     this.index = index;
     this._d = d;
+  }
+
+  public get unitSize(): number {
+    return this._d;
   }
 
   public get color(): Color {
@@ -211,18 +233,21 @@ export class Box {
     Box._numbersGl = gl;
 
     const cellSize = 128;
-    const count = 9;
+    const cols = 6;
+    const rows = 6;
     const canvas = document.createElement('canvas');
-    canvas.width = cellSize * count;
-    canvas.height = cellSize;
+    canvas.width = cellSize * cols;
+    canvas.height = cellSize * rows;
     const ctx = canvas.getContext('2d')!;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = '#ffffff';
-    ctx.font = '700 96px "Segoe UI", system-ui, -apple-system, sans-serif';
+    ctx.font = '700 88px "Segoe UI", system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    for (let i = 0; i < count; i++) {
-      ctx.fillText(String(i + 1), i * cellSize + cellSize / 2, cellSize / 2 + 4);
+    for (let i = 0; i < MAX_BOX_COUNT; i++) {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      ctx.fillText(getBoxLabel(i + 1), col * cellSize + cellSize / 2, row * cellSize + cellSize / 2 + 4);
     }
 
     const tex = gl.createTexture()!;
@@ -247,7 +272,7 @@ export class Box {
   }
 
   public getBadgeGeometry(): BoxBadgeGeometry | null {
-    if (this.tileGroups.length === 0 || this.index < 1 || this.index > 9) return null;
+    if (this.tileGroups.length === 0 || this.index < 1 || this.index > MAX_BOX_COUNT) return null;
     const w = this._bounds.width;
     const h = this._bounds.height;
     if (w <= 0 || h <= 0) return null;
@@ -461,8 +486,15 @@ export class Box {
 
       const tex = Box.ensureNumbersTexture(context.gl);
       const digitSize = badge.radius * 1.487;
-      const uMin = (this.index - 1) / 9;
-      const uMax = this.index / 9;
+      const slot = this.index - 1;
+      const cols = 6;
+      const rows = 6;
+      const col = slot % cols;
+      const row = Math.floor(slot / cols);
+      const uMin = col / cols;
+      const uMax = (col + 1) / cols;
+      const vMin = row / rows;
+      const vMax = (row + 1) / rows;
       const textColor = light ? rgba(24, 28, 36, 255) : rgba(255, 255, 255, 255);
 
       PrimitiveRenderer.drawTexture(
@@ -475,8 +507,8 @@ export class Box {
         digitSize,
         uMin,
         uMax,
-        0,
-        1,
+        vMin,
+        vMax,
         textColor
       );
     }

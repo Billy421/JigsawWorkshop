@@ -1,9 +1,11 @@
+import { DEFAULT_BOX_COUNT, getBoxLabel } from '../core/Box';
 import { Settings } from '../core/Settings';
 import { Color, colorToHex, hexToColor } from '../core/types';
 
 export interface ColorsModalCallbacks {
   onChanged: () => void;
   onBackgroundColorChanged: (rgbChanged: boolean) => void;
+  getBoxCount?: () => number;
 }
 
 export class ColorsModal {
@@ -59,10 +61,11 @@ export class ColorsModal {
       this.callbacks.onBackgroundColorChanged(rgbChanged);
     });
 
-    for (let i = 1; i <= 9; i++) {
+    const boxCount = Math.max(DEFAULT_BOX_COUNT, this.callbacks.getBoxCount?.() ?? DEFAULT_BOX_COUNT);
+    for (let i = 1; i <= boxCount; i++) {
       const idx = i;
       addColorRow(
-        `Box ${idx}`,
+        `Box ${getBoxLabel(idx)}`,
         () => Settings.instance.getBoxColor(idx),
         (c) => Settings.instance.setBoxColor(idx, c)
       );
