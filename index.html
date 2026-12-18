@@ -223,6 +223,22 @@
         </div>
       </div>
 
+      <div id="box-preview-popover" class="box-preview-popover hidden" role="tooltip" aria-hidden="true">
+        <div class="box-preview-header">
+          <div class="box-preview-header-left">
+            <span id="box-preview-badge" class="box-preview-badge"></span>
+            <span id="box-preview-title" class="box-preview-title"></span>
+            <span id="box-preview-target" class="box-preview-target hidden">Zielbox</span>
+          </div>
+          <span id="box-preview-count" class="box-preview-count"></span>
+        </div>
+        <div id="box-preview-canvas-wrap" class="box-preview-canvas-wrap">
+          <canvas id="box-preview-canvas" class="box-preview-canvas" width="288" height="196"></canvas>
+        </div>
+        <div id="box-preview-empty" class="box-preview-empty hidden"></div>
+        <div id="box-preview-hint" class="box-preview-hint"></div>
+      </div>
+
       <main class="canvas-wrap">
         <canvas id="gl-canvas"></canvas>
         <div id="drop-overlay" class="drop-overlay hidden">

@@ -42,6 +42,7 @@ import { exportPuzzleBundle, importPuzzleBundle } from './storage/PuzzleBundle';
 import { IndexedDbPuzzleRepository } from './storage/PuzzleRepository';
 import { PuzzleBackgroundConfig, StoredImage, StoredPuzzleMeta, ViewMatrixTuple } from './storage/types';
 import { BackgroundPopover } from './ui/BackgroundPopover';
+import { BoxPreviewPopover } from './ui/BoxPreviewPopover';
 import { ColorsModal } from './ui/ColorsModal';
 import { DisplayPopover } from './ui/DisplayPopover';
 import { buildDropTargetCursorCss } from './ui/DropTargetCursor';
@@ -73,6 +74,7 @@ class JigsawApp {
   private displayPopover!: DisplayPopover;
   private backgroundPopover!: BackgroundPopover;
   private soundPopover!: SoundPopover;
+  private boxPreviewPopover!: BoxPreviewPopover;
   private currentPuzzleId: string | null = null;
   private currentPuzzleMeta: StoredPuzzleMeta | null = null;
   private currentStoredImage: StoredImage | null = null;
@@ -192,6 +194,7 @@ class JigsawApp {
       onBeforeOpen: () => {
         this.backgroundPopover.close();
         this.soundPopover.close();
+        this.boxPreviewPopover.hide();
       },
       onDisplayChanged: (dirty) => {
         this.showCutLines = Settings.instance.showCutLines;
@@ -207,6 +210,7 @@ class JigsawApp {
       onBeforeOpen: () => {
         this.displayPopover.close();
         this.soundPopover.close();
+        this.boxPreviewPopover.hide();
       },
       onChanged: (dirty) => {
         if (dirty) this.autoSave.markDirty();
@@ -219,8 +223,14 @@ class JigsawApp {
       onBeforeOpen: () => {
         this.displayPopover.close();
         this.backgroundPopover.close();
+        this.boxPreviewPopover.hide();
       },
       getClickStyle: () => (this.jigsaw?.isWoodFinish ? 'wood' : 'cardboard'),
+    });
+    this.boxPreviewPopover = new BoxPreviewPopover({
+      getJigsaw: () => this.jigsaw,
+      getDropTargetBoxId: () => this.dropTargetBoxId,
+      getShowBoxBackground: () => this.showBoxBackground,
     });
 
     this.newPuzzleModal = new NewPuzzleModal(
@@ -1156,6 +1166,7 @@ class JigsawApp {
   }
 
   private createBoxButton(
+    boxId: number,
     label: string,
     title: string,
     color: Color,
@@ -1168,9 +1179,10 @@ class JigsawApp {
     const light = isLightColor(color);
     const btn = document.createElement('button');
     if (id) btn.id = id;
+    btn.dataset.boxId = String(boxId);
     btn.className = `box-btn${isEmpty ? ' empty' : ''}${isDropTarget ? ' drop-target' : ''}`;
     btn.textContent = label;
-    btn.title = title;
+    btn.setAttribute('aria-label', title);
     btn.setAttribute('aria-pressed', String(isDropTarget));
     if (isEmpty) {
       const br = light ? color.r : Math.min(255, color.r + 55);
@@ -1184,7 +1196,16 @@ class JigsawApp {
       btn.style.color = light ? '#181c24' : '#ffffff';
       btn.style.borderColor = light ? 'rgba(24, 28, 36, 0.28)' : 'rgba(255, 255, 255, 0.4)';
     }
-    btn.addEventListener('click', onClick);
+    btn.addEventListener('click', () => {
+      this.boxPreviewPopover.hide();
+      onClick();
+    });
+    btn.addEventListener('mouseenter', () => {
+      this.boxPreviewPopover.scheduleShow(boxId, btn);
+    });
+    btn.addEventListener('mouseleave', () => {
+      this.boxPreviewPopover.scheduleHide();
+    });
     btn.addEventListener('mousedown', (e) => {
       if (e.button === 1) e.preventDefault();
     });
@@ -1200,6 +1221,7 @@ class JigsawApp {
     if (!this.jigsaw) {
       this.dropTargetBoxId = null;
       this.updateDropTargetCursor();
+      this.boxPreviewPopover.hide();
       if (this.lastBoxButtonsKey !== '') {
         this.boxButtonsContainer.innerHTML = '';
         this.lastBoxButtonsKey = '';
@@ -1228,6 +1250,7 @@ class JigsawApp {
         : `Freie Teile (${countLabel}) · Mittelklick: angeklickte/verschobene Teile aus Boxen lösen`;
       this.boxButtonsContainer.appendChild(
         this.createBoxButton(
+          0,
           '0',
           title,
           backColor,
@@ -1256,6 +1279,7 @@ class JigsawApp {
         : `Box ${label} (${countLabel}) · Mittelklick: angeklickte/verschobene Teile hier ablegen`;
       this.boxButtonsContainer.appendChild(
         this.createBoxButton(
+          boxId,
           label,
           title,
           c,
@@ -1287,6 +1311,7 @@ class JigsawApp {
       });
       this.boxButtonsContainer.appendChild(addBtn);
     }
+    this.boxPreviewPopover.refreshIfVisible(this.boxButtonsContainer);
   }
 
   private initEvents(): void {
@@ -1316,13 +1341,17 @@ class JigsawApp {
     this.canvas.addEventListener('mousedown', (e) => this.onMouseDown(e));
     window.addEventListener('mousemove', (e) => this.onMouseMove(e));
     window.addEventListener('mouseup', (e) => this.onMouseUp(e));
-    document.addEventListener('mouseleave', (e) => this.onDocumentMouseLeave(e));
+    document.addEventListener('mouseleave', (e) => {
+      this.boxPreviewPopover.hide();
+      this.onDocumentMouseLeave(e);
+    });
     window.addEventListener('blur', () => {
       this.tdx = 0;
       this.tdy = 0;
       this.stopAutoScroll();
       this.rightDown = false;
       this.suppressNextContextMenu = false;
+      this.boxPreviewPopover.hide();
     });
     this.canvas.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
     window.addEventListener('keydown', (e) => this.onKeyDown(e));
@@ -1478,6 +1507,7 @@ class JigsawApp {
   }
 
   private onMouseDown(e: MouseEvent): void {
+    this.boxPreviewPopover.hide();
     if (!this.jigsaw) return;
     this.invalidateSceneCache();
     const posDev = this.getDevicePos(e);
@@ -1828,6 +1858,7 @@ class JigsawApp {
       this.displayPopover.close();
       this.backgroundPopover.close();
       this.soundPopover.close();
+      this.boxPreviewPopover.hide();
       if (!hadOpenModal && this.dropTargetBoxId !== null) {
         this.setDropTargetBox(null);
       }

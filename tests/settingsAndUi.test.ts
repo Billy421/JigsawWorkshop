@@ -7,9 +7,15 @@ import {
   isValidBackgroundPresetId,
   recommendBackgroundPreset,
 } from '../src/core/Background';
+import { Bounds } from '../src/core/Bounds';
 import { Settings } from '../src/core/Settings';
 import { Sound } from '../src/core/Sound';
 import { hasUrlOption } from '../src/core/UrlOptions';
+import {
+  computeBoxPreviewPosition,
+  computeBoxPreviewViewport,
+  formatBoxPreviewCount,
+} from '../src/ui/BoxPreviewPopover';
 import { buildDropTargetCursorCss, buildDropTargetCursorSvg } from '../src/ui/DropTargetCursor';
 
 test('hasUrlOption parses boolean URL query flags accurately', () => {
@@ -381,4 +387,41 @@ test('Settings supports extended box colors beyond 9 boxes', () => {
   } finally {
     s.setBoxColor(10, orig10);
   }
+});
+
+test('BoxPreviewPopover viewport, positioning, and count formatting helpers', () => {
+  // Wide box fits within horizontal padding and centers vertically
+  const wideBounds = new Bounds(100, 50, 700, 250); // 600 x 200
+  const wideVp = computeBoxPreviewViewport(wideBounds, 288, 196, 12, 1.25);
+  assert.ok(Math.abs(wideVp.scale - 264 / 600) < 1e-6);
+  const wideCenterX = 400 * wideVp.scale + wideVp.tx;
+  const wideCenterY = 150 * wideVp.scale + wideVp.ty;
+  assert.ok(Math.abs(wideCenterX - 144) < 1e-6);
+  assert.ok(Math.abs(wideCenterY - 98) < 1e-6);
+
+  // Small box respects maxScale
+  const smallBounds = new Bounds(0, 0, 40, 40);
+  const smallVp = computeBoxPreviewViewport(smallBounds, 288, 196, 12, 1.25);
+  assert.equal(smallVp.scale, 1.25);
+
+  // Positioning centers under anchor and clamps to viewport edges
+  assert.deepEqual(
+    computeBoxPreviewPosition({ left: 500, right: 524, bottom: 38 }, 308, 1200, 12),
+    { left: 358, top: 46 }
+  );
+  assert.deepEqual(
+    computeBoxPreviewPosition({ left: 10, right: 34, bottom: 38 }, 308, 1200, 12),
+    { left: 12, top: 46 }
+  );
+  assert.deepEqual(
+    computeBoxPreviewPosition({ left: 1160, right: 1184, bottom: 38 }, 308, 1200, 12),
+    { left: 880, top: 46 }
+  );
+
+  // Count formatting
+  assert.equal(formatBoxPreviewCount(0, 0), 'Leer');
+  assert.equal(formatBoxPreviewCount(1, 1), '1 Teil');
+  assert.equal(formatBoxPreviewCount(5, 5), '5 Teile');
+  assert.equal(formatBoxPreviewCount(1, 2), '2 Teile · 1 Gruppe');
+  assert.equal(formatBoxPreviewCount(3, 8), '8 Teile · 3 Gruppen');
 });

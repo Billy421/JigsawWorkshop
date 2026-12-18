@@ -131,6 +131,10 @@ void main(void) {
     return this._boundingCircle;
   }
 
+  public get polygon(): readonly Point[] {
+    return this._polygon;
+  }
+
   public get portion(): Rect { return this._portion; }
   public get destination(): Rect { return this._destination; }
   public get puzzleOffsetX(): number { return this._portion.x - this._destination.x; }

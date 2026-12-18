@@ -178,7 +178,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     icon: '📦',
     title: 'Sortierboxen',
     subtitle: 'Teile in farbigen Boxen (1–9, A–Z) organisieren',
-    keywords: ['box', 'boxen', 'sortieren', 'ablegen', 'drop', 'mittelklick', 'farbe', '0', '1', '9', '+', 'a', 'z', 'buchstaben', 'hinzufügen'],
+    keywords: ['box', 'boxen', 'sortieren', 'ablegen', 'drop', 'mittelklick', 'farbe', '0', '1', '9', '+', 'a', 'z', 'buchstaben', 'hinzufügen', 'vorschau', 'hover'],
     blocks: [
       {
         heading: 'Wie Sortierboxen funktionieren',
@@ -191,6 +191,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
           'Aus Box herausnehmen: Drücke 0 über einem Teil (oder einer Auswahl), um es zurück auf die freie Fläche zu legen.',
           'Ganze Box verschieben: Klicke mit links auf den freien Hintergrund innerhalb einer Box und ziehe sie an eine beliebige Stelle.',
           'Schnell zu einer Box springen: Oben in der Werkzeugleiste sind alle Box-Buttons (0–9 sowie hinzugefügte Boxen A–Z) in fester Reihenfolge sichtbar. Gefüllte Boxen sind vollfarbig dargestellt, leere Boxen dezent mit gestricheltem Rand. Ein Linksklick auf eine gefüllte Box zoomt direkt auf den jeweiligen Bereich.',
+          'Vorschau beim Überfahren: Fahre mit der Maus über einen Box-Button (0–9 oder A–Z) in der Werkzeugleiste, um eine Vorschau des Box-Inhalts samt Teileanzahl einzublenden – ohne deine aktuelle Ansicht zu verlassen.',
         ],
       },
       {
