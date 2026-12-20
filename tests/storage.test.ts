@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createZip, crc32, parseZip } from '../src/storage/SimpleZip';
-import { exportPuzzleBundle, importPuzzleBundle } from '../src/storage/PuzzleBundle';
+import { exportPuzzleBundle, importPuzzleBundle, isSafeHttpUrl } from '../src/storage/PuzzleBundle';
+import { AutoSaveController, type AutoSaveUI } from '../src/app/AutoSaveController';
+import type { PuzzleRepository } from '../src/storage/PuzzleRepository';
+import type { StoredPuzzleMeta, StoredPuzzleState } from '../src/storage/types';
+import type { Jigsaw } from '../src/core/Jigsaw';
+import { Settings } from '../src/core/Settings';
 import {
   calculateProgress,
   computeSha256,
@@ -375,4 +380,291 @@ test('Pexels and Pixabay search params and response parsing', () => {
   assert.equal(matchedAttr.title, 'sunset, ocean');
   assert.equal(matchedAttr.author, 'MaxUser');
   assert.equal(matchedAttr.sourceUrl, 'https://pixabay.com/photos/20101/');
+});
+
+function createStubAutoSaveUI(): AutoSaveUI & { classes: Set<string>; label: string } {
+  const classes = new Set<string>();
+  return {
+    classes,
+    get label() { return this.autosaveStatusLabel.textContent ?? ''; },
+    autosaveSegment: {
+      classList: {
+        add: (...tokens: string[]) => tokens.forEach((t) => classes.add(t)),
+        remove: (...tokens: string[]) => tokens.forEach((t) => classes.delete(t)),
+        toggle: (token: string, force?: boolean) => {
+          const next = force ?? !classes.has(token);
+          if (next) classes.add(token);
+          else classes.delete(token);
+          return next;
+        },
+      },
+    },
+    btnAutosaveToggle: {
+      addEventListener: () => {},
+      setAttribute: () => {},
+      title: '',
+    },
+    btnAutosaveSave: {
+      addEventListener: () => {},
+      disabled: false,
+      title: '',
+    },
+    autosaveStatusLabel: { textContent: '' },
+  };
+}
+
+function makeFakeMeta(id: string, title: string): StoredPuzzleMeta {
+  return {
+    id,
+    title,
+    jgwFileName: `${title}.jgw`,
+    imageId: `img-${id}`,
+    nx: 2,
+    ny: 2,
+    totalTiles: 4,
+    groupsLeft: 4,
+    progress: 0,
+    createdAt: 1000,
+    updatedAt: 1000,
+  };
+}
+
+function makeFakeJigsaw(groupsLeft = 4): Jigsaw {
+  return {
+    totalTiles: 4,
+    getTileGroupsLeft: () => groupsLeft,
+    serialize: () => new Uint8Array([1, 2, 3, 4]),
+  } as unknown as Jigsaw;
+}
+
+test('AutoSaveController prevents cross-puzzle metadata corruption and serializes manual saves', async () => {
+  const origAutoSave = Settings.instance.autoSaveEnabled;
+  try {
+    Settings.instance.autoSaveEnabled = true;
+
+    const savedIds: string[] = [];
+    let releaseFirstSave!: () => void;
+    let firstSaveStarted!: () => void;
+    const firstStartedPromise = new Promise<void>((resolve) => { firstSaveStarted = resolve; });
+    let callCount = 0;
+
+    const repo = {
+      savePuzzle: async (meta: StoredPuzzleMeta, _state: StoredPuzzleState) => {
+        callCount++;
+        savedIds.push(meta.id);
+        if (callCount === 1) {
+          firstSaveStarted();
+          await new Promise<void>((resolve) => { releaseFirstSave = resolve; });
+        }
+      },
+    } as unknown as PuzzleRepository;
+
+    let currentId: string | null = 'A';
+    let currentMeta: StoredPuzzleMeta | null = makeFakeMeta('A', 'Puzzle A');
+    let currentJigsaw: Jigsaw | null = makeFakeJigsaw(4);
+    const ui = createStubAutoSaveUI();
+
+    const controller = new AutoSaveController(
+      repo,
+      {
+        getJigsaw: () => currentJigsaw,
+        getCurrentPuzzleId: () => currentId,
+        getCurrentPuzzleMeta: () => currentMeta,
+        setCurrentPuzzleMeta: (m) => { currentMeta = m; },
+        getViewMatrixTuple: () => [1, 0, 0, 1, 0, 0],
+        getCurrentBackgroundConfig: () => ({ preset: 'felt-green' }),
+        isPointerActive: () => false,
+      },
+      ui
+    );
+
+    // Start in-flight flush for Puzzle A
+    controller.markDirty(true);
+    await firstStartedPromise;
+    assert.equal(controller.saving, true);
+
+    // Switch host to Puzzle B while Puzzle A's save is still in flight
+    currentId = 'B';
+    currentMeta = makeFakeMeta('B', 'Puzzle B');
+    currentJigsaw = makeFakeJigsaw(4);
+
+    // Complete A's flush; it must NOT overwrite B's metadata!
+    releaseFirstSave();
+    await controller.flush();
+    assert.equal(currentMeta.id, 'B');
+    assert.equal(currentMeta.title, 'Puzzle B');
+
+    // Test manual save queued while an auto-save is in-flight
+    callCount = 0;
+    savedIds.length = 0;
+    const secondStartedPromise = new Promise<void>((resolve) => { firstSaveStarted = resolve; });
+    controller.markDirty(true);
+    await secondStartedPromise;
+    const manualPromise = controller.saveManual();
+    releaseFirstSave();
+    await manualPromise;
+    assert.deepEqual(savedIds, ['B', 'B'], 'queued manual save must run after in-flight save finishes');
+    assert.equal(controller.saving, false);
+    assert.equal(controller.dirty, false);
+  } finally {
+    Settings.instance.autoSaveEnabled = origAutoSave;
+  }
+});
+
+test('AutoSaveController clears isSaving before resetting UI on save failure', async () => {
+  const origAutoSave = Settings.instance.autoSaveEnabled;
+  try {
+    Settings.instance.autoSaveEnabled = false;
+    const repo = {
+      savePuzzle: async () => { throw new Error('QuotaExceededError'); },
+    } as unknown as PuzzleRepository;
+    const meta = makeFakeMeta('err-1', 'Fail');
+    const fakeJigsaw = makeFakeJigsaw(4);
+    const ui = createStubAutoSaveUI();
+    const controller = new AutoSaveController(
+      repo,
+      {
+        getJigsaw: () => fakeJigsaw,
+        getCurrentPuzzleId: () => meta.id,
+        getCurrentPuzzleMeta: () => meta,
+        setCurrentPuzzleMeta: () => {},
+        getViewMatrixTuple: () => [1, 0, 0, 1, 0, 0],
+        getCurrentBackgroundConfig: () => ({ preset: 'felt-green' }),
+        isPointerActive: () => false,
+      },
+      ui
+    );
+
+    controller.markDirty();
+    await controller.saveManual();
+    assert.equal(controller.saving, false);
+    assert.equal(controller.dirty, true);
+    assert.equal(ui.classes.has('is-dirty'), true);
+    assert.equal(ui.classes.has('is-saving'), false);
+    assert.equal(ui.btnAutosaveSave.disabled, false);
+  } finally {
+    Settings.instance.autoSaveEnabled = origAutoSave;
+  }
+});
+
+test('SimpleZip supports DEFLATE, rejects ZIP bombs, path traversal, and truncated payloads', async () => {
+  // Build a minimal DEFLATE (method=8) ZIP archive using Web CompressionStream
+  const payload = new TextEncoder().encode('DEFLATE test payload '.repeat(50));
+  const compStream = new Blob([payload]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+  const compressed = new Uint8Array(await new Response(compStream).arrayBuffer());
+  const nameBytes = new TextEncoder().encode('test.txt');
+  const crc = crc32(payload);
+
+  const localHeader = new Uint8Array(30 + nameBytes.length);
+  const lv = new DataView(localHeader.buffer);
+  lv.setUint32(0, 0x04034b50, true);
+  lv.setUint16(4, 20, true);
+  lv.setUint16(6, 0x0800, true);
+  lv.setUint16(8, 8, true); // DEFLATE
+  lv.setUint32(14, crc, true);
+  lv.setUint32(18, compressed.length, true);
+  lv.setUint32(22, payload.length, true);
+  lv.setUint16(26, nameBytes.length, true);
+  localHeader.set(nameBytes, 30);
+
+  const centralOffset = localHeader.length + compressed.length;
+  const centralHeader = new Uint8Array(46 + nameBytes.length);
+  const cv = new DataView(centralHeader.buffer);
+  cv.setUint32(0, 0x02014b50, true);
+  cv.setUint16(4, 20, true);
+  cv.setUint16(6, 20, true);
+  cv.setUint16(8, 0x0800, true);
+  cv.setUint16(10, 8, true);
+  cv.setUint32(16, crc, true);
+  cv.setUint32(20, compressed.length, true);
+  cv.setUint32(24, payload.length, true);
+  cv.setUint16(28, nameBytes.length, true);
+  cv.setUint32(42, 0, true);
+  centralHeader.set(nameBytes, 46);
+
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, 1, true);
+  ev.setUint16(10, 1, true);
+  ev.setUint32(12, centralHeader.length, true);
+  ev.setUint32(16, centralOffset, true);
+
+  const deflateZip = new Uint8Array(localHeader.length + compressed.length + centralHeader.length + eocd.length);
+  deflateZip.set(localHeader, 0);
+  deflateZip.set(compressed, localHeader.length);
+  deflateZip.set(centralHeader, centralOffset);
+  deflateZip.set(eocd, centralOffset + centralHeader.length);
+
+  const parsed = await parseZip(deflateZip);
+  assert.deepEqual(parsed.get('test.txt'), payload);
+
+  // Exceeding maxEntrySize must reject
+  await assert.rejects(() => parseZip(deflateZip, { maxEntrySize: 100 }));
+
+  // Path traversal entry must reject
+  const badZip = createZip([{ name: '../evil.txt', data: new Uint8Array([1, 2, 3]) }]);
+  await assert.rejects(() => parseZip(badZip));
+
+  // Truncated/short buffer must reject
+  await assert.rejects(() => parseZip(new Uint8Array(10)));
+});
+
+test('PuzzleBundle validates manifest, sanitizes unsafe URLs, skips __MACOSX, and handles .bmp', async () => {
+  assert.equal(isSafeHttpUrl('https://example.org/photo'), true);
+  assert.equal(isSafeHttpUrl('http://example.org/photo'), true);
+  assert.equal(isSafeHttpUrl('javascript:alert(1)'), false);
+  assert.equal(isSafeHttpUrl('data:text/html,<script>'), false);
+  assert.equal(isSafeHttpUrl(''), false);
+
+  // Malformed manifest (null) must reject
+  const nullManifestZip = createZip([
+    { name: 'manifest.json', data: new TextEncoder().encode('null') },
+    { name: 'puzzle.jgw', data: new Uint8Array([1, 2, 3]) },
+    { name: 'image.jpg', data: new Uint8Array([0xff, 0xd8]) },
+  ]);
+  await assert.rejects(() => importPuzzleBundle(nullManifestZip));
+
+  // Wrong formatVersion must reject
+  const badVerZip = createZip([
+    {
+      name: 'manifest.json',
+      data: new TextEncoder().encode(JSON.stringify({ formatVersion: 99, title: 'X', nx: 2, ny: 2, groupsLeft: 4 })),
+    },
+    { name: 'puzzle.jgw', data: new Uint8Array([1, 2, 3]) },
+    { name: 'image.jpg', data: new Uint8Array([0xff, 0xd8]) },
+  ]);
+  await assert.rejects(() => importPuzzleBundle(badVerZip));
+
+  // Unsafe attribution URLs are stripped, __MACOSX stub is skipped, and .bmp MIME is detected
+  const bmpBytes = new Uint8Array([0x42, 0x4d, 0x01, 0x02]);
+  const bundleZip = createZip([
+    {
+      name: 'manifest.json',
+      data: new TextEncoder().encode(
+        JSON.stringify({
+          formatVersion: 1,
+          title: 'Safe Bundle',
+          imageMimeType: 'text/html',
+          nx: 2,
+          ny: 2,
+          groupsLeft: 4,
+          attribution: {
+            provider: 'wikimedia',
+            author: 'Alice',
+            sourceUrl: 'javascript:alert(1)',
+            authorUrl: 'https://commons.wikimedia.org/wiki/User:Alice',
+          },
+        })
+      ),
+    },
+    { name: 'puzzle.jgw', data: new Uint8Array([1, 2, 3, 4]) },
+    { name: '__MACOSX/._image.jpg', data: new Uint8Array([0, 0]) },
+    { name: 'image.bmp', data: bmpBytes },
+  ]);
+  const imported = await importPuzzleBundle(bundleZip);
+  assert.equal(imported.manifest.attribution?.sourceUrl, undefined);
+  assert.equal(imported.manifest.attribution?.authorUrl, 'https://commons.wikimedia.org/wiki/User:Alice');
+  assert.equal(imported.manifest.imageMimeType, 'image/bmp');
+  assert.deepEqual(new Uint8Array(await imported.imageBlob.arrayBuffer()), bmpBytes);
 });

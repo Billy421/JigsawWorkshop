@@ -548,13 +548,13 @@ export class TileGroup {
     return bounds;
   }
 
-  public checkMatch(jigsaw: Jigsaw): boolean {
+  public checkMatch(jigsaw: Jigsaw, playSound = true): boolean {
     const d = ((jigsaw.width + jigsaw.height) / 2) * 0.6;
     for (const tile of this.tiles) {
       if (tile.edges) {
         for (const edge of tile.edges) {
           if (edge.connected || !edge.neighbor || edge.neighborEdgeIndex === undefined) continue;
-          if (this.checkMatchGraphEdge(jigsaw, tile, edge.path, edge.neighbor, edge.neighborEdgeIndex, d)) {
+          if (this.checkMatchGraphEdge(jigsaw, tile, edge.path, edge.neighbor, edge.neighborEdgeIndex, d, playSound)) {
             return true;
           }
         }
@@ -563,10 +563,10 @@ export class TileGroup {
 
       const tilePoints = tile.getCornerPoints();
 
-      if (!tile.leftConnected && this.checkMatchSide(jigsaw, tile, tilePoints, tile.left, 0, 3, 1, 2, d)) return true;
-      if (!tile.topConnected && this.checkMatchSide(jigsaw, tile, tilePoints, tile.top, 1, 0, 2, 3, d)) return true;
-      if (!tile.rightConnected && this.checkMatchSide(jigsaw, tile, tilePoints, tile.right, 2, 1, 3, 0, d)) return true;
-      if (!tile.bottomConnected && this.checkMatchSide(jigsaw, tile, tilePoints, tile.bottom, 3, 2, 0, 1, d)) return true;
+      if (!tile.leftConnected && this.checkMatchSide(jigsaw, tile, tilePoints, tile.left, 0, 3, 1, 2, d, playSound)) return true;
+      if (!tile.topConnected && this.checkMatchSide(jigsaw, tile, tilePoints, tile.top, 1, 0, 2, 3, d, playSound)) return true;
+      if (!tile.rightConnected && this.checkMatchSide(jigsaw, tile, tilePoints, tile.right, 2, 1, 3, 0, d, playSound)) return true;
+      if (!tile.bottomConnected && this.checkMatchSide(jigsaw, tile, tilePoints, tile.bottom, 3, 2, 0, 1, d, playSound)) return true;
     }
     return false;
   }
@@ -577,7 +577,8 @@ export class TileGroup {
     myPath: Point[],
     tile2: Tile,
     otherEdgeIdx: number,
-    d: number
+    d: number,
+    playSound = true
   ): boolean {
     const otherEdge = tile2.edges?.[otherEdgeIdx];
     if (!otherEdge || myPath.length < 2 || otherEdge.path.length < 2) return false;
@@ -600,7 +601,9 @@ export class TileGroup {
     while (angle < -Math.PI) angle += Math.PI * 2;
     if (Math.abs(angle) >= Math.PI * 0.45) return false;
 
-    Sound.click(undefined, tile.isWoodFinish ? 'wood' : 'cardboard');
+    if (playSound) {
+      Sound.click(undefined, tile.isWoodFinish ? 'wood' : 'cardboard');
+    }
 
     tile.tileGroup.move(q1.x - p1.x, q1.y - p1.y);
     tile.tileGroup.rotate(q1.x, q1.y, (-angle * 180) / Math.PI);
@@ -619,20 +622,27 @@ export class TileGroup {
 
     jigsaw.decreaseTileGroupsLeft();
 
-    if (this.box) this.box.removeTileGroup(this);
-    if (tile2.tileGroup.box) tile2.tileGroup.box.removeTileGroup(this);
+    const preserveThis = !playSound && this.box !== null && tile2.tileGroup.box === null;
+    const absorbed = preserveThis ? tile2.tileGroup : this;
+    const targetGroup = preserveThis ? this : tile2.tileGroup;
 
-    jigsaw.removeTileGroup(this);
-    this.disposeOutlineMesh();
+    if (absorbed.box) absorbed.box.removeTileGroup(absorbed);
 
-    const tilesCopy = [...this.tiles];
+    jigsaw.removeTileGroup(absorbed);
+    absorbed.disposeOutlineMesh();
+
+    const tilesCopy = [...absorbed.tiles];
     for (const tile1 of tilesCopy) {
       tile1.tileGroup = null as unknown as TileGroup;
-      tile2.tileGroup.addTile(tile1);
+      targetGroup.addTile(tile1);
     }
-    tile2.tileGroup.syncTileMatrices();
+    targetGroup.syncTileMatrices();
+    if (targetGroup.box) {
+      targetGroup.box.recalculateBounds();
+    }
 
-    jigsaw.sendToBack(tile2.tileGroup);
+    jigsaw.sendToBack(targetGroup);
+    targetGroup.checkMatch(jigsaw, false);
     return true;
   }
 
@@ -645,7 +655,8 @@ export class TileGroup {
     tp2: number,
     t2p1: number,
     t2p2: number,
-    d: number
+    d: number,
+    playSound = true
   ): boolean {
     if (!tile2) return false;
     const tile2Points = tile2.getCornerPoints();
@@ -654,7 +665,9 @@ export class TileGroup {
     const d2 = Math.hypot(tilePoints[tp2].x - tile2Points[t2p2].x, tilePoints[tp2].y - tile2Points[t2p2].y);
     if (d1 >= d || d2 >= d) return false;
 
-    Sound.click(undefined, tile.isWoodFinish ? 'wood' : 'cardboard');
+    if (playSound) {
+      Sound.click(undefined, tile.isWoodFinish ? 'wood' : 'cardboard');
+    }
 
     const dx = tile2Points[t2p1].x - tilePoints[tp1].x;
     const dy = tile2Points[t2p1].y - tilePoints[tp1].y;
@@ -688,20 +701,27 @@ export class TileGroup {
 
     jigsaw.decreaseTileGroupsLeft();
 
-    if (this.box) this.box.removeTileGroup(this);
-    if (tile2.tileGroup.box) tile2.tileGroup.box.removeTileGroup(this);
+    const preserveThis = !playSound && this.box !== null && tile2.tileGroup.box === null;
+    const absorbed = preserveThis ? tile2.tileGroup : this;
+    const targetGroup = preserveThis ? this : tile2.tileGroup;
 
-    jigsaw.removeTileGroup(this);
-    this.disposeOutlineMesh();
+    if (absorbed.box) absorbed.box.removeTileGroup(absorbed);
 
-    const tilesCopy = [...this.tiles];
+    jigsaw.removeTileGroup(absorbed);
+    absorbed.disposeOutlineMesh();
+
+    const tilesCopy = [...absorbed.tiles];
     for (const tile1 of tilesCopy) {
       tile1.tileGroup = null as unknown as TileGroup;
-      tile2.tileGroup.addTile(tile1);
+      targetGroup.addTile(tile1);
     }
-    tile2.tileGroup.syncTileMatrices();
+    targetGroup.syncTileMatrices();
+    if (targetGroup.box) {
+      targetGroup.box.recalculateBounds();
+    }
 
-    jigsaw.sendToBack(tile2.tileGroup);
+    jigsaw.sendToBack(targetGroup);
+    targetGroup.checkMatch(jigsaw, false);
     return true;
   }
 }

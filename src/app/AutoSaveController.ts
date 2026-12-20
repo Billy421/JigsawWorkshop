@@ -16,26 +16,66 @@ export interface AutoSaveHost {
   isPointerActive(): boolean;
 }
 
+export interface AutoSaveUI {
+  autosaveSegment: {
+    classList: {
+      add: (...tokens: string[]) => void;
+      remove: (...tokens: string[]) => void;
+      toggle: (token: string, force?: boolean) => boolean;
+    };
+  };
+  btnAutosaveToggle: {
+    addEventListener: (type: 'click', listener: () => void) => void;
+    setAttribute: (name: string, value: string) => void;
+    title: string;
+  };
+  btnAutosaveSave: {
+    addEventListener: (type: 'click', listener: () => void) => void;
+    disabled: boolean;
+    title: string;
+  };
+  autosaveStatusLabel: {
+    textContent: string | null;
+  };
+}
+
+function getTimerApi(): Pick<typeof globalThis, 'setTimeout' | 'clearTimeout' | 'setInterval' | 'clearInterval'> {
+  return typeof window !== 'undefined' ? window : globalThis;
+}
+
 export class AutoSaveController {
   private static readonly AUTO_SAVE_INTERVAL_MS = 30_000;
 
-  private readonly autosaveSegment = document.getElementById('autosave-segment')!;
-  private readonly btnAutosaveToggle = document.getElementById('btn-autosave-toggle') as HTMLButtonElement;
-  private readonly btnAutosaveSave = document.getElementById('btn-autosave-save') as HTMLButtonElement;
-  private readonly autosaveStatusLabel = document.getElementById('autosave-status-label')!;
+  private readonly autosaveSegment: AutoSaveUI['autosaveSegment'];
+  private readonly btnAutosaveToggle: AutoSaveUI['btnAutosaveToggle'];
+  private readonly btnAutosaveSave: AutoSaveUI['btnAutosaveSave'];
+  private readonly autosaveStatusLabel: AutoSaveUI['autosaveStatusLabel'];
 
   private isDirty = false;
   private isSaving = false;
-  private autoSaveTimer: number | undefined;
-  private autoSaveCountdownInterval: number | undefined;
+  private inFlightFlush: Promise<void> | null = null;
+  private pendingForceFlush = false;
+  private autoSaveTimer: ReturnType<typeof setTimeout> | undefined;
+  private autoSaveCountdownInterval: ReturnType<typeof setInterval> | undefined;
   private autoSaveDueAt = 0;
-  private saveFeedbackTimer: number | undefined;
+  private saveFeedbackTimer: ReturnType<typeof setTimeout> | undefined;
   private saveStatusState: SaveStatusState = 'hidden';
 
   constructor(
     private readonly repo: PuzzleRepository,
-    private readonly host: AutoSaveHost
+    private readonly host: AutoSaveHost,
+    ui?: AutoSaveUI
   ) {
+    const resolved = ui ?? {
+      autosaveSegment: document.getElementById('autosave-segment')!,
+      btnAutosaveToggle: document.getElementById('btn-autosave-toggle') as HTMLButtonElement,
+      btnAutosaveSave: document.getElementById('btn-autosave-save') as HTMLButtonElement,
+      autosaveStatusLabel: document.getElementById('autosave-status-label')!,
+    };
+    this.autosaveSegment = resolved.autosaveSegment;
+    this.btnAutosaveToggle = resolved.btnAutosaveToggle;
+    this.btnAutosaveSave = resolved.btnAutosaveSave;
+    this.autosaveStatusLabel = resolved.autosaveStatusLabel;
     this.initUI();
     this.setStatus('hidden');
   }
@@ -44,9 +84,14 @@ export class AutoSaveController {
     return this.isDirty;
   }
 
+  public get saving(): boolean {
+    return this.isSaving;
+  }
+
   public reset(status: SaveStatusState = 'hidden'): void {
     this.clearTimers();
     this.isDirty = false;
+    this.pendingForceFlush = false;
     this.setStatus(status);
   }
 
@@ -71,50 +116,99 @@ export class AutoSaveController {
   public async flush(force = false): Promise<void> {
     if (!force && !Settings.instance.autoSaveEnabled) return;
     this.clearTimers();
-    const jigsaw = this.host.getJigsaw();
-    const puzzleId = this.host.getCurrentPuzzleId();
-    if (!this.isDirty || this.isSaving || !jigsaw || !puzzleId) return;
 
-    this.isSaving = true;
-    this.isDirty = false;
-    this.setStatus('saving');
-    try {
-      const snap = this.buildSnapshot();
-      if (snap) {
-        await this.repo.savePuzzle(snap.meta, snap.state);
-        this.host.setCurrentPuzzleMeta(snap.meta);
-      } else {
-        const bytes = jigsaw.serialize();
-        const bufferCopy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-        const updated = await this.repo.updatePuzzleState(
-          puzzleId,
-          bufferCopy,
-          jigsaw.getTileGroupsLeft(),
-          this.host.getViewMatrixTuple(),
-          this.host.getCurrentBackgroundConfig(),
-          jigsaw.totalTiles
-        );
-        if (updated) this.host.setCurrentPuzzleMeta(updated);
+    if (force) {
+      this.pendingForceFlush = true;
+    }
+
+    while (true) {
+      if (this.inFlightFlush) {
+        await this.inFlightFlush;
+        if (!this.isDirty || (!force && !this.pendingForceFlush && !Settings.instance.autoSaveEnabled)) {
+          return;
+        }
+        continue;
       }
 
-      if (this.isDirty) {
+      const jigsaw = this.host.getJigsaw();
+      const puzzleId = this.host.getCurrentPuzzleId();
+      if (!this.isDirty || !jigsaw || !puzzleId) {
+        this.pendingForceFlush = false;
+        return;
+      }
+
+      const isForced = force || this.pendingForceFlush;
+      this.pendingForceFlush = false;
+      this.isSaving = true;
+      this.isDirty = false;
+      this.setStatus('saving');
+
+      let saveSucceeded = false;
+      const runPromise = (async () => {
+        try {
+          const snap = this.buildSnapshot();
+          if (snap) {
+            await this.repo.savePuzzle(snap.meta, snap.state);
+            if (this.host.getCurrentPuzzleId() === puzzleId && this.host.getJigsaw() === jigsaw) {
+              this.host.setCurrentPuzzleMeta(snap.meta);
+            }
+          } else {
+            const bytes = jigsaw.serialize();
+            const bufferCopy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+            const updated = await this.repo.updatePuzzleState(
+              puzzleId,
+              bufferCopy,
+              jigsaw.getTileGroupsLeft(),
+              this.host.getViewMatrixTuple(),
+              this.host.getCurrentBackgroundConfig(),
+              jigsaw.totalTiles
+            );
+            if (updated && this.host.getCurrentPuzzleId() === puzzleId && this.host.getJigsaw() === jigsaw) {
+              this.host.setCurrentPuzzleMeta(updated);
+            }
+          }
+          saveSucceeded = true;
+        } catch {
+          if (this.host.getCurrentPuzzleId() === puzzleId && this.host.getJigsaw() === jigsaw) {
+            this.isDirty = true;
+          }
+        } finally {
+          this.isSaving = false;
+          this.inFlightFlush = null;
+        }
+      })();
+
+      this.inFlightFlush = runPromise;
+      await runPromise;
+
+      const stillSamePuzzle = this.host.getCurrentPuzzleId() === puzzleId && this.host.getJigsaw() === jigsaw;
+      if (!stillSamePuzzle) {
+        return;
+      }
+
+      if (!saveSucceeded) {
         if (Settings.instance.autoSaveEnabled) {
           this.schedule();
         } else {
           this.setStatus('dirty');
         }
-      } else {
-        this.setStatus('saved', force ? '✓ Gespeichert' : undefined);
+        return;
       }
-    } catch {
-      this.isDirty = true;
-      if (Settings.instance.autoSaveEnabled) {
-        this.schedule();
-      } else {
-        this.setStatus('dirty');
+
+      if (this.isDirty) {
+        if (this.pendingForceFlush || jigsaw.getTileGroupsLeft() <= 1) {
+          continue;
+        }
+        if (Settings.instance.autoSaveEnabled) {
+          this.schedule();
+        } else {
+          this.setStatus('dirty');
+        }
+        return;
       }
-    } finally {
-      this.isSaving = false;
+
+      this.setStatus('saved', isForced ? '✓ Gespeichert' : undefined);
+      return;
     }
   }
 
@@ -125,11 +219,15 @@ export class AutoSaveController {
   public flushSync(): void {
     if (!Settings.instance.autoSaveEnabled) return;
     this.clearTimers();
-    if (!this.isDirty || !this.host.getJigsaw() || !this.host.getCurrentPuzzleId()) return;
+    const jigsaw = this.host.getJigsaw();
+    const puzzleId = this.host.getCurrentPuzzleId();
+    if (this.isSaving || !this.isDirty || !jigsaw || !puzzleId) return;
 
     const snap = this.buildSnapshot();
     if (snap && this.repo.savePuzzleSnapshotSync(snap.meta, snap.state)) {
-      this.host.setCurrentPuzzleMeta(snap.meta);
+      if (this.host.getCurrentPuzzleId() === puzzleId && this.host.getJigsaw() === jigsaw) {
+        this.host.setCurrentPuzzleMeta(snap.meta);
+      }
       this.isDirty = false;
       this.setStatus('saved');
       return;
@@ -144,7 +242,8 @@ export class AutoSaveController {
   }
 
   public setStatus(state: SaveStatusState, customText?: string): void {
-    window.clearTimeout(this.saveFeedbackTimer);
+    const timers = getTimerApi();
+    timers.clearTimeout(this.saveFeedbackTimer);
     this.saveStatusState = state;
     const enabled = Settings.instance.autoSaveEnabled;
     const jigsaw = this.host.getJigsaw();
@@ -187,7 +286,7 @@ export class AutoSaveController {
       this.autosaveSegment.classList.add('is-saved');
       this.autosaveStatusLabel.textContent = customText;
       this.btnAutosaveSave.title = 'Spielstand ist lokal im Browser gespeichert';
-      this.saveFeedbackTimer = window.setTimeout(() => {
+      this.saveFeedbackTimer = timers.setTimeout(() => {
         if (!this.isDirty && !this.isSaving && this.host.getJigsaw() && this.saveStatusState === 'saved') {
           this.setStatus('saved');
         }
@@ -240,9 +339,10 @@ export class AutoSaveController {
   }
 
   private clearTimers(): void {
-    window.clearTimeout(this.autoSaveTimer);
+    const timers = getTimerApi();
+    timers.clearTimeout(this.autoSaveTimer);
     this.autoSaveTimer = undefined;
-    window.clearInterval(this.autoSaveCountdownInterval);
+    timers.clearInterval(this.autoSaveCountdownInterval);
     this.autoSaveCountdownInterval = undefined;
     this.autoSaveDueAt = 0;
   }
@@ -250,8 +350,9 @@ export class AutoSaveController {
   private schedule(delayMs = AutoSaveController.AUTO_SAVE_INTERVAL_MS): void {
     if (!Settings.instance.autoSaveEnabled) return;
     if (this.autoSaveTimer !== undefined) return;
+    const timers = getTimerApi();
     this.autoSaveDueAt = Date.now() + delayMs;
-    this.autoSaveTimer = window.setTimeout(() => {
+    this.autoSaveTimer = timers.setTimeout(() => {
       this.clearTimers();
       if (this.host.isPointerActive()) {
         // Defer auto-save briefly while the user is actively dragging/panning
@@ -262,7 +363,7 @@ export class AutoSaveController {
     }, delayMs);
 
     this.updateDirtyCountdown();
-    this.autoSaveCountdownInterval = window.setInterval(() => {
+    this.autoSaveCountdownInterval = timers.setInterval(() => {
       this.updateDirtyCountdown();
     }, 1000);
   }

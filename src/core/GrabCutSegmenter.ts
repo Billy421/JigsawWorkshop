@@ -298,14 +298,16 @@ class DinicGraph {
 
     while (qh < qt) {
       const u = this.queue[qh++];
+      if (this.level[sink] >= 0 && this.level[u] >= this.level[sink]) continue;
       const nextLvl = this.level[u] + 1;
       for (let e = this.head[u]; e !== -1; e = this.next[e]) {
         if (this.cap[e] > 1e-4) {
           const v = this.to[e];
           if (this.level[v] < 0) {
             this.level[v] = nextLvl;
-            if (v === sink) return true;
-            this.queue[qt++] = v;
+            if (v !== sink) {
+              this.queue[qt++] = v;
+            }
           }
         }
       }

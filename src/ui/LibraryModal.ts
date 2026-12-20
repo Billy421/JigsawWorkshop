@@ -366,7 +366,10 @@ export class LibraryModal {
           ? `Dieses Bild wird von ${imgSum.puzzleCount} Puzzle(s) verwendet. Bild inkl. dieser Puzzles löschen?`
           : `Bild „${title.textContent}“ aus dem Browser-Speicher löschen?`;
       if (!confirm(msg)) return;
-      await this.repo.deleteImage(imgSum.id, true);
+      const result = await this.repo.deleteImage(imgSum.id, true);
+      for (const deletedId of result.deletedPuzzleIds) {
+        this.callbacks.onPuzzleChanged(deletedId);
+      }
       await this.loadImages();
       await this.refreshStorageEstimate();
     });

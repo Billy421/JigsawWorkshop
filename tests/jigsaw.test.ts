@@ -1047,3 +1047,121 @@ test('Jigsaw.toggleSelectionIfHit and multi-selection respect box Z-order across
   jigsaw.select(pos);
   assert.ok(jigsaw.boxes.indexOf(box1) > jigsaw.boxes.indexOf(box2));
 });
+
+test('Grid Woodcut puzzle preserves isWoodFinish across .jgw v4 round-trip and Classic writes v1', () => {
+  const prevMethod = TilePathMethod.current;
+  const fakeImage = { width: 400, height: 300 } as HTMLCanvasElement;
+  try {
+    // Woodcut grid puzzle without whimsies -> version 4
+    const wood = TilePathMethodWoodcut.instance().clone();
+    wood._whimsies = false;
+    TilePathMethod.current = wood;
+    const woodJigsaw = Jigsaw.createNew('wood-grid.jpg', fakeImage, 2, 2, false, false, false);
+    assert.equal(woodJigsaw.isWoodFinish, true);
+    const woodBytes = woodJigsaw.serialize();
+    const woodReader = new BinaryReader(woodBytes.buffer as ArrayBuffer);
+    assert.equal(woodReader.readString(), 'Version');
+    assert.equal(woodReader.readInt32(), 4);
+
+    const restoredWood = Jigsaw.deserialize('wood-grid.jgw', woodBytes.buffer as ArrayBuffer, fakeImage).jigsaw;
+    assert.equal(restoredWood.isWoodFinish, true);
+    assert.equal(restoredWood.totalTiles, 4);
+
+    // Classic grid puzzle -> still version 1 with isWoodFinish = false
+    TilePathMethod.current = prevMethod;
+    const classicJigsaw = Jigsaw.createNew('classic-grid.jpg', fakeImage, 2, 2, false, false, false);
+    assert.equal(classicJigsaw.isWoodFinish, false);
+    const classicBytes = classicJigsaw.serialize();
+    const classicReader = new BinaryReader(classicBytes.buffer as ArrayBuffer);
+    assert.equal(classicReader.readString(), 'Version');
+    assert.equal(classicReader.readInt32(), 1);
+  } finally {
+    TilePathMethod.current = prevMethod;
+  }
+});
+
+test('Jigsaw.deserialize rejects unsupported versions, invalid dimensions, and out-of-bounds graph neighbor indices', () => {
+  const fakeImage = { width: 200, height: 200 } as HTMLCanvasElement;
+
+  const wBadVer = new BinaryWriter();
+  wBadVer.writeString('Version');
+  wBadVer.writeInt32(99);
+  assert.throws(() => Jigsaw.deserialize('bad.jgw', wBadVer.toUint8Array().buffer as ArrayBuffer, fakeImage));
+
+  const wBadDim = new BinaryWriter();
+  wBadDim.writeString('Version');
+  wBadDim.writeInt32(1);
+  wBadDim.writeString('bad.jpg');
+  wBadDim.writeInt32(1000);
+  wBadDim.writeInt32(1000); // 1,000,000 > 100,000 limit
+  wBadDim.writeInt32(200);
+  wBadDim.writeInt32(200);
+  assert.throws(
+    () => Jigsaw.deserialize('bad.jgw', wBadDim.toUint8Array().buffer as ArrayBuffer, fakeImage),
+    RangeError
+  );
+
+  // Graph v2 with out-of-bounds neighborIndex
+  const wBadGraph = new BinaryWriter();
+  wBadGraph.writeString('Version');
+  wBadGraph.writeInt32(2);
+  wBadGraph.writeString('bad-graph.jpg');
+  wBadGraph.writeInt32(1);
+  wBadGraph.writeInt32(1);
+  wBadGraph.writeInt32(200);
+  wBadGraph.writeInt32(200);
+  for (let i = 0; i < 6; i++) wBadGraph.writeFloat32(i === 0 || i === 3 ? 1 : 0);
+  wBadGraph.writeInt32(1); // 1 tile
+  wBadGraph.writeInt32(-1); // boxIndex
+  wBadGraph.writeInt32(0); // groupIndex
+  wBadGraph.writeInt32(100);
+  wBadGraph.writeInt32(100);
+  wBadGraph.writeBool(false); // isWhimsy
+  wBadGraph.writeBool(true); // isWoodFinish
+  wBadGraph.writeInt32(1); // 1 edge
+  wBadGraph.writeInt32(999); // INVALID neighborIndex
+  wBadGraph.writeInt32(0);
+  wBadGraph.writeBool(false);
+  wBadGraph.writeBool(false);
+  wBadGraph.writeInt32(2);
+  wBadGraph.writeFloat32(0); wBadGraph.writeFloat32(0);
+  wBadGraph.writeFloat32(10); wBadGraph.writeFloat32(0);
+  for (let i = 0; i < 8; i++) wBadGraph.writeInt32(0);
+  for (let i = 0; i < 6; i++) wBadGraph.writeFloat32(0);
+  assert.throws(
+    () => Jigsaw.deserialize('bad-graph.jgw', wBadGraph.toUint8Array().buffer as ArrayBuffer, fakeImage),
+    RangeError
+  );
+});
+
+test('TileGroup.checkMatch updates target box bounds on snap and multi-snaps touching neighbors', () => {
+  TilePathMethod.seedRandom(42);
+  const fakeImage = { width: 300, height: 100 } as HTMLCanvasElement;
+  const jigsaw = Jigsaw.createNew('multisnap.jpg', fakeImage, 3, 1, false, false, false);
+
+  const tiles = jigsaw.tileGroups.map((g) => g.tiles[0]);
+  const left = tiles.find((t) => !t.left)!;
+  const mid = left.right!;
+  const right = mid.right!;
+  assert.ok(left && mid && right);
+
+  // Move left tile into Box 2, align right tile with left (forming a gap where mid belongs)
+  assert.equal(jigsaw.moveToBox(left.tileGroup, 2), true);
+  const box2 = left.tileGroup.box!;
+  const puzzleMat = left.tileGroup.getPuzzleMatrix();
+  right.setMatrixFromPuzzleMatrix(puzzleMat);
+  right.tileGroup.invalidatePuzzleMatrix();
+  mid.setMatrixFromPuzzleMatrix(puzzleMat);
+  mid.tileGroup.invalidatePuzzleMatrix();
+
+  // Drop mid touching BOTH left (in Box 2) and right (loose) -> all 3 merge in one checkMatch call
+  assert.equal(mid.tileGroup.checkMatch(jigsaw), true);
+  assert.equal(jigsaw.getTileGroupsLeft(), 1);
+  assert.equal(left.tileGroup, mid.tileGroup);
+  assert.equal(left.tileGroup, right.tileGroup);
+  assert.equal(left.tileGroup.box, box2);
+  assert.ok(
+    box2.containsTileGroup(left.tileGroup),
+    'Box 2 bounds must enclose the entire merged group after snapping'
+  );
+});

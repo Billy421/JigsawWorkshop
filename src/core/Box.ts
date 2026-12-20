@@ -566,6 +566,8 @@ export class Box {
   }
 
   public recalculateBounds(): void {
+    this._cachedFreeRectsKey = '';
+    this._cachedTargetFreeRectsKey = '';
     if (this.tileGroups.length === 0) {
       this._bounds = new Bounds(0, 0);
     } else {

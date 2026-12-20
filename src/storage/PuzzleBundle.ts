@@ -68,6 +68,63 @@ export async function exportPuzzleBundle(
   };
 }
 
+const ALLOWED_IMAGE_MIMES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/avif',
+  'image/gif',
+  'image/bmp',
+]);
+
+export function isSafeHttpUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || !value.trim()) return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function detectMimeFromFileName(name: string): string {
+  if (/\.png$/i.test(name)) return 'image/png';
+  if (/\.webp$/i.test(name)) return 'image/webp';
+  if (/\.avif$/i.test(name)) return 'image/avif';
+  if (/\.gif$/i.test(name)) return 'image/gif';
+  if (/\.bmp$/i.test(name)) return 'image/bmp';
+  return 'image/jpeg';
+}
+
+function sanitizeAttribution(raw: unknown): ImageAttribution | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const src = raw as Record<string, unknown>;
+  const provider = src.provider;
+  if (
+    provider !== 'local' &&
+    provider !== 'wikimedia' &&
+    provider !== 'smk' &&
+    provider !== 'nasa' &&
+    provider !== 'pexels' &&
+    provider !== 'pixabay'
+  ) {
+    return undefined;
+  }
+  const attr: ImageAttribution = { provider };
+  if (typeof src.title === 'string') attr.title = src.title;
+  if (typeof src.author === 'string') attr.author = src.author;
+  if (typeof src.license === 'string') attr.license = src.license;
+  if (isSafeHttpUrl(src.sourceUrl)) attr.sourceUrl = src.sourceUrl;
+  if (isSafeHttpUrl(src.authorUrl)) attr.authorUrl = src.authorUrl;
+  if (typeof src.originalWidth === 'number' && Number.isFinite(src.originalWidth)) {
+    attr.originalWidth = src.originalWidth;
+  }
+  if (typeof src.originalHeight === 'number' && Number.isFinite(src.originalHeight)) {
+    attr.originalHeight = src.originalHeight;
+  }
+  return attr;
+}
+
 export async function importPuzzleBundle(input: ArrayBuffer | Uint8Array): Promise<ImportedPuzzleBundle> {
   const entries = await parseZip(input);
 
@@ -77,26 +134,70 @@ export async function importPuzzleBundle(input: ArrayBuffer | Uint8Array): Promi
     throw new Error('Ungültiges .jgwz-Paket: manifest.json oder puzzle.jgw fehlt.');
   }
 
-  let manifest: JgwzManifest;
+  let parsed: unknown;
   try {
-    manifest = JSON.parse(new TextDecoder().decode(manifestBytes)) as JgwzManifest;
+    parsed = JSON.parse(new TextDecoder().decode(manifestBytes));
   } catch {
     throw new Error('Ungültige manifest.json im .jgwz-Paket.');
   }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Ungültige manifest.json im .jgwz-Paket.');
+  }
+  const raw = parsed as Record<string, unknown>;
+  if (raw.formatVersion !== 1) {
+    throw new Error(`Nicht unterstützte .jgwz-Formatversion: ${String(raw.formatVersion)}`);
+  }
+  if (
+    typeof raw.title !== 'string' ||
+    typeof raw.nx !== 'number' || !Number.isFinite(raw.nx) ||
+    typeof raw.ny !== 'number' || !Number.isFinite(raw.ny) ||
+    typeof raw.groupsLeft !== 'number' || !Number.isFinite(raw.groupsLeft)
+  ) {
+    throw new Error('Ungültige manifest.json im .jgwz-Paket: Pflichtfelder fehlen oder sind fehlerhaft.');
+  }
+
+  const rawViewMatrix = raw.viewMatrix;
+  const viewMatrix: ViewMatrixTuple | undefined =
+    Array.isArray(rawViewMatrix) &&
+    rawViewMatrix.length === 6 &&
+    rawViewMatrix.every((v) => typeof v === 'number' && Number.isFinite(v))
+      ? ([
+          rawViewMatrix[0],
+          rawViewMatrix[1],
+          rawViewMatrix[2],
+          rawViewMatrix[3],
+          rawViewMatrix[4],
+          rawViewMatrix[5],
+        ] as ViewMatrixTuple)
+      : undefined;
+
+  let background: PuzzleBackgroundConfig | undefined;
+  if (raw.background && typeof raw.background === 'object' && !Array.isArray(raw.background)) {
+    const bg = raw.background as Record<string, unknown>;
+    if (typeof bg.preset === 'string') {
+      background = { preset: bg.preset as PuzzleBackgroundConfig['preset'] };
+      if (bg.solidColor && typeof bg.solidColor === 'object' && !Array.isArray(bg.solidColor)) {
+        const sc = bg.solidColor as Record<string, unknown>;
+        if (
+          typeof sc.r === 'number' && Number.isFinite(sc.r) &&
+          typeof sc.g === 'number' && Number.isFinite(sc.g) &&
+          typeof sc.b === 'number' && Number.isFinite(sc.b) &&
+          typeof sc.a === 'number' && Number.isFinite(sc.a)
+        ) {
+          background.solidColor = { r: sc.r, g: sc.g, b: sc.b, a: sc.a };
+        }
+      }
+    }
+  }
 
   let imageEntry: Uint8Array | undefined;
-  let detectedMime = manifest.imageMimeType || 'image/jpeg';
+  let imageEntryName = '';
   for (const [name, data] of entries.entries()) {
     if (name === 'manifest.json' || name === 'puzzle.jgw') continue;
+    if (name.startsWith('__MACOSX/') || /(^|\/)\._/.test(name)) continue;
     if (/^image\.(jpe?g|png|webp|avif|gif|bmp)$/i.test(name) || /\.(jpe?g|png|webp|avif|gif|bmp)$/i.test(name)) {
       imageEntry = data;
-      if (!manifest.imageMimeType) {
-        if (/\.png$/i.test(name)) detectedMime = 'image/png';
-        else if (/\.webp$/i.test(name)) detectedMime = 'image/webp';
-        else if (/\.avif$/i.test(name)) detectedMime = 'image/avif';
-        else if (/\.gif$/i.test(name)) detectedMime = 'image/gif';
-        else detectedMime = 'image/jpeg';
-      }
+      imageEntryName = name;
       break;
     }
   }
@@ -104,6 +205,27 @@ export async function importPuzzleBundle(input: ArrayBuffer | Uint8Array): Promi
   if (!imageEntry) {
     throw new Error('Ungültiges .jgwz-Paket: Keine Bilddatei enthalten.');
   }
+
+  const manifestMime = typeof raw.imageMimeType === 'string' ? raw.imageMimeType.toLowerCase() : '';
+  const detectedMime = ALLOWED_IMAGE_MIMES.has(manifestMime)
+    ? manifestMime
+    : detectMimeFromFileName(imageEntryName);
+
+  const manifest: JgwzManifest = {
+    formatVersion: 1,
+    title: raw.title,
+    jgwFileName: typeof raw.jgwFileName === 'string' ? raw.jgwFileName : `${sanitizeFileName(raw.title)}.jgw`,
+    imageFileName: typeof raw.imageFileName === 'string' ? raw.imageFileName : imageEntryName,
+    imageMimeType: detectedMime,
+    createdAt: typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt) ? raw.createdAt : Date.now(),
+    updatedAt: typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : Date.now(),
+    nx: raw.nx,
+    ny: raw.ny,
+    groupsLeft: raw.groupsLeft,
+    viewMatrix,
+    background,
+    attribution: sanitizeAttribution(raw.attribution),
+  };
 
   const jgwCopy = new Uint8Array(jgwEntry.byteLength);
   jgwCopy.set(jgwEntry);

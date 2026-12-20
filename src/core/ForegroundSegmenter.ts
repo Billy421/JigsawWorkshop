@@ -51,6 +51,7 @@ function averageLabPatch(
   L: Float32Array,
   A: Float32Array,
   B: Float32Array,
+  isTransparent: Uint8Array,
   w: number,
   h: number,
   cx: number,
@@ -67,6 +68,7 @@ function averageLabPatch(
       const x = cx + dx;
       if (x < 0 || x >= w) continue;
       const idx = y * w + x;
+      if (isTransparent[idx]) continue;
       sumL += L[idx];
       sumA += A[idx];
       sumB += B[idx];
@@ -239,7 +241,7 @@ export function segmentForegroundFromRgba(
     const sx = Math.max(0, Math.min(width - 1, Math.round(seed.x * (width - 1))));
     const sy = Math.max(0, Math.min(height - 1, Math.round(seed.y * (height - 1))));
     if (seed.kind === 'fg') {
-      const avg = averageLabPatch(L, A, B, width, height, sx, sy);
+      const avg = averageLabPatch(L, A, B, isTransparent, width, height, sx, sy);
       fgProtos.push(avg);
       parsedSeeds.push({ sx, sy, kind: 'fg', protos: [avg] });
       for (let dy = -3; dy <= 3; dy++) {
@@ -253,7 +255,7 @@ export function segmentForegroundFromRgba(
         }
       }
     } else {
-      const avg = averageLabPatch(L, A, B, width, height, sx, sy);
+      const avg = averageLabPatch(L, A, B, isTransparent, width, height, sx, sy);
       const localProtos: [number, number, number][] = [avg];
       bgSeedProtos.push(avg);
       let minL = Infinity;
@@ -397,20 +399,41 @@ export function segmentForegroundFromRgba(
     for (const idx of touched) visitedBrush[idx] = 0;
   }
 
-  // Minimum-Barrier Distance (MBD) flooding using 512 quantized buckets
+  // Minimum-Barrier Distance (MBD) flooding using 512 quantized buckets (doubly-linked for safe decrease-key)
   const BUCKETS = 512;
   const cost = new Float32Array(n).fill(Infinity);
   const settled = new Uint8Array(n);
   const bucketHead = new Int32Array(BUCKETS).fill(-1);
   const nextInBucket = new Int32Array(n).fill(-1);
+  const prevInBucket = new Int32Array(n).fill(-1);
+  const inBucket = new Int16Array(n).fill(-1);
   let minBucket = BUCKETS;
+
+  const unlinkPixel = (idx: number) => {
+    const oldB = inBucket[idx];
+    if (oldB < 0) return;
+    const prev = prevInBucket[idx];
+    const next = nextInBucket[idx];
+    if (prev >= 0) nextInBucket[prev] = next;
+    else bucketHead[oldB] = next;
+    if (next >= 0) prevInBucket[next] = prev;
+    prevInBucket[idx] = -1;
+    nextInBucket[idx] = -1;
+    inBucket[idx] = -1;
+  };
 
   const pushPixel = (idx: number, c: number) => {
     if (c >= cost[idx]) return;
     cost[idx] = c;
     const b = Math.min(BUCKETS - 1, Math.max(0, Math.floor(c * 4)));
-    nextInBucket[idx] = bucketHead[b];
+    if (inBucket[idx] === b) return;
+    if (inBucket[idx] >= 0) unlinkPixel(idx);
+    const head = bucketHead[b];
+    nextInBucket[idx] = head;
+    prevInBucket[idx] = -1;
+    if (head >= 0) prevInBucket[head] = idx;
     bucketHead[b] = idx;
+    inBucket[idx] = b;
     if (b < minBucket) minBucket = b;
   };
 
@@ -488,8 +511,12 @@ export function segmentForegroundFromRgba(
       minBucket++;
       continue;
     }
-    bucketHead[minBucket] = nextInBucket[u];
+    const next = nextInBucket[u];
+    bucketHead[minBucket] = next;
+    if (next >= 0) prevInBucket[next] = -1;
     nextInBucket[u] = -1;
+    prevInBucket[u] = -1;
+    inBucket[u] = -1;
     if (settled[u]) continue;
     settled[u] = 1;
 
@@ -502,7 +529,7 @@ export function segmentForegroundFromRgba(
   }
   let fgCount = 0;
   for (let i = 0; i < n; i++) {
-    const isFg = !bgForced[i] && (cost[i] > threshold || fgProtected[i] === 1);
+    const isFg = !isTransparent[i] && !bgForced[i] && (cost[i] > threshold || fgProtected[i] === 1);
     if (isFg) {
       fgCount++;
       outRgba[i * 4 + 3] = 255;

@@ -987,6 +987,15 @@ void main(void) {
     tile.bottomPath = Tile.deserializePath(r);
     tile.rightPath = Tile.deserializePath(r);
 
+    if (
+      tile.topPath.length === 0 ||
+      tile.leftPath.length === 0 ||
+      tile.bottomPath.length === 0 ||
+      tile.rightPath.length === 0
+    ) {
+      throw new RangeError('Tile path cannot be empty');
+    }
+
     tile.topLeft = { x: Math.round(tile.topPath[0].x), y: Math.round(tile.topPath[0].y) };
     tile.topRight = { x: Math.round(tile.rightPath[0].x), y: Math.round(tile.rightPath[0].y) };
     tile.bottomRight = { x: Math.round(tile.bottomPath[0].x), y: Math.round(tile.bottomPath[0].y) };
@@ -1032,6 +1041,9 @@ void main(void) {
 
   private static deserializePath(r: BinaryReader): Point[] {
     const len = r.readInt32();
+    if (len < 0 || len > 100000) {
+      throw new RangeError(`Invalid tile path length: ${len}`);
+    }
     const path: Point[] = new Array(len);
     for (let i = 0; i < len; i++) {
       path[i] = { x: r.readFloat32(), y: r.readFloat32() };

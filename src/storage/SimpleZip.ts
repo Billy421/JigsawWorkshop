@@ -114,19 +114,70 @@ export function createZip(entries: ZipEntryInput[]): Uint8Array {
   return out;
 }
 
-async function inflateRaw(compressed: Uint8Array): Promise<Uint8Array> {
+export interface ParseZipOptions {
+  maxEntries?: number;
+  maxEntrySize?: number;
+  maxTotalSize?: number;
+}
+
+const DEFAULT_MAX_ENTRIES = 1024;
+const DEFAULT_MAX_ENTRY_SIZE = 100 * 1024 * 1024;
+const DEFAULT_MAX_TOTAL_SIZE = 150 * 1024 * 1024;
+
+function isSafeZipEntryName(name: string): boolean {
+  if (!name || name.includes('\0')) return false;
+  if (name.startsWith('/') || name.startsWith('\\')) return false;
+  if (/^[a-zA-Z]:/.test(name)) return false;
+  const parts = name.split(/[/\\]+/);
+  return !parts.some((p) => p === '..');
+}
+
+async function inflateRaw(compressed: Uint8Array, maxBytes: number): Promise<Uint8Array> {
   if (typeof DecompressionStream === 'undefined') {
     throw new Error('Komprimierte ZIP-Einträge werden von diesem Browser nicht unterstützt.');
   }
   const stream = new Blob([compressed as BufferSource])
     .stream()
     .pipeThrough(new DecompressionStream('deflate-raw'));
-  const buffer = await new Response(stream).arrayBuffer();
-  return new Uint8Array(buffer);
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel();
+        throw new Error('ZIP-Eintrag überschreitet die maximal zulässige Größe.');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 }
 
-export async function parseZip(input: ArrayBuffer | Uint8Array): Promise<Map<string, Uint8Array>> {
+export async function parseZip(
+  input: ArrayBuffer | Uint8Array,
+  options: ParseZipOptions = {}
+): Promise<Map<string, Uint8Array>> {
+  const maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
+  const maxEntrySize = options.maxEntrySize ?? DEFAULT_MAX_ENTRY_SIZE;
+  const maxTotalSize = options.maxTotalSize ?? DEFAULT_MAX_TOTAL_SIZE;
+
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  if (bytes.length < 22) {
+    throw new Error('Ungültige .jgwz-Datei (zu kurz).');
+  }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
   // Locate End of Central Directory (search backwards from end, up to 64KB comment)
@@ -134,8 +185,11 @@ export async function parseZip(input: ArrayBuffer | Uint8Array): Promise<Map<str
   let eocdPos = -1;
   for (let i = bytes.length - 22; i >= minPos; i--) {
     if (view.getUint32(i, true) === 0x06054b50) {
-      eocdPos = i;
-      break;
+      const commentLen = view.getUint16(i + 20, true);
+      if (i + 22 + commentLen === bytes.length) {
+        eocdPos = i;
+        break;
+      }
     }
   }
   if (eocdPos < 0) {
@@ -144,24 +198,54 @@ export async function parseZip(input: ArrayBuffer | Uint8Array): Promise<Map<str
 
   const entryCount = view.getUint16(eocdPos + 10, true);
   const centralOffset = view.getUint32(eocdPos + 16, true);
+  if (entryCount === 0xffff || centralOffset === 0xffffffff) {
+    throw new Error('ZIP64-Archive werden nicht unterstützt.');
+  }
+  if (entryCount > maxEntries) {
+    throw new Error(`ZIP-Archiv enthält zu viele Einträge (${entryCount} > ${maxEntries}).`);
+  }
+  if (centralOffset > eocdPos) {
+    throw new Error('Beschädigter ZIP-Verzeichnis-Offset.');
+  }
+
   const decoder = new TextDecoder();
   const result = new Map<string, Uint8Array>();
+  let totalDecompressed = 0;
 
   let pos = centralOffset;
   for (let i = 0; i < entryCount; i++) {
     if (pos + 46 > bytes.length || view.getUint32(pos, true) !== 0x02014b50) {
       throw new Error('Beschädigter ZIP-Verzeichniseintrag.');
     }
+    const flags = view.getUint16(pos + 8, true);
+    if ((flags & 1) !== 0) {
+      throw new Error('Verschlüsselte ZIP-Einträge werden nicht unterstützt.');
+    }
     const method = view.getUint16(pos + 10, true);
     const expectedCrc = view.getUint32(pos + 16, true);
     const compressedSize = view.getUint32(pos + 20, true);
+    const uncompressedSize = view.getUint32(pos + 24, true);
     const nameLen = view.getUint16(pos + 28, true);
     const extraLen = view.getUint16(pos + 30, true);
     const commentLen = view.getUint16(pos + 32, true);
     const localOffset = view.getUint32(pos + 42, true);
 
+    const centralEnd = pos + 46 + nameLen + extraLen + commentLen;
+    if (centralEnd > bytes.length) {
+      throw new Error('Beschädigter ZIP-Verzeichniseintrag (ungültige Länge).');
+    }
     const name = decoder.decode(bytes.subarray(pos + 46, pos + 46 + nameLen));
-    pos += 46 + nameLen + extraLen + commentLen;
+    pos = centralEnd;
+
+    if (!isSafeZipEntryName(name)) {
+      throw new Error(`Ungültiger Dateiname im ZIP-Archiv: "${name}".`);
+    }
+    if (uncompressedSize > maxEntrySize || totalDecompressed + uncompressedSize > maxTotalSize) {
+      throw new Error(`ZIP-Eintrag "${name}" überschreitet die maximal zulässige Größe.`);
+    }
+    if (method === 0 && compressedSize !== uncompressedSize) {
+      throw new Error(`Ungültige Dateigröße für unkomprimierten Eintrag "${name}".`);
+    }
 
     if (localOffset + 30 > bytes.length || view.getUint32(localOffset, true) !== 0x04034b50) {
       throw new Error(`Beschädigter ZIP-Header für Eintrag "${name}".`);
@@ -169,16 +253,29 @@ export async function parseZip(input: ArrayBuffer | Uint8Array): Promise<Map<str
     const localNameLen = view.getUint16(localOffset + 26, true);
     const localExtraLen = view.getUint16(localOffset + 28, true);
     const dataStart = localOffset + 30 + localNameLen + localExtraLen;
-    const rawSlice = bytes.subarray(dataStart, dataStart + compressedSize);
+    const dataEnd = dataStart + compressedSize;
+    if (dataStart < localOffset || dataEnd < dataStart || dataEnd > bytes.length) {
+      throw new Error(`Beschädigter ZIP-Datenbereich für Eintrag "${name}".`);
+    }
+    const rawSlice = bytes.subarray(dataStart, dataEnd);
 
     let data: Uint8Array;
     if (method === 0) {
+      if (compressedSize > maxEntrySize || totalDecompressed + compressedSize > maxTotalSize) {
+        throw new Error(`ZIP-Eintrag "${name}" überschreitet die maximal zulässige Größe.`);
+      }
       data = new Uint8Array(rawSlice);
     } else if (method === 8) {
-      data = await inflateRaw(rawSlice);
+      const remainingBudget = Math.min(maxEntrySize, maxTotalSize - totalDecompressed);
+      data = await inflateRaw(rawSlice, remainingBudget);
     } else {
       throw new Error(`Nicht unterstützte ZIP-Kompression (${method}) in "${name}".`);
     }
+
+    if (data.length > maxEntrySize || totalDecompressed + data.length > maxTotalSize) {
+      throw new Error(`ZIP-Eintrag "${name}" überschreitet die maximal zulässige Größe.`);
+    }
+    totalDecompressed += data.length;
 
     if (crc32(data) !== expectedCrc) {
       throw new Error(`Prüfsummenfehler in "${name}".`);

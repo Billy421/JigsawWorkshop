@@ -446,9 +446,6 @@ function sampleSvgArc(
 }
 
 function parseSvgPathData(d: string): Point[][] {
-  const tokens = d.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g);
-  if (!tokens) return [];
-
   const contours: Point[][] = [];
   let current: Point[] = [];
   let cx = 0;
@@ -457,16 +454,67 @@ function parseSvgPathData(d: string): Point[][] {
   let sy = 0;
   let prevCtrl: Point | null = null;
   let prevCmd = '';
-  let idx = 0;
+  let pos = 0;
+  const len = d.length;
+  const numRe = /[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/y;
 
-  const nextNum = (): number => parseFloat(tokens[idx++] ?? '0');
-  const hasNum = (): boolean => idx < tokens.length && !/^[a-zA-Z]$/.test(tokens[idx]);
+  const skipSep = (): void => {
+    while (pos < len) {
+      const ch = d.charCodeAt(pos);
+      if (ch === 32 || ch === 9 || ch === 10 || ch === 13 || ch === 44) {
+        pos++;
+      } else {
+        break;
+      }
+    }
+  };
 
-  while (idx < tokens.length) {
-    let cmd = tokens[idx++];
-    if (!/^[a-zA-Z]$/.test(cmd)) {
-      idx--;
+  const isLetter = (ch: string): boolean => /^[a-zA-Z]$/.test(ch);
+
+  const hasNumber = (): boolean => {
+    skipSep();
+    if (pos >= len) return false;
+    const ch = d.charCodeAt(pos);
+    return (ch >= 48 && ch <= 57) || ch === 45 || ch === 43 || ch === 46;
+  };
+
+  const readNumber = (): number => {
+    skipSep();
+    if (pos >= len) return NaN;
+    numRe.lastIndex = pos;
+    const m = numRe.exec(d);
+    if (!m) return NaN;
+    pos = numRe.lastIndex;
+    return parseFloat(m[0]);
+  };
+
+  const readFlag = (): number => {
+    skipSep();
+    if (pos >= len) return NaN;
+    const ch = d[pos];
+    if (ch === '0' || ch === '1') {
+      pos++;
+      return ch === '1' ? 1 : 0;
+    }
+    return NaN;
+  };
+
+  while (pos < len) {
+    skipSep();
+    if (pos >= len) break;
+
+    let cmd = '';
+    const ch = d[pos];
+    if (isLetter(ch)) {
+      cmd = ch;
+      pos++;
+    } else if (prevCmd && prevCmd.toUpperCase() !== 'Z' && hasNumber()) {
       cmd = prevCmd === 'M' ? 'L' : prevCmd === 'm' ? 'l' : prevCmd;
+    } else {
+      // Skip unexpected/malformed character so pos always advances
+      pos++;
+      prevCmd = '';
+      continue;
     }
 
     const rel = cmd === cmd.toLowerCase();
@@ -484,8 +532,14 @@ function parseSvgPathData(d: string): Point[][] {
 
     if (upper === 'M') {
       if (current.length >= 3) contours.push(current);
-      const x = nextNum() + (rel ? cx : 0);
-      const y = nextNum() + (rel ? cy : 0);
+      const nx = readNumber();
+      const ny = readNumber();
+      if (!Number.isFinite(nx) || !Number.isFinite(ny)) {
+        prevCmd = '';
+        continue;
+      }
+      const x = nx + (rel ? cx : 0);
+      const y = ny + (rel ? cy : 0);
       cx = x;
       cy = y;
       sx = x;
@@ -493,9 +547,12 @@ function parseSvgPathData(d: string): Point[][] {
       current = [{ x, y }];
       prevCtrl = null;
       prevCmd = cmd;
-      while (hasNum()) {
-        const lx = nextNum() + (rel ? cx : 0);
-        const ly = nextNum() + (rel ? cy : 0);
+      while (hasNumber()) {
+        const rx = readNumber();
+        const ry = readNumber();
+        if (!Number.isFinite(rx) || !Number.isFinite(ry)) break;
+        const lx = rx + (rel ? cx : 0);
+        const ly = ry + (rel ? cy : 0);
         cx = lx;
         cy = ly;
         current.push({ x: lx, y: ly });
@@ -504,85 +561,118 @@ function parseSvgPathData(d: string): Point[][] {
       continue;
     }
 
+    let validCmd = true;
     do {
       if (upper === 'L') {
-        cx = nextNum() + (rel ? cx : 0);
-        cy = nextNum() + (rel ? cy : 0);
+        const rx = readNumber();
+        const ry = readNumber();
+        if (!Number.isFinite(rx) || !Number.isFinite(ry)) break;
+        cx = rx + (rel ? cx : 0);
+        cy = ry + (rel ? cy : 0);
         current.push({ x: cx, y: cy });
         prevCtrl = null;
       } else if (upper === 'H') {
-        cx = nextNum() + (rel ? cx : 0);
+        const rx = readNumber();
+        if (!Number.isFinite(rx)) break;
+        cx = rx + (rel ? cx : 0);
         current.push({ x: cx, y: cy });
         prevCtrl = null;
       } else if (upper === 'V') {
-        cy = nextNum() + (rel ? cy : 0);
+        const ry = readNumber();
+        if (!Number.isFinite(ry)) break;
+        cy = ry + (rel ? cy : 0);
         current.push({ x: cx, y: cy });
         prevCtrl = null;
       } else if (upper === 'C') {
-        const x1 = nextNum() + (rel ? cx : 0);
-        const y1 = nextNum() + (rel ? cy : 0);
-        const x2 = nextNum() + (rel ? cx : 0);
-        const y2 = nextNum() + (rel ? cy : 0);
-        const x = nextNum() + (rel ? cx : 0);
-        const y = nextNum() + (rel ? cy : 0);
+        const rx1 = readNumber(), ry1 = readNumber();
+        const rx2 = readNumber(), ry2 = readNumber();
+        const rx = readNumber(), ry = readNumber();
+        if (
+          !Number.isFinite(rx1) || !Number.isFinite(ry1) ||
+          !Number.isFinite(rx2) || !Number.isFinite(ry2) ||
+          !Number.isFinite(rx) || !Number.isFinite(ry)
+        ) break;
+        const x1 = rx1 + (rel ? cx : 0);
+        const y1 = ry1 + (rel ? cy : 0);
+        const x2 = rx2 + (rel ? cx : 0);
+        const y2 = ry2 + (rel ? cy : 0);
+        const x = rx + (rel ? cx : 0);
+        const y = ry + (rel ? cy : 0);
         current.push(...sampleCubic({ x: cx, y: cy }, { x: x1, y: y1 }, { x: x2, y: y2 }, { x, y }));
         prevCtrl = { x: x2, y: y2 };
         cx = x;
         cy = y;
       } else if (upper === 'S') {
+        const rx2 = readNumber(), ry2 = readNumber();
+        const rx = readNumber(), ry = readNumber();
+        if (!Number.isFinite(rx2) || !Number.isFinite(ry2) || !Number.isFinite(rx) || !Number.isFinite(ry)) break;
         const ref: Point =
           prevCmd.toUpperCase() === 'C' || prevCmd.toUpperCase() === 'S'
             ? prevCtrl ?? { x: cx, y: cy }
             : { x: cx, y: cy };
         const x1 = 2 * cx - ref.x;
         const y1 = 2 * cy - ref.y;
-        const x2 = nextNum() + (rel ? cx : 0);
-        const y2 = nextNum() + (rel ? cy : 0);
-        const x = nextNum() + (rel ? cx : 0);
-        const y = nextNum() + (rel ? cy : 0);
+        const x2 = rx2 + (rel ? cx : 0);
+        const y2 = ry2 + (rel ? cy : 0);
+        const x = rx + (rel ? cx : 0);
+        const y = ry + (rel ? cy : 0);
         current.push(...sampleCubic({ x: cx, y: cy }, { x: x1, y: y1 }, { x: x2, y: y2 }, { x, y }));
         prevCtrl = { x: x2, y: y2 };
         cx = x;
         cy = y;
       } else if (upper === 'Q') {
-        const x1 = nextNum() + (rel ? cx : 0);
-        const y1 = nextNum() + (rel ? cy : 0);
-        const x = nextNum() + (rel ? cx : 0);
-        const y = nextNum() + (rel ? cy : 0);
+        const rx1 = readNumber(), ry1 = readNumber();
+        const rx = readNumber(), ry = readNumber();
+        if (!Number.isFinite(rx1) || !Number.isFinite(ry1) || !Number.isFinite(rx) || !Number.isFinite(ry)) break;
+        const x1 = rx1 + (rel ? cx : 0);
+        const y1 = ry1 + (rel ? cy : 0);
+        const x = rx + (rel ? cx : 0);
+        const y = ry + (rel ? cy : 0);
         current.push(...sampleQuad({ x: cx, y: cy }, { x: x1, y: y1 }, { x, y }));
         prevCtrl = { x: x1, y: y1 };
         cx = x;
         cy = y;
       } else if (upper === 'T') {
+        const rx = readNumber(), ry = readNumber();
+        if (!Number.isFinite(rx) || !Number.isFinite(ry)) break;
         const ref: Point =
           prevCmd.toUpperCase() === 'Q' || prevCmd.toUpperCase() === 'T'
             ? prevCtrl ?? { x: cx, y: cy }
             : { x: cx, y: cy };
         const x1 = 2 * cx - ref.x;
         const y1 = 2 * cy - ref.y;
-        const x = nextNum() + (rel ? cx : 0);
-        const y = nextNum() + (rel ? cy : 0);
+        const x = rx + (rel ? cx : 0);
+        const y = ry + (rel ? cy : 0);
         current.push(...sampleQuad({ x: cx, y: cy }, { x: x1, y: y1 }, { x, y }));
         prevCtrl = { x: x1, y: y1 };
         cx = x;
         cy = y;
       } else if (upper === 'A') {
-        const rx = nextNum();
-        const ry = nextNum();
-        const rot = nextNum();
-        const large = nextNum();
-        const sweep = nextNum();
-        const x = nextNum() + (rel ? cx : 0);
-        const y = nextNum() + (rel ? cy : 0);
+        const rx = readNumber();
+        const ry = readNumber();
+        const rot = readNumber();
+        const large = readFlag();
+        const sweep = readFlag();
+        const rEndX = readNumber();
+        const rEndY = readNumber();
+        if (
+          !Number.isFinite(rx) || !Number.isFinite(ry) || !Number.isFinite(rot) ||
+          !Number.isFinite(large) || !Number.isFinite(sweep) ||
+          !Number.isFinite(rEndX) || !Number.isFinite(rEndY)
+        ) break;
+        const x = rEndX + (rel ? cx : 0);
+        const y = rEndY + (rel ? cy : 0);
         current.push(...sampleSvgArc({ x: cx, y: cy }, rx, ry, rot, large, sweep, { x, y }));
         cx = x;
         cy = y;
         prevCtrl = null;
       } else {
+        validCmd = false;
+        prevCmd = '';
         break;
       }
       prevCmd = cmd;
-    } while (hasNum());
+    } while (validCmd && hasNumber());
   }
 
   if (current.length >= 3) contours.push(current);
@@ -610,7 +700,9 @@ function extractSvgElements(svgText: string): SimpleSvgTag[] {
     if (doc.querySelector('parsererror')) {
       throw new Error('Ungültige SVG-Datei.');
     }
-    const els = Array.from(doc.querySelectorAll('path, polygon, polyline, rect, circle, ellipse'));
+    const els = Array.from(doc.querySelectorAll('path, polygon, polyline, rect, circle, ellipse')).filter(
+      (el) => !el.closest('defs, clipPath, mask, symbol, pattern')
+    );
     return els.map((el) => {
       const attrs: Record<string, string> = {};
       for (let i = 0; i < el.attributes.length; i++) {
@@ -622,10 +714,13 @@ function extractSvgElements(svgText: string): SimpleSvgTag[] {
   }
 
   // Fallback for Node test environments without DOMParser
+  const sanitized = svgText
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<(defs|clipPath|mask|symbol|pattern)\b[\s\S]*?<\/\1>/gi, '');
   const tags: SimpleSvgTag[] = [];
   const tagRe = /<(path|polygon|polyline|rect|circle|ellipse)\b([^>]*?)\/?>/gi;
   let m: RegExpExecArray | null;
-  while ((m = tagRe.exec(svgText)) !== null) {
+  while ((m = tagRe.exec(sanitized)) !== null) {
     const attrs: Record<string, string> = {};
     const attrRe = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
     let am: RegExpExecArray | null;

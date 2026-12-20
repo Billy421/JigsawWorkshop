@@ -1516,3 +1516,68 @@ test('buildSamResultFromMask thresholds float logits by tolerance and handles bi
   assert.equal(binRes.rgba[2 * 4 + 3], 0);
   assert.equal(binRes.rgba[3 * 4 + 3], 255);
 });
+
+test('parseSvgOutline handles malformed paths, compact arc flags, and ignores defs/clipPath/comments', () => {
+  // Malformed paths must terminate cleanly instead of hanging
+  assert.throws(() => parseSvgOutline('<svg><path d="10 20 30 40"/></svg>'));
+  const trailingAfterZ = parseSvgOutline('<svg><path d="M 0 0 L 100 0 L 100 100 L 0 100 Z 50 50 X 9"/></svg>');
+  assert.ok(trailingAfterZ.points.length >= 3);
+
+  // Compact SVG arc flags (0150 => largeArc=0, sweep=1, x=50)
+  const arcRes = parseSvgOutline(
+    '<svg><path d="M 0 50 A 50 50 0 0150 0 A 50 50 0 01100 50 A 50 50 0 0150 100 A 50 50 0 010 50 Z"/></svg>'
+  );
+  assert.ok(arcRes.points.length >= 16);
+  assert.ok(Math.abs(arcRes.aspect - 1) < 0.15, `expected circular aspect ~1, got ${arcRes.aspect}`);
+
+  // Shapes inside XML comments and <defs>/<clipPath> must be ignored in favor of real silhouette
+  const defsSvg = `
+    <svg>
+      <!-- <rect x="0" y="0" width="1000" height="1000"/> -->
+      <defs>
+        <clipPath id="c"><rect x="0" y="0" width="900" height="900"/></clipPath>
+      </defs>
+      <rect x="0" y="0" width="100" height="50"/>
+    </svg>
+  `;
+  const defsRes = parseSvgOutline(defsSvg);
+  assert.ok(Math.abs(defsRes.aspect - 2) < 0.05, `expected aspect 2 from real rect, got ${defsRes.aspect}`);
+});
+
+test('ForegroundSegmenter keeps sparse transparent pixels transparent and handles border bg seed decrease-key', () => {
+  const w = 64;
+  const h = 64;
+  const rgbaBuf = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      const inSubject = Math.hypot(x - 32, y - 32) <= 18;
+      if (inSubject) {
+        rgbaBuf[idx] = 220;
+        rgbaBuf[idx + 1] = 80;
+        rgbaBuf[idx + 2] = 40;
+      } else {
+        rgbaBuf[idx] = 40;
+        rgbaBuf[idx + 1] = 110;
+        rgbaBuf[idx + 2] = 190;
+      }
+      rgbaBuf[idx + 3] = 255;
+    }
+  }
+  // Mark 4 pixels (< 0.1% << 3%) as transparent inside the subject
+  for (const [tx, ty] of [[32, 32], [33, 32], [32, 33], [33, 33]]) {
+    rgbaBuf[(ty * w + tx) * 4 + 3] = 0;
+  }
+
+  // Add an explicit bg seed right on the border pixel (triggers decrease-key on an already-bucketed pixel)
+  const seg = segmentForegroundFromRgba(rgbaBuf, w, h, {
+    tolerance: 0.45,
+    seeds: [{ x: 0, y: 0, kind: 'bg' }],
+  });
+  for (const [tx, ty] of [[32, 32], [33, 32], [32, 33], [33, 33]]) {
+    assert.equal(seg.rgba[(ty * w + tx) * 4 + 3], 0, 'sparse transparent pixel must remain transparent');
+  }
+  assert.ok(seg.foregroundRatio > 0.15 && seg.foregroundRatio < 0.65);
+  // Corner border pixels must remain background (alpha = 0)
+  assert.equal(seg.rgba[((h - 1) * w + (w - 1)) * 4 + 3], 0);
+});

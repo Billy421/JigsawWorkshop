@@ -27,7 +27,7 @@ export interface PuzzleRepository {
   getImage(imageId: string): Promise<StoredImage | null>;
   findImageByFileName(fileName: string): Promise<StoredImage | null>;
   listImages(): Promise<StoredImageSummary[]>;
-  deleteImage(imageId: string, force?: boolean): Promise<{ deleted: boolean; inUseCount: number }>;
+  deleteImage(imageId: string, force?: boolean): Promise<{ deleted: boolean; inUseCount: number; deletedPuzzleIds: string[] }>;
 
   savePuzzle(meta: StoredPuzzleMeta, state: StoredPuzzleState): Promise<void>;
   /**
@@ -242,26 +242,36 @@ export class IndexedDbPuzzleRepository implements PuzzleRepository {
       .sort((a, b) => b.createdAt - a.createdAt);
   }
 
-  public async deleteImage(imageId: string, force = false): Promise<{ deleted: boolean; inUseCount: number }> {
+  public async deleteImage(imageId: string, force = false): Promise<{ deleted: boolean; inUseCount: number; deletedPuzzleIds: string[] }> {
     const db = await this.openDb();
-    const tx = db.transaction([STORE_IMAGES, STORE_PUZZLES, STORE_STATES], 'readwrite');
+    const tx = db.transaction([STORE_IMAGES, STORE_PUZZLES, STORE_STATES, STORE_META], 'readwrite');
     const puzzleStore = tx.objectStore(STORE_PUZZLES);
     const stateStore = tx.objectStore(STORE_STATES);
-    const allPuzzles = await reqToPromise<StoredPuzzleMeta[]>(puzzleStore.getAll());
-    const referencing = allPuzzles.filter((p) => p.imageId === imageId);
+    const metaStore = tx.objectStore(STORE_META);
+    const referencing = await reqToPromise<StoredPuzzleMeta[]>(puzzleStore.index('imageId').getAll(imageId));
 
     if (referencing.length > 0 && !force) {
       await txDone(tx);
-      return { deleted: false, inUseCount: referencing.length };
+      return { deleted: false, inUseCount: referencing.length, deletedPuzzleIds: [] };
     }
 
+    const deletedPuzzleIds = referencing.map((p) => p.id);
     for (const p of referencing) {
       puzzleStore.delete(p.id);
       stateStore.delete(p.id);
     }
     tx.objectStore(STORE_IMAGES).delete(imageId);
+
+    if (deletedPuzzleIds.length > 0) {
+      const deletedSet = new Set(deletedPuzzleIds);
+      const last = await reqToPromise<{ key: string; value: string } | undefined>(metaStore.get(META_LAST_PUZZLE));
+      if (last?.value && deletedSet.has(last.value)) {
+        metaStore.delete(META_LAST_PUZZLE);
+      }
+    }
+
     await txDone(tx);
-    return { deleted: true, inUseCount: referencing.length };
+    return { deleted: true, inUseCount: referencing.length, deletedPuzzleIds };
   }
 
   public async savePuzzle(meta: StoredPuzzleMeta, state: StoredPuzzleState): Promise<void> {
@@ -391,9 +401,8 @@ export class IndexedDbPuzzleRepository implements PuzzleRepository {
     tx.objectStore(STORE_STATES).delete(puzzleId);
 
     if (meta && cleanupUnusedImage) {
-      const remaining = await reqToPromise<StoredPuzzleMeta[]>(puzzleStore.getAll());
-      const stillUsed = remaining.some((p) => p.imageId === meta.imageId);
-      if (!stillUsed) {
+      const remainingCount = await reqToPromise<number>(puzzleStore.index('imageId').count(meta.imageId));
+      if (remainingCount === 0) {
         tx.objectStore(STORE_IMAGES).delete(meta.imageId);
       }
     }

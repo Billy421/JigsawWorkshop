@@ -65,10 +65,11 @@ export function serializeJgw(jigsaw: Jigsaw): Uint8Array {
   while (topLeft.top) topLeft = topLeft.top;
   while (topLeft.left) topLeft = topLeft.left;
 
+  const isWoodFinish = allTiles.length > 0 && allTiles[0].isWoodFinish;
   const estimatedBytes = Math.max(65536, jigsaw.nx * jigsaw.ny * 1024);
   const w = new BinaryWriter(estimatedBytes);
   w.writeString('Version');
-  w.writeInt32(1);
+  w.writeInt32(isWoodFinish ? 4 : 1);
   w.writeString(jigsaw.pictureName);
   w.writeInt32(jigsaw.nx);
   w.writeInt32(jigsaw.ny);
@@ -82,6 +83,9 @@ export function serializeJgw(jigsaw: Jigsaw): Uint8Array {
   w.writeFloat32(m.m22);
   w.writeFloat32(m.dx);
   w.writeFloat32(m.dy);
+  if (isWoodFinish) {
+    w.writeBool(true);
+  }
 
   let firstInRow: Tile | null = topLeft;
   while (firstInRow) {
@@ -122,11 +126,23 @@ export function deserializeJgwData(
   if (versionString === 'Version') {
     version = r.readInt32();
   }
+  if (version < 0 || version > 4) {
+    throw new Error(`Unsupported .jgw version: ${version}`);
+  }
   const pictureName = version === 0 ? versionString : r.readString();
   const nx = r.readInt32();
   const ny = r.readInt32();
   const width = r.readInt32();
   const height = r.readInt32();
+  if (version === 2 || version === 3) {
+    if (nx < 0 || ny < 0 || nx > 10000 || ny > 10000) {
+      throw new RangeError(`Invalid graph grid dimensions: ${nx}x${ny}`);
+    }
+  } else {
+    if (nx <= 0 || ny <= 0 || nx * ny > 100000) {
+      throw new RangeError(`Invalid grid dimensions: ${nx}x${ny}`);
+    }
+  }
   if (version === 0) {
     r.readByte();
     r.readByte();
@@ -168,8 +184,21 @@ export function deserializeJgwData(
       const edges = tile.edges!;
       for (let j = 0; j < edges.length; j++) {
         const ref = edgeRefs[j];
-        edges[j].neighbor = ref.neighborIndex >= 0 ? loaded[ref.neighborIndex].tile : null;
-        edges[j].neighborEdgeIndex = ref.neighborEdgeIndex >= 0 ? ref.neighborEdgeIndex : undefined;
+        if (ref.neighborIndex < -1 || ref.neighborIndex >= tileCount) {
+          throw new RangeError(`Invalid neighbor tile index: ${ref.neighborIndex}`);
+        }
+        if (ref.neighborIndex >= 0) {
+          const neighborTile = loaded[ref.neighborIndex].tile;
+          const neighborEdgeCount = neighborTile.edges?.length ?? 0;
+          if (ref.neighborEdgeIndex < -1 || ref.neighborEdgeIndex >= neighborEdgeCount) {
+            throw new RangeError(`Invalid neighbor edge index: ${ref.neighborEdgeIndex}`);
+          }
+          edges[j].neighbor = neighborTile;
+          edges[j].neighborEdgeIndex = ref.neighborEdgeIndex >= 0 ? ref.neighborEdgeIndex : undefined;
+        } else {
+          edges[j].neighbor = null;
+          edges[j].neighborEdgeIndex = undefined;
+        }
       }
       tile.triangulate();
     }
@@ -186,9 +215,12 @@ export function deserializeJgwData(
       }
     }
   } else {
+    const isWoodFinish = version === 4 ? r.readBool() : false;
     const tiles: Tile[] = [];
     for (let i = 0; i < nx * ny; i++) {
-      tiles.push(Tile.deserialize(r, groups, ensureBox, () => new TileGroup()));
+      const tile = Tile.deserialize(r, groups, ensureBox, () => new TileGroup());
+      tile.isWoodFinish = isWoodFinish;
+      tiles.push(tile);
     }
 
     for (let t = 0; t < tiles.length; t++) {

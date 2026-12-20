@@ -57,6 +57,7 @@ import {
   prepareImageForStorage,
   sanitizeFileName,
 } from '../storage/ImageUtils';
+import { isSafeHttpUrl } from '../storage/PuzzleBundle';
 import { PuzzleRepository } from '../storage/PuzzleRepository';
 import { ImageAttribution, StoredImage } from '../storage/types';
 import {
@@ -2287,15 +2288,16 @@ export class NewPuzzleModal {
     text.textContent = parts.join(' · ') || 'Quelle: ' + attr.provider;
     this.attributionInfo.appendChild(text);
 
+    const hasSafeSourceUrl = isSafeHttpUrl(attr.sourceUrl);
     const hasLargerOriginal = Boolean(
       attr.provider === 'pixabay' &&
-        attr.sourceUrl &&
+        hasSafeSourceUrl &&
         attr.originalWidth &&
         attr.originalHeight &&
         (stored.width < attr.originalWidth || stored.height < attr.originalHeight)
     );
 
-    if (attr.sourceUrl) {
+    if (hasSafeSourceUrl && attr.sourceUrl) {
       const link = document.createElement('a');
       link.href = attr.sourceUrl;
       link.target = '_blank';
