@@ -43,6 +43,13 @@ export function computeGroupDepthSlot(groupIndex: number, totalGroups: number): 
  */
 export class JigsawRenderer {
   private _imageTexture: Texture | null = null;
+  private _atlasGl: WebGL2RenderingContext | null = null;
+  private _atlasTriVbo: WebGLBuffer | null = null;
+  private _atlasTriVao: WebGLVertexArrayObject | null = null;
+  private _atlasDcVbo: WebGLBuffer | null = null;
+  private _atlasDcVao: WebGLVertexArrayObject | null = null;
+  private _atlasCeVbo: WebGLBuffer | null = null;
+  private _atlasCeVao: WebGLVertexArrayObject | null = null;
   private readonly _batchTiles: Tile[] = [];
   private readonly _batchDepths: number[] = [];
   private readonly _batchRimDepths: number[] = [];
@@ -61,12 +68,131 @@ export class JigsawRenderer {
 
   public getImageTexture(gl: WebGL2RenderingContext): Texture {
     if (!this._imageTexture || this._imageTexture.gl !== gl) {
-      this._imageTexture = new Texture(gl, this.jigsaw.image);
+      if (this._imageTexture) this._imageTexture.dispose();
+      const source = this.jigsaw.image ?? this.jigsaw.getPreviewImage();
+      if (!source) {
+        throw new Error('Puzzle image source is unavailable');
+      }
+      this._imageTexture = new Texture(gl, source);
+      if (this.jigsaw.image) {
+        this.jigsaw.releaseFullImage();
+      }
     }
     return this._imageTexture;
   }
 
+  public ensureTileAtlas(gl: WebGL2RenderingContext): void {
+    if (this._atlasGl === gl) return;
+    this.disposeTileAtlas();
+
+    const tiles = this.jigsaw.getAllTiles();
+    if (tiles.length === 0) {
+      this._atlasGl = gl;
+      return;
+    }
+
+    const triChunks: Float32Array[] = new Array(tiles.length);
+    const dcChunks: Float32Array[] = new Array(tiles.length);
+    const ceChunks: Float32Array[] = new Array(tiles.length);
+    const ceKeys: string[] = new Array(tiles.length);
+
+    let totalTriFloats = 0;
+    let totalDcFloats = 0;
+    let totalCeFloats = 0;
+
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      const tri = t.buildTriangleVertexData();
+      const dc = t.buildDieCutVertexData();
+      const ce = t.buildCutEdgeVertexData();
+      triChunks[i] = tri;
+      dcChunks[i] = dc;
+      ceChunks[i] = ce;
+      ceKeys[i] = t.outlineKey();
+      totalTriFloats += tri.length;
+      totalDcFloats += dc.length;
+      totalCeFloats += ce.length;
+    }
+
+    const uploadAtlas = (
+      chunks: Float32Array[],
+      totalFloats: number,
+      createVao: (g: WebGL2RenderingContext, vbo: WebGLBuffer) => WebGLVertexArrayObject
+    ): { vbo: WebGLBuffer | null; vao: WebGLVertexArrayObject | null } => {
+      if (totalFloats === 0) return { vbo: null, vao: null };
+      const packed = new Float32Array(totalFloats);
+      let off = 0;
+      for (let i = 0; i < chunks.length; i++) {
+        const c = chunks[i];
+        if (c.length === 0) continue;
+        packed.set(c, off);
+        off += c.length;
+      }
+      const vbo = gl.createBuffer()!;
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, packed, gl.STATIC_DRAW);
+      const vao = createVao(gl, vbo);
+      return { vbo, vao };
+    };
+
+    const triAtlas = uploadAtlas(triChunks, totalTriFloats, PrimitiveRenderer.createTriangleVao);
+    const dcAtlas = uploadAtlas(dcChunks, totalDcFloats, PrimitiveRenderer.createDieCutVao);
+    const ceAtlas = uploadAtlas(ceChunks, totalCeFloats, PrimitiveRenderer.createCutEdgeVao);
+
+    this._atlasGl = gl;
+    this._atlasTriVbo = triAtlas.vbo;
+    this._atlasTriVao = triAtlas.vao;
+    this._atlasDcVbo = dcAtlas.vbo;
+    this._atlasDcVao = dcAtlas.vao;
+    this._atlasCeVbo = ceAtlas.vbo;
+    this._atlasCeVao = ceAtlas.vao;
+
+    let triFirst = 0;
+    let dcFirst = 0;
+    let ceFirst = 0;
+    for (let i = 0; i < tiles.length; i++) {
+      const triCount = triChunks[i].length / 2;
+      const dcCount = dcChunks[i].length / 6;
+      const ceCount = ceChunks[i].length / 5;
+      tiles[i].attachSharedBuffers(
+        gl,
+        triAtlas.vao,
+        triFirst,
+        triCount,
+        dcAtlas.vao,
+        dcFirst,
+        dcCount,
+        ceAtlas.vao,
+        ceFirst,
+        ceCount,
+        ceKeys[i]
+      );
+      triFirst += triCount;
+      dcFirst += dcCount;
+      ceFirst += ceCount;
+    }
+  }
+
+  private disposeTileAtlas(): void {
+    if (this._atlasGl) {
+      if (this._atlasTriVao) this._atlasGl.deleteVertexArray(this._atlasTriVao);
+      if (this._atlasTriVbo) this._atlasGl.deleteBuffer(this._atlasTriVbo);
+      if (this._atlasDcVao) this._atlasGl.deleteVertexArray(this._atlasDcVao);
+      if (this._atlasDcVbo) this._atlasGl.deleteBuffer(this._atlasDcVbo);
+      if (this._atlasCeVao) this._atlasGl.deleteVertexArray(this._atlasCeVao);
+      if (this._atlasCeVbo) this._atlasGl.deleteBuffer(this._atlasCeVbo);
+    }
+    this._atlasGl = null;
+    this._atlasTriVao = null;
+    this._atlasTriVbo = null;
+    this._atlasDcVao = null;
+    this._atlasDcVbo = null;
+    this._atlasCeVao = null;
+    this._atlasCeVbo = null;
+  }
+
   public dispose(): void {
+    this.disposeTileAtlas();
     if (this._imageTexture) {
       this._imageTexture.dispose();
       this._imageTexture = null;
@@ -95,8 +221,8 @@ export class JigsawRenderer {
         if (!this._outlineBuilt) {
           this._outlineBuilt = true;
           const tris = triangulatePolygon(outline);
-          const iw = this.jigsaw.image.width || 1;
-          const ih = this.jigsaw.image.height || 1;
+          const iw = this.jigsaw.imageWidth || 1;
+          const ih = this.jigsaw.imageHeight || 1;
           const mesh = new Float32Array(tris.length * 3 * 4);
           let idx = 0;
           for (const t of tris) {
@@ -136,7 +262,7 @@ export class JigsawRenderer {
       } else {
         const w = this.jigsaw.nx * this.jigsaw.width;
         const h = this.jigsaw.ny * this.jigsaw.height;
-        texture.draw(context, 0, 0, w, h, 0, w / this.jigsaw.image.width, 0, h / this.jigsaw.image.height, alpha);
+        texture.draw(context, 0, 0, w, h, 0, w / (this.jigsaw.imageWidth || 1), 0, h / (this.jigsaw.imageHeight || 1), alpha);
       }
     }
 
@@ -164,6 +290,7 @@ export class JigsawRenderer {
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
     const texture = this.getImageTexture(gl);
+    this.ensureTileAtlas(gl);
 
     if (Settings.instance.contactShadows) {
       const shadowTiles = this._shadowTiles;
@@ -212,6 +339,7 @@ export class JigsawRenderer {
   ): void {
     const gl = context.gl;
     const texture = this.getImageTexture(gl);
+    this.ensureTileAtlas(gl);
 
     // Lifted box on top of static scene (with lifted shadow and lift transform)
     if (liftedBox && liftedBox.tileGroups.length > 0) {

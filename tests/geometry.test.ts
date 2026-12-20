@@ -25,7 +25,7 @@ import { PUZZLE_SHAPES, parseSvgOutline } from '../src/core/PuzzleShapes';
 import { detectTransparencyFromRgba, extractAlphaOutlineFromRgba } from '../src/core/AlphaContour';
 import { featherAlphaMask, segmentForegroundFromRgba } from '../src/core/ForegroundSegmenter';
 import { segmentForegroundGrabCut } from '../src/core/GrabCutSegmenter';
-import { buildSamResultFromMask, extractSamPromptPoints } from '../src/core/SamSegmenter';
+import { SamSegmenter, buildSamResultFromMask, extractSamPromptPoints } from '../src/core/SamSegmenter';
 import {
   deleteContourVertex,
   findNearestContourEdge,
@@ -1658,4 +1658,39 @@ test('TilePathMethod.deserializeXml parses built-in presets, round-trips all cla
   assert.equal(hostileWoodcut._flatChance, 1);
   assert.equal(hostileWoodcut._doubleChance, 0);
   assert.equal(hostileWoodcut._interpolations, 16);
+});
+
+test('SamSegmenter.clearImageCache and disposeModel dispose cached tensors and model instance', async () => {
+  const seg = new SamSegmenter();
+  let embeddingDisposed = 0;
+  let modelDisposed = 0;
+
+  const segPriv = seg as unknown as {
+    cachedEmbedding: {
+      imageKey: number;
+      originalSizes: unknown;
+      reshapedInputSizes: unknown;
+      embeddings: Record<string, unknown>;
+    } | null;
+    modelPromise: Promise<{ model: { dispose: () => Promise<void> }; processor: unknown; backend: 'wasm' }> | null;
+  };
+  segPriv.cachedEmbedding = {
+    imageKey: 1,
+    originalSizes: [],
+    reshapedInputSizes: [],
+    embeddings: {
+      image_embeddings: { dispose: () => { embeddingDisposed++; } },
+    },
+  };
+  segPriv.modelPromise = Promise.resolve({
+    model: { dispose: async () => { modelDisposed++; } },
+    processor: {},
+    backend: 'wasm',
+  });
+
+  await seg.disposeModel();
+  assert.equal(embeddingDisposed, 1);
+  assert.equal(modelDisposed, 1);
+  assert.equal(segPriv.cachedEmbedding, null);
+  assert.equal(segPriv.modelPromise, null);
 });

@@ -1,6 +1,6 @@
 import { BinaryReader, BinaryWriter } from './BinaryIO';
 import { Box, DEFAULT_BOX_COUNT, MAX_BOX_COUNT } from './Box';
-import type { Jigsaw, JigsawInitData } from './Jigsaw';
+import type { Jigsaw, JigsawInitData, PuzzleImageSource } from './Jigsaw';
 import { GraphTileEdgeRef, Tile } from './Tile';
 import { TileGroup } from './TileGroup';
 import { Matrix2D, Point } from './types';
@@ -118,7 +118,7 @@ export function peekJgwPictureName(buffer: ArrayBuffer): string | null {
 export function deserializeJgwData(
   filename: string,
   buffer: ArrayBuffer,
-  image: HTMLCanvasElement
+  image: PuzzleImageSource
 ): { data: JigsawInitData; expectedPictureName: string } {
   const r = new BinaryReader(buffer);
   let version = 0;

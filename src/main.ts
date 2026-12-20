@@ -6,7 +6,7 @@ import {
 } from './core/Background';
 import { Bounds } from './core/Bounds';
 import { Box, DEFAULT_BOX_COUNT, getBoxLabel, MAX_BOX_COUNT, parseBoxKey } from './core/Box';
-import { Jigsaw, JigsawStateSnapshot, resizeImageIfTooBig } from './core/Jigsaw';
+import { Jigsaw, JigsawStateSnapshot, PuzzleImageSource, resizeImageIfTooBig } from './core/Jigsaw';
 import { Settings } from './core/Settings';
 import { Sound } from './core/Sound';
 import { Tile } from './core/Tile';
@@ -112,7 +112,9 @@ class JigsawApp {
   private canvasCssHeight = 0;
 
   // Offscreen FBO cache for static scene while dragging a piece
+  private static readonly SCENE_CACHE_IDLE_MS = 5_000;
   private readonly sceneCache = new SceneCache();
+  private sceneCacheIdleTimer: number | undefined;
   private readonly groupCacheIds = new WeakMap<TileGroup, number>();
   private nextGroupCacheId = 1;
 
@@ -218,7 +220,7 @@ class JigsawApp {
         this.invalidateSceneCache();
         this.draw();
       },
-      getActiveImage: () => this.jigsaw?.image ?? null,
+      getActiveImage: () => this.jigsaw?.getPreviewImage() ?? null,
     });
     this.soundPopover = new SoundPopover({
       onBeforeOpen: () => {
@@ -293,6 +295,18 @@ class JigsawApp {
     this.contextLost = false;
     this.initGlState();
     this.invalidateSceneCache();
+    if (this.jigsaw && !this.jigsaw.image && this.currentStoredImage) {
+      const targetJigsaw = this.jigsaw;
+      const blob = this.currentStoredImage.blob;
+      void blobToImage(blob).then((img) => {
+        if (this.jigsaw !== targetJigsaw) return;
+        const src = resizeImageIfTooBig(img, this.maxTextureSize);
+        targetJigsaw.restoreFullImage(src);
+        this.jigsawRenderer?.dispose();
+        this.invalidateSceneCache();
+        this.draw();
+      }).catch(() => {});
+    }
     this.draw();
   }
 
@@ -441,7 +455,7 @@ class JigsawApp {
     await this.autoSave.flush();
 
     let storedImage = req.storedImage;
-    let canvasImg: HTMLCanvasElement;
+    let canvasImg: PuzzleImageSource;
     let outline: Point[] | null = null;
 
     if (req.shapeOutlineNorm && req.shapeOutlineNorm.length >= 3) {
@@ -502,8 +516,9 @@ class JigsawApp {
         ctx.drawImage(req.imgElement, src.sx, src.sy, src.sw, src.sh, 0, 0, outW, outH);
       }
 
+      const targetCanvas = canvasImg;
       const encodeCanvas = (mime: string, q: number): Promise<Blob | null> =>
-        new Promise((resolve) => canvasImg.toBlob((b) => resolve(b), mime, q));
+        new Promise((resolve) => targetCanvas.toBlob((b) => resolve(b), mime, q));
 
       let croppedBlob: Blob | null = null;
       let cropExt = 'jpg';
@@ -935,6 +950,7 @@ class JigsawApp {
           this.jigsaw.dispose();
           this.jigsaw = null;
         }
+        this.disposeSceneCache();
         this.dropTargetBoxId = null;
         this.currentPuzzleId = null;
         this.currentPuzzleMeta = null;
@@ -1008,6 +1024,7 @@ class JigsawApp {
   private setJigsaw(jigsaw: Jigsaw, savedViewMatrix?: ViewMatrixTuple): void {
     this.jigsawRenderer?.dispose();
     if (this.jigsaw) this.jigsaw.dispose();
+    this.disposeSceneCache();
     this.clearLiftAnimation();
     this.jigsaw = jigsaw;
     this.jigsawRenderer = new JigsawRenderer(jigsaw);
@@ -1026,6 +1043,8 @@ class JigsawApp {
       this.markDirty();
     };
     this.emptyState.classList.add('hidden');
+    for (const url of this.recentThumbUrls) URL.revokeObjectURL(url);
+    this.recentThumbUrls = [];
     this.updateToolbarEnabled(true);
     this.updateStatus();
     if (savedViewMatrix) {
@@ -2077,7 +2096,25 @@ class JigsawApp {
   }
 
   private disposeSceneCache(): void {
+    this.cancelSceneCacheIdleDispose();
     this.sceneCache.dispose(this.gl);
+  }
+
+  private cancelSceneCacheIdleDispose(): void {
+    if (this.sceneCacheIdleTimer !== undefined) {
+      window.clearTimeout(this.sceneCacheIdleTimer);
+      this.sceneCacheIdleTimer = undefined;
+    }
+  }
+
+  private scheduleSceneCacheIdleDispose(): void {
+    if (!this.sceneCache.colorTexture || this.sceneCacheIdleTimer !== undefined) return;
+    this.sceneCacheIdleTimer = window.setTimeout(() => {
+      this.sceneCacheIdleTimer = undefined;
+      if (!this.jigsaw?.selected && !this.jigsaw?.selectedBox && this.settlingGroups.size === 0 && !this.settlingBox) {
+        this.disposeSceneCache();
+      }
+    }, JigsawApp.SCENE_CACHE_IDLE_MS);
   }
 
   /** Schedules a redraw for the next animation frame; repeated calls within a frame are coalesced. */
@@ -2169,6 +2206,7 @@ class JigsawApp {
       const canUseCache = (liftedGroups.size > 0 || liftedBox !== null) && !this.rightDown && !isAutoScrolling;
 
       if (canUseCache && this.sceneCache.ensure(gl, this.canvas.width, this.canvas.height)) {
+        this.cancelSceneCacheIdleDispose();
         let liftedHash = liftedGroups.size * 1000003;
         for (const tg of liftedGroups) {
           let id = this.groupCacheIds.get(tg);
@@ -2206,6 +2244,7 @@ class JigsawApp {
         );
       } else {
         this.sceneCache.invalidate();
+        this.scheduleSceneCacheIdleDispose();
         renderer.drawBackgroundLayer(context, this.showImage, this.showBoxBackground, liftedBox);
         renderer.drawStaticForeground(context, this.showCutLines, liftedGroups, false, liftedBox);
         renderer.drawDynamicOverlay(

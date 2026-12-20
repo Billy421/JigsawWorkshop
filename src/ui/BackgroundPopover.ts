@@ -9,7 +9,7 @@ import { colorToHex, hexToColor } from '../core/types';
 export interface BackgroundPopoverCallbacks {
   onBeforeOpen: () => void;
   onChanged: (markDirty: boolean) => void;
-  getActiveImage: () => HTMLCanvasElement | null;
+  getActiveImage: () => HTMLImageElement | HTMLCanvasElement | null;
 }
 
 export class BackgroundPopover {

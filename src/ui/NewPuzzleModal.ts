@@ -809,6 +809,21 @@ export class NewPuzzleModal {
     this.clearPendingThumbTimers();
     this.revokeObjectUrls();
     this.setCutoutPreviewExpanded(false);
+    if (this.autoCutoutMaskCanvas) {
+      this.autoCutoutMaskCanvas.width = 0;
+      this.autoCutoutMaskCanvas.height = 0;
+      this.autoCutoutMaskCanvas = null;
+    }
+    if (this.cutoutCompCanvas) {
+      this.cutoutCompCanvas.width = 0;
+      this.cutoutCompCanvas.height = 0;
+      this.cutoutCompCanvas = null;
+    }
+    this.pendingImageEl = null;
+    this.pendingStoredImage = null;
+    this.lastCutoutSeg = null;
+    this.pendingAlphaSample = null;
+    void samSegmenter.disposeModel();
     this.modal.classList.add('hidden');
   }
 

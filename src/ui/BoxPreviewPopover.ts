@@ -309,8 +309,14 @@ export class BoxPreviewPopover {
       ctx.stroke();
     }
 
-    const img = jigsaw.image;
-    const hasImage = img.width > 0 && img.height > 0;
+    const img = jigsaw.getPreviewImage();
+    const imgW = img ? (('naturalWidth' in img && img.naturalWidth) || img.width) : 0;
+    const imgH = img ? (('naturalHeight' in img && img.naturalHeight) || img.height) : 0;
+    const fullW = jigsaw.imageWidth;
+    const fullH = jigsaw.imageHeight;
+    const hasImage = Boolean(img && imgW > 0 && imgH > 0 && fullW > 0 && fullH > 0);
+    const rx = hasImage ? imgW / fullW : 1;
+    const ry = hasImage ? imgH / fullH : 1;
     const tileStrokeWidth = Math.max(0.9 / scale, 0.5);
 
     for (const tg of groups) {
@@ -333,8 +339,8 @@ export class BoxPreviewPopover {
         const oy = tile.puzzleOffsetY;
         const sx = Math.max(0, Math.floor(minX + ox));
         const sy = Math.max(0, Math.floor(minY + oy));
-        const ex = Math.min(img.width, Math.ceil(maxX + ox));
-        const ey = Math.min(img.height, Math.ceil(maxY + oy));
+        const ex = Math.min(fullW, Math.ceil(maxX + ox));
+        const ey = Math.min(fullH, Math.ceil(maxY + oy));
 
         ctx.save();
         const m = tile.matrix;
@@ -347,10 +353,12 @@ export class BoxPreviewPopover {
         }
         ctx.closePath();
 
-        if (hasImage && ex > sx && ey > sy) {
+        if (hasImage && img && ex > sx && ey > sy) {
           ctx.save();
           ctx.clip();
-          ctx.drawImage(img, sx, sy, ex - sx, ey - sy, sx - ox, sy - oy, ex - sx, ey - sy);
+          const sw = ex - sx;
+          const sh = ey - sy;
+          ctx.drawImage(img, sx * rx, sy * ry, sw * rx, sh * ry, sx - ox, sy - oy, sw, sh);
           ctx.restore();
         }
 

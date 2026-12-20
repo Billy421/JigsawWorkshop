@@ -9,6 +9,14 @@ import { Color, Matrix2D, Point } from './types';
 
 export { resizeImageIfTooBig };
 
+export type PuzzleImageSource = HTMLImageElement | HTMLCanvasElement;
+
+export function getImageSourceDimensions(source: PuzzleImageSource): { width: number; height: number } {
+  const w = ('naturalWidth' in source && source.naturalWidth) || source.width;
+  const h = ('naturalHeight' in source && source.naturalHeight) || source.height;
+  return { width: w, height: h };
+}
+
 export interface JigsawInitData {
   readonly filename: string;
   readonly pictureName: string;
@@ -19,7 +27,7 @@ export interface JigsawInitData {
   readonly matrix: Matrix2D;
   readonly tileGroups: TileGroup[];
   readonly boxes: Box[];
-  readonly image: HTMLCanvasElement;
+  readonly image: PuzzleImageSource;
   readonly outline?: Point[] | null;
 }
 
@@ -47,7 +55,10 @@ export interface JigsawStateSnapshot {
 export class Jigsaw {
   public filename: string;
   public readonly pictureName: string;
-  public readonly image: HTMLCanvasElement;
+  public readonly imageWidth: number;
+  public readonly imageHeight: number;
+  private _image: PuzzleImageSource | null;
+  private _previewImage: HTMLCanvasElement | null = null;
 
   private readonly _tileGroups: TileGroup[] = [];
   private readonly _boxes: Box[] = [];
@@ -73,7 +84,7 @@ export class Jigsaw {
 
   public static createNew(
     name: string,
-    image: HTMLCanvasElement,
+    image: PuzzleImageSource,
     nx: number,
     ny: number,
     moveToGrid = true,
@@ -110,7 +121,7 @@ export class Jigsaw {
     matrix: Matrix2D,
     tileGroups: TileGroup[],
     boxes: Box[],
-    image: HTMLCanvasElement,
+    image: PuzzleImageSource,
     outline: Point[] | null
   ) {
     this.filename = filename;
@@ -124,13 +135,51 @@ export class Jigsaw {
     this._boxes = [...boxes];
     this._boxesOrdered = [...boxes];
     this._boxUnitSize = boxes[0]?.unitSize ?? (width + height) / 2;
-    this.image = image;
+    this._image = image;
+    const dims = getImageSourceDimensions(image);
+    this.imageWidth = dims.width;
+    this.imageHeight = dims.height;
     this.outline = outline;
     let total = 0;
     for (const tg of this.allTileGroups()) {
       total += tg.tiles.length;
     }
     this.totalTiles = total;
+  }
+
+  public get image(): PuzzleImageSource | null { return this._image; }
+  public getPreviewImage(): PuzzleImageSource | null { return this._previewImage ?? this._image; }
+
+  public releaseFullImage(maxPreviewEdge = 1024): void {
+    if (!this._image) return;
+    if (!this._previewImage && typeof document !== 'undefined' && this.imageWidth > 0 && this.imageHeight > 0) {
+      const scale = Math.min(1, maxPreviewEdge / Math.max(this.imageWidth, this.imageHeight));
+      const pw = Math.max(1, Math.round(this.imageWidth * scale));
+      const ph = Math.max(1, Math.round(this.imageHeight * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = pw;
+      canvas.height = ph;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(this._image, 0, 0, pw, ph);
+        this._previewImage = canvas;
+      }
+    }
+    if (typeof HTMLCanvasElement !== 'undefined' && this._image instanceof HTMLCanvasElement) {
+      this._image.width = 0;
+      this._image.height = 0;
+    }
+    this._image = null;
+  }
+
+  public restoreFullImage(source: PuzzleImageSource): void {
+    this._image = source;
+  }
+
+  public getAllTiles(): Tile[] {
+    return Array.from(this.allTiles());
   }
 
   public get matrix(): Matrix2D { return this._matrix; }
@@ -153,6 +202,16 @@ export class Jigsaw {
     }
     for (const tile of this.allTiles()) {
       tile.dispose();
+    }
+    if (typeof HTMLCanvasElement !== 'undefined' && this._image instanceof HTMLCanvasElement) {
+      this._image.width = 0;
+      this._image.height = 0;
+    }
+    this._image = null;
+    if (this._previewImage) {
+      this._previewImage.width = 0;
+      this._previewImage.height = 0;
+      this._previewImage = null;
     }
   }
 
@@ -499,8 +558,8 @@ export class Jigsaw {
     }
 
     const bounds = Bounds.fromBoundsList(this._tileGroups.map((tg) => tg.calculateClipBounds()));
-    const fx = this.image.width / (bounds.width || 1);
-    const fy = this.image.height / (bounds.height || 1);
+    const fx = this.imageWidth / (bounds.width || 1);
+    const fy = this.imageHeight / (bounds.height || 1);
     const box = this._boxesOrdered[boxIndex - 1];
 
     let moved = false;
@@ -661,9 +720,9 @@ export class Jigsaw {
       selected[t2] = tmp;
     }
 
-    const bounds = this.calculateBounds() ?? new Bounds(0, 0, this.image.width, this.image.height);
-    const fx = this.image.width / (bounds.width || 1);
-    const fy = this.image.height / (bounds.height || 1);
+    const bounds = this.calculateBounds() ?? new Bounds(0, 0, this.imageWidth, this.imageHeight);
+    const fx = this.imageWidth / (bounds.width || 1);
+    const fy = this.imageHeight / (bounds.height || 1);
     const box = this._boxesOrdered[boxIndex - 1];
 
     if (box.tileGroups.length > 0) {
@@ -717,7 +776,7 @@ export class Jigsaw {
   public static deserialize(
     filename: string,
     buffer: ArrayBuffer,
-    image: HTMLCanvasElement
+    image: PuzzleImageSource
   ): { jigsaw: Jigsaw; expectedPictureName: string } {
     const { data, expectedPictureName } = deserializeJgwData(filename, buffer, image);
     return {

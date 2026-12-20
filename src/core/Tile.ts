@@ -64,12 +64,16 @@ export class Tile {
 
   private _polygon: Point[] = [];
   private _triangles: Triangle[] | null = null;
+  private _triangleVertexCount = 0;
   private _boundingCircle: Circle | null = null;
 
   private _trianglesVAO: WebGLVertexArrayObject | null = null;
   private _trianglesVBO: WebGLBuffer | null = null;
+  private _trianglesFirstVertex = 0;
   private _dieCutVAO: WebGLVertexArrayObject | null = null;
   private _dieCutVBO: WebGLBuffer | null = null;
+  private _dieCutFirstVertex = 0;
+  private _ownsStaticBuffers = false;
   private _glPrepared: WebGL2RenderingContext | null = null;
 
   private _outlineGl: WebGL2RenderingContext | null = null;
@@ -80,8 +84,15 @@ export class Tile {
   private _cutEdgeGl: WebGL2RenderingContext | null = null;
   private _cutEdgeVAO: WebGLVertexArrayObject | null = null;
   private _cutEdgeVBO: WebGLBuffer | null = null;
+  private _cutEdgeFirstVertex = 0;
   private _cutEdgeVertexCount = 0;
   private _cutEdgeKey = '';
+  private _ownsCutEdgeBuffer = false;
+  private _sharedCutEdgeGl: WebGL2RenderingContext | null = null;
+  private _sharedCutEdgeVAO: WebGLVertexArrayObject | null = null;
+  private _sharedCutEdgeFirstVertex = 0;
+  private _sharedCutEdgeVertexCount = 0;
+  private _sharedCutEdgeKey = '';
   private _dieCutVertices: Float32Array = new Float32Array(0);
   private _dieCutVertexCount = 0;
 
@@ -326,6 +337,7 @@ void main(void) {
     }
     const puzzlePolygon = this.buildPuzzleSpacePolygon();
     this._triangles = triangulatePolygon(puzzlePolygon);
+    this._triangleVertexCount = this._triangles.length * 3;
     this._boundingCircle = BoundingCircle.compute(this._polygon);
     this.buildDieCutMesh();
   }
@@ -409,7 +421,7 @@ void main(void) {
     this._dieCutVertexCount = mesh.vertexCount;
   }
 
-  private prepare(gl: WebGL2RenderingContext): void {
+  public buildTriangleVertexData(): Float32Array {
     if (!this._triangles) this.triangulate();
     const tris = this._triangles!;
     const data = new Float32Array(tris.length * 6);
@@ -419,55 +431,114 @@ void main(void) {
       data[idx++] = t.points[1].x; data[idx++] = t.points[1].y;
       data[idx++] = t.points[2].x; data[idx++] = t.points[2].y;
     }
+    return data;
+  }
+
+  public buildDieCutVertexData(): Float32Array {
+    if (this._polygon.length === 0 || (this._dieCutVertexCount > 0 && this._dieCutVertices.length === 0)) {
+      this.triangulate();
+    }
+    return this._dieCutVertices;
+  }
+
+  public attachSharedBuffers(
+    gl: WebGL2RenderingContext,
+    triVao: WebGLVertexArrayObject | null,
+    triFirst: number,
+    triCount: number,
+    dcVao: WebGLVertexArrayObject | null,
+    dcFirst: number,
+    dcCount: number,
+    ceVao: WebGLVertexArrayObject | null,
+    ceFirst: number,
+    ceCount: number,
+    ceKey: string
+  ): void {
+    this.dispose();
+    this._trianglesVAO = triVao;
+    this._trianglesVBO = null;
+    this._trianglesFirstVertex = triFirst;
+    this._triangleVertexCount = triCount;
+
+    this._dieCutVAO = dcVao;
+    this._dieCutVBO = null;
+    this._dieCutFirstVertex = dcFirst;
+    this._dieCutVertexCount = dcCount;
+
+    this._ownsStaticBuffers = false;
+    this._glPrepared = gl;
+
+    this._sharedCutEdgeGl = gl;
+    this._sharedCutEdgeVAO = ceVao;
+    this._sharedCutEdgeFirstVertex = ceFirst;
+    this._sharedCutEdgeVertexCount = ceCount;
+    this._sharedCutEdgeKey = ceKey;
+
+    this._cutEdgeGl = gl;
+    this._cutEdgeVAO = ceVao;
+    this._cutEdgeVBO = null;
+    this._cutEdgeFirstVertex = ceFirst;
+    this._cutEdgeVertexCount = ceCount;
+    this._cutEdgeKey = ceKey;
+    this._ownsCutEdgeBuffer = false;
+
+    this._triangles = null;
+    this._dieCutVertices = new Float32Array(0);
+  }
+
+  private prepare(gl: WebGL2RenderingContext): void {
+    if (!this._triangles || (this._dieCutVertexCount > 0 && this._dieCutVertices.length === 0)) {
+      this.triangulate();
+    }
+    const data = this.buildTriangleVertexData();
 
     this._trianglesVBO = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, this._trianglesVBO);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-
-    this._trianglesVAO = gl.createVertexArray()!;
-    gl.bindVertexArray(this._trianglesVAO);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this._trianglesVBO);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
-    gl.bindVertexArray(null);
+    this._trianglesVAO = PrimitiveRenderer.createTriangleVao(gl, this._trianglesVBO);
+    this._trianglesFirstVertex = 0;
 
     if (this._dieCutVertexCount > 0) {
       this._dieCutVBO = gl.createBuffer()!;
       gl.bindBuffer(gl.ARRAY_BUFFER, this._dieCutVBO);
       gl.bufferData(gl.ARRAY_BUFFER, this._dieCutVertices, gl.STATIC_DRAW);
-
-      this._dieCutVAO = gl.createVertexArray()!;
-      gl.bindVertexArray(this._dieCutVAO);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this._dieCutVBO);
-      const stride = 6 * 4;
-      gl.enableVertexAttribArray(0);
-      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, stride, 0);
-      gl.enableVertexAttribArray(1);
-      gl.vertexAttribPointer(1, 2, gl.FLOAT, false, stride, 2 * 4);
-      gl.enableVertexAttribArray(2);
-      gl.vertexAttribPointer(2, 1, gl.FLOAT, false, stride, 4 * 4);
-      gl.enableVertexAttribArray(3);
-      gl.vertexAttribPointer(3, 1, gl.FLOAT, false, stride, 5 * 4);
-      gl.bindVertexArray(null);
+      this._dieCutVAO = PrimitiveRenderer.createDieCutVao(gl, this._dieCutVBO);
+      this._dieCutFirstVertex = 0;
     }
 
+    // Release CPU-side geometry copies after uploading static buffers to the GPU
+    this._triangleVertexCount = data.length / 2;
+    this._triangles = null;
+    this._dieCutVertices = new Float32Array(0);
+    this._ownsStaticBuffers = true;
     this._glPrepared = gl;
   }
 
   public dispose(): void {
     this.disposeOutlineMesh();
     this.disposeCutEdgeMesh();
+    this._sharedCutEdgeGl = null;
+    this._sharedCutEdgeVAO = null;
+    this._sharedCutEdgeFirstVertex = 0;
+    this._sharedCutEdgeVertexCount = 0;
+    this._sharedCutEdgeKey = '';
     if (this._glPrepared) {
-      if (this._trianglesVAO) this._glPrepared.deleteVertexArray(this._trianglesVAO);
-      if (this._trianglesVBO) this._glPrepared.deleteBuffer(this._trianglesVBO);
-      if (this._dieCutVAO) this._glPrepared.deleteVertexArray(this._dieCutVAO);
-      if (this._dieCutVBO) this._glPrepared.deleteBuffer(this._dieCutVBO);
+      if (this._ownsStaticBuffers) {
+        if (this._trianglesVAO) this._glPrepared.deleteVertexArray(this._trianglesVAO);
+        if (this._trianglesVBO) this._glPrepared.deleteBuffer(this._trianglesVBO);
+        if (this._dieCutVAO) this._glPrepared.deleteVertexArray(this._dieCutVAO);
+        if (this._dieCutVBO) this._glPrepared.deleteBuffer(this._dieCutVBO);
+      }
       this._trianglesVAO = null;
       this._trianglesVBO = null;
       this._dieCutVAO = null;
       this._dieCutVBO = null;
       this._glPrepared = null;
     }
+    this._ownsStaticBuffers = false;
+    this._trianglesFirstVertex = 0;
+    this._dieCutFirstVertex = 0;
+    this._triangleVertexCount = 0;
   }
 
   public calculateBounds(): Bounds {
@@ -505,15 +576,15 @@ void main(void) {
 
   public drawTextureOnly(context: RenderContext, _texture: Texture, depth = 0): void {
     const gl = context.gl;
-    if (!this._triangles) this.triangulate();
     if (this._glPrepared !== gl) this.prepare(gl);
+    if (this._triangleVertexCount <= 0) return;
 
     const { mvp } = context.computeTileMatrices(this.getRenderPuzzleMatrix());
     gl.uniformMatrix4fv(Tile._texMvpLoc, false, mvp);
     gl.uniform1f(Tile._texDepthLoc, depth);
 
     gl.bindVertexArray(this._trianglesVAO);
-    gl.drawArrays(gl.TRIANGLES, 0, this._triangles!.length * 3);
+    gl.drawArrays(gl.TRIANGLES, this._trianglesFirstVertex, this._triangleVertexCount);
   }
 
   public drawDieCutOnly(context: RenderContext, depth = 0): void {
@@ -525,13 +596,27 @@ void main(void) {
       model,
       this._dieCutVAO,
       this._dieCutVertexCount,
-      depth
+      depth,
+      this._dieCutFirstVertex
     );
   }
 
   public drawCutEdgeOnly(context: RenderContext, depth = 0, depthSpan = 0): void {
     const gl = context.gl;
-    if (this._cutEdgeGl !== gl || this._cutEdgeKey !== this.outlineKey()) this.buildCutEdgeMesh(gl);
+    const key = this.outlineKey();
+    if (this._cutEdgeGl !== gl || this._cutEdgeKey !== key) {
+      if (this._sharedCutEdgeGl === gl && this._sharedCutEdgeKey === key) {
+        this.disposeCutEdgeMesh();
+        this._cutEdgeGl = gl;
+        this._cutEdgeVAO = this._sharedCutEdgeVAO;
+        this._cutEdgeFirstVertex = this._sharedCutEdgeFirstVertex;
+        this._cutEdgeVertexCount = this._sharedCutEdgeVertexCount;
+        this._cutEdgeKey = key;
+        this._ownsCutEdgeBuffer = false;
+      } else {
+        this.buildCutEdgeMesh(gl);
+      }
+    }
     if (!this._cutEdgeVAO || this._cutEdgeVertexCount === 0) return;
     const { model, mvp } = context.computeTileMatrices(this.matrix);
     PrimitiveRenderer.drawCutEdgeVaoBatched(
@@ -541,7 +626,8 @@ void main(void) {
       this._cutEdgeVAO,
       this._cutEdgeVertexCount,
       depth,
-      depthSpan
+      depthSpan,
+      this._cutEdgeFirstVertex
     );
   }
 
@@ -588,33 +674,33 @@ void main(void) {
   /** Draws the solid shadow silhouette at the given world offset (used for soft-blur shadow pass). */
   public drawShadowMaskBatched(context: RenderContext, offsetX: number, offsetY: number): void {
     const gl = context.gl;
-    if (!this._triangles) this.triangulate();
     if (this._glPrepared !== gl) this.prepare(gl);
-    const vertexCount = this._triangles!.length * 3;
+    if (this._triangleVertexCount <= 0) return;
     PrimitiveRenderer.drawShadowVaoBatched(
       gl,
       context.computeOffsetTileMvp(this.getRenderPuzzleMatrix(), offsetX, offsetY),
       this._trianglesVAO!,
-      vertexCount
+      this._triangleVertexCount,
+      this._trianglesFirstVertex
     );
   }
 
   /** Draws the shadow assuming PrimitiveRenderer.beginColorBatch was called. */
   public drawShadowBatched(context: RenderContext): void {
     const gl = context.gl;
-    if (!this._triangles) this.triangulate();
     if (this._glPrepared !== gl) this.prepare(gl);
+    if (this._triangleVertexCount <= 0) return;
 
     const s = this.tileSize;
     const farX = s * 0.035;
     const farY = s * 0.045;
-    const vertexCount = this._triangles!.length * 3;
+    const vertexCount = this._triangleVertexCount;
     const puzzleMat = this.getRenderPuzzleMatrix();
     PrimitiveRenderer.drawVaoTrianglesBatched(
-      gl, context.computeOffsetTileMvp(puzzleMat, farX, farY), 0, 0, 0, 40 / 255, this._trianglesVAO!, vertexCount
+      gl, context.computeOffsetTileMvp(puzzleMat, farX, farY), 0, 0, 0, 40 / 255, this._trianglesVAO!, vertexCount, this._trianglesFirstVertex
     );
     PrimitiveRenderer.drawVaoTrianglesBatched(
-      gl, context.computeOffsetTileMvp(puzzleMat, farX * 0.5, farY * 0.5), 0, 0, 0, 65 / 255, this._trianglesVAO!, vertexCount
+      gl, context.computeOffsetTileMvp(puzzleMat, farX * 0.5, farY * 0.5), 0, 0, 0, 65 / 255, this._trianglesVAO!, vertexCount, this._trianglesFirstVertex
     );
   }
 
@@ -686,7 +772,7 @@ void main(void) {
   // Outline geometry only depends on tile shape, size and connection flags, so it is built once and reused.
   private buildOutlineMesh(gl: WebGL2RenderingContext): void {
     this.disposeOutlineMesh();
-    if (!this._triangles) this.triangulate();
+    if (this._polygon.length === 0) this.triangulate();
 
     const glowColor = rgba(255, 195, 25, 120);
     const coreColor = rgba(255, 250, 190, 245);
@@ -740,20 +826,21 @@ void main(void) {
   }
 
   private disposeCutEdgeMesh(): void {
-    if (this._cutEdgeGl) {
+    if (this._cutEdgeGl && this._ownsCutEdgeBuffer) {
       if (this._cutEdgeVAO) this._cutEdgeGl.deleteVertexArray(this._cutEdgeVAO);
       if (this._cutEdgeVBO) this._cutEdgeGl.deleteBuffer(this._cutEdgeVBO);
     }
     this._cutEdgeVAO = null;
     this._cutEdgeVBO = null;
+    this._cutEdgeFirstVertex = 0;
     this._cutEdgeVertexCount = 0;
     this._cutEdgeGl = null;
     this._cutEdgeKey = '';
+    this._ownsCutEdgeBuffer = false;
   }
 
-  private buildCutEdgeMesh(gl: WebGL2RenderingContext): void {
-    this.disposeCutEdgeMesh();
-    if (!this._triangles) this.triangulate();
+  public buildCutEdgeVertexData(): Float32Array {
+    if (this._polygon.length === 0) this.triangulate();
 
     const polylines: { points: Point[]; isLoop: boolean }[] = [];
     if (this.edges) {
@@ -774,14 +861,11 @@ void main(void) {
       if (!this.leftConnected && this.leftPath.length > 1) polylines.push({ points: this.leftPath, isLoop: false });
     }
 
-    this._cutEdgeGl = gl;
-    this._cutEdgeKey = this.outlineKey();
-
     let segmentCount = 0;
     for (const pl of polylines) {
       segmentCount += pl.isLoop ? pl.points.length : pl.points.length - 1;
     }
-    if (segmentCount <= 0) return;
+    if (segmentCount <= 0) return new Float32Array(0);
 
     const data = new Float32Array(segmentCount * 6 * 5);
     let vi = 0;
@@ -810,14 +894,25 @@ void main(void) {
       }
     }
 
-    if (vi === 0) return;
-    const finalData = vi === data.length ? data : data.subarray(0, vi);
+    if (vi === 0) return new Float32Array(0);
+    return vi === data.length ? data : data.slice(0, vi);
+  }
+
+  private buildCutEdgeMesh(gl: WebGL2RenderingContext): void {
+    this.disposeCutEdgeMesh();
+    const finalData = this.buildCutEdgeVertexData();
+    this._cutEdgeGl = gl;
+    this._cutEdgeKey = this.outlineKey();
+    if (finalData.length === 0) return;
+
     const vbo = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
     gl.bufferData(gl.ARRAY_BUFFER, finalData, gl.STATIC_DRAW);
     this._cutEdgeVBO = vbo;
     this._cutEdgeVAO = PrimitiveRenderer.createCutEdgeVao(gl, vbo);
-    this._cutEdgeVertexCount = vi / 5;
+    this._cutEdgeFirstVertex = 0;
+    this._cutEdgeVertexCount = finalData.length / 5;
+    this._ownsCutEdgeBuffer = true;
   }
 
   public drawConnections(context: RenderContext): void {

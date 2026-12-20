@@ -11,7 +11,7 @@ import { Tile, type TileEdge } from '../src/core/Tile';
 import { UndoHistory } from '../src/core/UndoHistory';
 import type { TileGroup } from '../src/core/TileGroup';
 import { TilePathMethod, TilePathMethodWoodcut } from '../src/core/TilePathMethod';
-import { computeGroupDepthSlot } from '../src/gl/JigsawRenderer';
+import { computeGroupDepthSlot, JigsawRenderer } from '../src/gl/JigsawRenderer';
 import { calculateProgress } from '../src/storage/ImageUtils';
 
 test('Jigsaw.peekPictureName reads v1 and v0 .jgw headers and handles corrupt buffers', () => {
@@ -1165,4 +1165,126 @@ test('TileGroup.checkMatch updates target box bounds on snap and multi-snaps tou
     box2.containsTileGroup(left.tileGroup),
     'Box 2 bounds must enclose the entire merged group after snapping'
   );
+});
+
+test('Tile releases CPU geometry (_triangles and _dieCutVertices) after GPU upload and survives dispose/re-prepare', () => {
+  TilePathMethod.seedRandom(123);
+  const fakeImage = { width: 200, height: 200 } as HTMLCanvasElement;
+  const jigsaw = Jigsaw.createNew('cpu-mem.jpg', fakeImage, 2, 2, false, false, false);
+  const tile = jigsaw.tileGroups[0].tiles[0];
+
+  const tilePriv = tile as unknown as {
+    _triangles: unknown[] | null;
+    _triangleVertexCount: number;
+    _dieCutVertices: Float32Array;
+    _dieCutVertexCount: number;
+    prepare: (gl: WebGL2RenderingContext) => void;
+  };
+  assert.ok(tilePriv._triangles && tilePriv._triangles.length > 0);
+  assert.ok(tilePriv._dieCutVertices.length > 0);
+  const origTriCount = tilePriv._triangleVertexCount;
+  const origDcCount = tilePriv._dieCutVertexCount;
+
+  const gl = {
+    ARRAY_BUFFER: 0x8892,
+    STATIC_DRAW: 0x88e4,
+    FLOAT: 0x1406,
+    createBuffer: () => ({}),
+    bindBuffer: () => {},
+    bufferData: () => {},
+    createVertexArray: () => ({}),
+    bindVertexArray: () => {},
+    enableVertexAttribArray: () => {},
+    vertexAttribPointer: () => {},
+    deleteVertexArray: () => {},
+    deleteBuffer: () => {},
+  } as unknown as WebGL2RenderingContext;
+
+  tilePriv.prepare(gl);
+  assert.equal(tilePriv._triangles, null, '_triangles must be released after GPU upload');
+  assert.equal(tilePriv._dieCutVertices.length, 0, '_dieCutVertices must be released after GPU upload');
+  assert.equal(tilePriv._triangleVertexCount, origTriCount);
+  assert.equal(tilePriv._dieCutVertexCount, origDcCount);
+
+  // Simulate context loss + restore (dispose then re-prepare)
+  tile.dispose();
+  assert.equal(tilePriv._triangleVertexCount, 0);
+  tilePriv.prepare(gl);
+  assert.equal(tilePriv._triangleVertexCount, origTriCount);
+  assert.equal(tilePriv._dieCutVertexCount, origDcCount);
+  assert.equal(tilePriv._triangles, null);
+});
+
+test('Jigsaw.releaseFullImage/restoreFullImage preserve dimensions and preview image', () => {
+  const fakeImage = { width: 800, height: 600 } as HTMLCanvasElement;
+  const jigsaw = Jigsaw.createNew('release-img.jpg', fakeImage, 2, 2, false, false, false);
+  assert.equal(jigsaw.imageWidth, 800);
+  assert.equal(jigsaw.imageHeight, 600);
+  assert.equal(jigsaw.image, fakeImage);
+
+  jigsaw.releaseFullImage();
+  assert.equal(jigsaw.image, null);
+  assert.equal(jigsaw.imageWidth, 800);
+  assert.equal(jigsaw.imageHeight, 600);
+
+  const restoredImg = { width: 800, height: 600 } as HTMLCanvasElement;
+  jigsaw.restoreFullImage(restoredImg);
+  assert.equal(jigsaw.image, restoredImg);
+  assert.equal(jigsaw.getPreviewImage(), restoredImg);
+});
+
+test('JigsawRenderer.ensureTileAtlas packs all tiles into 3 shared VBOs/VAOs and releases CPU geometry', () => {
+  TilePathMethod.seedRandom(77);
+  const fakeImage = { width: 200, height: 200 } as HTMLCanvasElement;
+  const jigsaw = Jigsaw.createNew('atlas-test.jpg', fakeImage, 2, 2, false, false, false);
+  const renderer = new JigsawRenderer(jigsaw);
+
+  let buffersCreated = 0;
+  let vaosCreated = 0;
+  let buffersDeleted = 0;
+  let vaosDeleted = 0;
+
+  const gl = {
+    ARRAY_BUFFER: 0x8892,
+    STATIC_DRAW: 0x88e4,
+    FLOAT: 0x1406,
+    createBuffer: () => ({ id: ++buffersCreated }),
+    bindBuffer: () => {},
+    bufferData: () => {},
+    createVertexArray: () => ({ id: ++vaosCreated }),
+    bindVertexArray: () => {},
+    enableVertexAttribArray: () => {},
+    vertexAttribPointer: () => {},
+    deleteBuffer: () => { buffersDeleted++; },
+    deleteVertexArray: () => { vaosDeleted++; },
+  } as unknown as WebGL2RenderingContext;
+
+  renderer.ensureTileAtlas(gl);
+  assert.equal(buffersCreated, 3, 'expected 3 shared VBOs (triangles, dieCut, cutEdge)');
+  assert.equal(vaosCreated, 3, 'expected 3 shared VAOs');
+
+  for (const tile of jigsaw.getAllTiles()) {
+    const priv = tile as unknown as {
+      _triangles: unknown[] | null;
+      _dieCutVertices: Float32Array;
+      _triangleVertexCount: number;
+      _dieCutVertexCount: number;
+      _cutEdgeVertexCount: number;
+    };
+    assert.equal(priv._triangles, null);
+    assert.equal(priv._dieCutVertices.length, 0);
+    assert.ok(priv._triangleVertexCount > 0);
+    assert.ok(priv._dieCutVertexCount > 0);
+    assert.ok(priv._cutEdgeVertexCount > 0);
+  }
+
+  // Disposing individual tiles must NOT delete the shared atlas buffers
+  for (const tile of jigsaw.getAllTiles()) tile.dispose();
+  assert.equal(buffersDeleted, 0);
+  assert.equal(vaosDeleted, 0);
+
+  // Disposing renderer frees the 3 shared VBOs + 3 shared VAOs
+  renderer.dispose();
+  assert.equal(buffersDeleted, 3);
+  assert.equal(vaosDeleted, 3);
 });

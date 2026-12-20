@@ -1,5 +1,5 @@
 import { Box, DEFAULT_BOX_COUNT } from './Box';
-import type { JigsawInitData } from './Jigsaw';
+import type { JigsawInitData, PuzzleImageSource } from './Jigsaw';
 import { distanceToPolygonBoundary, intersectPolygonWithConvex, pointInPolygon as polyContainsPoint } from './PolygonClip';
 import { Tile, TileEdge } from './Tile';
 import { TileGroup } from './TileGroup';
@@ -1286,7 +1286,7 @@ export function buildWhimsyPreviewGrid(
 
 export function buildWhimsyJigsawData(
   name: string,
-  image: HTMLCanvasElement,
+  image: PuzzleImageSource,
   nx: number,
   ny: number,
   method: TilePathMethod,
@@ -1295,9 +1295,9 @@ export function buildWhimsyJigsawData(
   shuffle = true,
   outline?: readonly Point[] | null
 ): JigsawInitData {
-  const actualNy = ny <= 0 ? Math.max(1, Math.trunc((nx * image.height) / image.width)) : ny;
-  const W = image.width;
-  const H = image.height;
+  const W = ('naturalWidth' in image && image.naturalWidth) || image.width;
+  const H = ('naturalHeight' in image && image.naturalHeight) || image.height;
+  const actualNy = ny <= 0 ? Math.max(1, Math.trunc((nx * H) / W)) : ny;
   const seed = Math.floor(Math.random() * 0x7fffffff);
 
   const { cells, cellSize } = TilePathMethod.withSeed(seed, () =>

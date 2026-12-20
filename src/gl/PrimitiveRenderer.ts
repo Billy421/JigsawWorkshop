@@ -59,6 +59,8 @@ export interface RoundedBoxOptions {
   shadowBlur?: number;
 }
 
+export const SHADOW_BUFFER_SCALE = 0.5;
+
 export class PrimitiveRenderer {
   private static _gl: WebGL2RenderingContext | null = null;
 
@@ -778,8 +780,8 @@ void main() {
   ): boolean {
     this.ensureInitialized(gl);
     const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-    const sw = Math.max(1, Math.ceil(cssWidth));
-    const sh = Math.max(1, Math.ceil(cssHeight));
+    const sw = Math.max(1, Math.ceil(cssWidth * SHADOW_BUFFER_SCALE));
+    const sh = Math.max(1, Math.ceil(cssHeight * SHADOW_BUFFER_SCALE));
     if (!this.ensureShadowFbos(gl, sw, sh)) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo);
       return false;
@@ -810,7 +812,7 @@ void main() {
   ): void {
     const sw = this._shadowW;
     const sh = this._shadowH;
-    const blurTexels = Math.max(1.0, blurCssPx);
+    const blurTexels = Math.max(1.0, blurCssPx * SHADOW_BUFFER_SCALE);
 
     if (this._shadowMsaaFbo) {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this._shadowMsaaFbo);
@@ -924,20 +926,48 @@ void main() {
     gl.uniform1f(this._dcWoodFinishLoc, woodFinish ? 1.0 : 0.0);
   }
 
+  public static createTriangleVao(gl: WebGL2RenderingContext, vbo: WebGLBuffer): WebGLVertexArrayObject {
+    const vao = gl.createVertexArray()!;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+    gl.bindVertexArray(null);
+    return vao;
+  }
+
+  public static createDieCutVao(gl: WebGL2RenderingContext, vbo: WebGLBuffer): WebGLVertexArrayObject {
+    const vao = gl.createVertexArray()!;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    const stride = 6 * 4;
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, stride, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, stride, 2 * 4);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 1, gl.FLOAT, false, stride, 4 * 4);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 1, gl.FLOAT, false, stride, 5 * 4);
+    gl.bindVertexArray(null);
+    return vao;
+  }
+
   public static drawDieCutBevelVaoBatched(
     gl: WebGL2RenderingContext,
     mvp: Float32Array,
     modelMatrix: Float32Array,
     vao: WebGLVertexArrayObject,
     vertexCount: number,
-    depth = 0
+    depth = 0,
+    firstVertex = 0
   ): void {
     if (vertexCount < 3) return;
     gl.uniformMatrix4fv(this._dcMvpLoc, false, mvp);
     gl.uniform1f(this._dcDepthLoc, depth);
     gl.uniform4f(this._dcModelLoc, modelMatrix[0], modelMatrix[1], modelMatrix[4], modelMatrix[5]);
     gl.bindVertexArray(vao);
-    gl.drawArrays(gl.TRIANGLES, 0, vertexCount);
+    gl.drawArrays(gl.TRIANGLES, firstVertex, vertexCount);
   }
 
   public static drawDieCutBevelVao(
@@ -992,7 +1022,8 @@ void main() {
     vao: WebGLVertexArrayObject,
     vertexCount: number,
     depth = 0,
-    depthSpan = 0
+    depthSpan = 0,
+    firstVertex = 0
   ): void {
     if (vertexCount < 3) return;
     gl.uniformMatrix4fv(this._ceMvpLoc, false, mvp);
@@ -1000,7 +1031,7 @@ void main() {
     gl.uniform1f(this._ceDepthSpanLoc, depthSpan);
     gl.uniform4f(this._ceModelLoc, modelMatrix[0], modelMatrix[1], modelMatrix[4], modelMatrix[5]);
     gl.bindVertexArray(vao);
-    gl.drawArrays(gl.TRIANGLES, 0, vertexCount);
+    gl.drawArrays(gl.TRIANGLES, firstVertex, vertexCount);
   }
 
   public static drawVaoTriangles(
@@ -1036,12 +1067,13 @@ void main() {
     gl: WebGL2RenderingContext,
     mvp: Float32Array,
     vao: WebGLVertexArrayObject,
-    vertexCount: number
+    vertexCount: number,
+    firstVertex = 0
   ): void {
     if (vertexCount <= 0) return;
     gl.uniformMatrix4fv(this._colorMvpLoc, false, mvp);
     gl.bindVertexArray(vao);
-    gl.drawArrays(gl.TRIANGLES, 0, vertexCount);
+    gl.drawArrays(gl.TRIANGLES, firstVertex, vertexCount);
   }
 
   public static drawVaoTrianglesBatched(
@@ -1052,13 +1084,14 @@ void main() {
     b: number,
     a: number,
     vao: WebGLVertexArrayObject,
-    vertexCount: number
+    vertexCount: number,
+    firstVertex = 0
   ): void {
     if (vertexCount <= 0) return;
     gl.uniformMatrix4fv(this._colorMvpLoc, false, mvp);
     gl.uniform4f(this._colorColorLoc, r, g, b, a);
     gl.bindVertexArray(vao);
-    gl.drawArrays(gl.TRIANGLES, 0, vertexCount);
+    gl.drawArrays(gl.TRIANGLES, firstVertex, vertexCount);
   }
 
   public static beginVertexColorBatch(gl: WebGL2RenderingContext): void {

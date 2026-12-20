@@ -1,6 +1,6 @@
 import { Box, DEFAULT_BOX_COUNT } from './Box';
 import { Intersect } from './Intersect';
-import type { JigsawInitData } from './Jigsaw';
+import type { JigsawInitData, PuzzleImageSource } from './Jigsaw';
 import { Tile } from './Tile';
 import { TileGroup } from './TileGroup';
 import { TilePathMethod, TilePathMethodWoodcut } from './TilePathMethod';
@@ -18,7 +18,7 @@ function fisherYatesShuffle<T>(arr: T[]): void {
 
 export function buildNewJigsawData(
   name: string,
-  image: HTMLCanvasElement,
+  image: PuzzleImageSource,
   nx: number,
   ny: number,
   moveToGrid = true,
@@ -30,9 +30,11 @@ export function buildNewJigsawData(
   if ((method instanceof TilePathMethodWoodcut && method._whimsies) || (outline && outline.length >= 3)) {
     return buildWhimsyJigsawData(name, image, nx, ny, method, moveToGrid, rotate, shuffle, outline);
   }
-  const actualNy = ny <= 0 ? Math.max(1, Math.trunc((nx * image.height) / image.width)) : ny;
-  const w = Math.trunc(image.width / nx);
-  const h = Math.trunc(image.height / actualNy);
+  const imgW = ('naturalWidth' in image && image.naturalWidth) || image.width;
+  const imgH = ('naturalHeight' in image && image.naturalHeight) || image.height;
+  const actualNy = ny <= 0 ? Math.max(1, Math.trunc((nx * imgH) / imgW)) : ny;
+  const w = Math.trunc(imgW / nx);
+  const h = Math.trunc(imgH / actualNy);
   const dw = Math.trunc((w / 2) * method.excess);
   const dh = Math.trunc((h / 2) * method.excess);
 
@@ -83,8 +85,8 @@ export function buildNewJigsawData(
     }
     for (const tile of tilesOrder) {
       tile.tileGroup.move(
-        Math.floor(Math.random() * (image.width / 2)),
-        Math.floor(Math.random() * (image.height / 2))
+        Math.floor(Math.random() * (imgW / 2)),
+        Math.floor(Math.random() * (imgH / 2))
       );
     }
   }
@@ -243,14 +245,15 @@ export function buildNewJigsawData(
   };
 }
 
-export function resizeImageIfTooBig(img: HTMLImageElement, maxTextureSize: number): HTMLCanvasElement {
+export function resizeImageIfTooBig(img: HTMLImageElement, maxTextureSize: number): PuzzleImageSource {
   let w = img.naturalWidth || img.width;
   let h = img.naturalHeight || img.height;
-  if (w > maxTextureSize || h > maxTextureSize) {
-    const f = Math.min(maxTextureSize / w, maxTextureSize / h);
-    w = Math.max(1, Math.floor(w * f));
-    h = Math.max(1, Math.floor(h * f));
+  if (w <= maxTextureSize && h <= maxTextureSize) {
+    return img;
   }
+  const f = Math.min(maxTextureSize / w, maxTextureSize / h);
+  w = Math.max(1, Math.floor(w * f));
+  h = Math.max(1, Math.floor(h * f));
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;

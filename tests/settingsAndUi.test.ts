@@ -21,6 +21,7 @@ import {
 import { buildDropTargetCursorCss, buildDropTargetCursorSvg } from '../src/ui/DropTargetCursor';
 import { HELP_SECTIONS } from '../src/ui/HelpModal';
 import { SceneCache } from '../src/gl/SceneCache';
+import { PrimitiveRenderer, SHADOW_BUFFER_SCALE } from '../src/gl/PrimitiveRenderer';
 import { Matrix2D } from '../src/core/types';
 
 test('hasUrlOption parses boolean URL query flags accurately', () => {
@@ -482,4 +483,66 @@ test('SceneCache.updateIfNeeded invalidates when display flags or lifted group i
   // liftedBoxIndex changed -> redraw
   cache.updateIfNeeded(gl, 800, 600, vm, true, false, false, false, false, 202, 3, drawFn);
   assert.equal(drawCount, 6);
+});
+
+test('PrimitiveRenderer uses half-resolution soft shadow FBOs', () => {
+  assert.equal(SHADOW_BUFFER_SCALE, 0.5);
+  const texSizes: [number, number][] = [];
+  const gl = {
+    FRAMEBUFFER_BINDING: 0x8ca6,
+    FRAMEBUFFER: 0x8d40,
+    COLOR_ATTACHMENT0: 0x8ce0,
+    FRAMEBUFFER_COMPLETE: 0x8cd5,
+    TEXTURE_2D: 0x0de1,
+    RGBA8: 0x8058,
+    RGBA: 0x1908,
+    UNSIGNED_BYTE: 0x1401,
+    TEXTURE_MIN_FILTER: 0x2801,
+    TEXTURE_MAG_FILTER: 0x2800,
+    TEXTURE_WRAP_S: 0x2802,
+    TEXTURE_WRAP_T: 0x2803,
+    LINEAR: 0x2601,
+    CLAMP_TO_EDGE: 0x812f,
+    MAX_SAMPLES: 0x8d57,
+    DEPTH_TEST: 0x0b71,
+    BLEND: 0x0be2,
+    COLOR_BUFFER_BIT: 0x4000,
+    getParameter: () => 0,
+    createTexture: () => ({}),
+    createFramebuffer: () => ({}),
+    bindTexture: () => {},
+    texImage2D: (_t: number, _l: number, _i: number, w: number, h: number) => {
+      texSizes.push([w, h]);
+    },
+    texParameteri: () => {},
+    bindFramebuffer: () => {},
+    framebufferTexture2D: () => {},
+    checkFramebufferStatus: () => 0x8cd5,
+    deleteFramebuffer: () => {},
+    deleteTexture: () => {},
+    deleteRenderbuffer: () => {},
+    viewport: () => {},
+    disable: () => {},
+    clearColor: () => {},
+    clear: () => {},
+    useProgram: () => {},
+    uniform4f: () => {},
+  } as unknown as WebGL2RenderingContext;
+
+  const pr = PrimitiveRenderer as unknown as { _gl: unknown; _colorProgram: unknown; _colorColorLoc: unknown };
+  const origGl = pr._gl;
+  const origProg = pr._colorProgram;
+  const origLoc = pr._colorColorLoc;
+  try {
+    pr._gl = gl;
+    pr._colorProgram = {};
+    pr._colorColorLoc = {};
+    const ok = PrimitiveRenderer.beginSoftShadowPass(gl, 1201, 801);
+    assert.equal(ok, true);
+    assert.deepEqual(texSizes, [[601, 401], [601, 401]]);
+  } finally {
+    pr._gl = origGl;
+    pr._colorProgram = origProg;
+    pr._colorColorLoc = origLoc;
+  }
 });

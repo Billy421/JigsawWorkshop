@@ -110,10 +110,39 @@ interface SamTensor {
 
 interface SamModelInstance {
   get_image_embeddings: (inputs: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  dispose?: () => Promise<void> | void;
   (inputs: Record<string, unknown>): Promise<{
     pred_masks: SamTensor;
     iou_scores: SamTensor;
   }>;
+}
+
+function disposeTensorLike(value: unknown): void {
+  if (!value || typeof value !== 'object') return;
+  const maybeDisposable = value as { dispose?: () => unknown };
+  if (typeof maybeDisposable.dispose === 'function') {
+    try {
+      maybeDisposable.dispose();
+    } catch {
+      // Ignore already-disposed tensors
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      disposeTensorLike(item);
+    }
+    return;
+  }
+  for (const entry of Object.values(value as Record<string, unknown>)) {
+    if (entry && typeof entry === 'object' && typeof (entry as { dispose?: unknown }).dispose === 'function') {
+      try {
+        (entry as { dispose: () => unknown }).dispose();
+      } catch {
+        // Ignore already-disposed tensors
+      }
+    }
+  }
 }
 
 interface SamProcessorInstance {
@@ -244,10 +273,24 @@ export class SamSegmenter {
   public activeBackend: 'webgpu' | 'wasm' = 'wasm';
 
   public clearImageCache(): void {
+    disposeTensorLike(this.cachedEmbedding?.embeddings);
     this.cachedEmbedding = null;
     this.cachedMask = null;
     this.encodePromise = null;
     this.encodePromiseKey = -1;
+  }
+
+  public async disposeModel(): Promise<void> {
+    this.clearImageCache();
+    const pending = this.modelPromise;
+    this.modelPromise = null;
+    if (!pending) return;
+    try {
+      const loaded = await pending;
+      await loaded.model.dispose?.();
+    } catch {
+      // Ignore load/dispose failures during teardown
+    }
   }
 
   public rethresholdCachedMask(
@@ -388,7 +431,19 @@ export class SamSegmenter {
       onStatus?.(`Bild wird analysiert (${backend === 'webgpu' ? 'WebGPU' : 'WASM'})…`);
       const rawImage = new mod.RawImage(new Uint8ClampedArray(rgba), width, height, 4);
       const imgInputs = await processor(rawImage);
-      const embeddings = await this.runSerialized(() => model.get_image_embeddings(imgInputs));
+      let embeddings: Record<string, unknown>;
+      try {
+        embeddings = await this.runSerialized(() => model.get_image_embeddings(imgInputs));
+      } finally {
+        disposeTensorLike(imgInputs.pixel_values);
+      }
+      if (this.encodePromiseKey !== imageKey) {
+        disposeTensorLike(embeddings);
+        throw new Error('Bild-Analyse wurde durch ein neueres Bild ersetzt.');
+      }
+      if (this.cachedEmbedding && this.cachedEmbedding.imageKey !== imageKey) {
+        disposeTensorLike(this.cachedEmbedding.embeddings);
+      }
       const entry: CachedEmbeddingEntry = {
         imageKey,
         originalSizes: imgInputs.original_sizes,
@@ -403,8 +458,10 @@ export class SamSegmenter {
       const entry = await this.encodePromise;
       return { mod, model, processor, backend, entry };
     } catch (err) {
-      this.encodePromise = null;
-      this.encodePromiseKey = -1;
+      if (this.encodePromiseKey === imageKey) {
+        this.encodePromise = null;
+        this.encodePromiseKey = -1;
+      }
       throw err;
     }
   }
@@ -446,80 +503,92 @@ export class SamSegmenter {
         input_labels: [labels],
       });
 
-      const outputs = await this.runSerialized(() =>
-        model({
-          ...entry.embeddings,
-          input_points: promptInputs.input_points,
-          input_labels: promptInputs.input_labels,
-        })
-      );
-
-      const postProcess =
-        processor.post_process_masks?.bind(processor) ??
-        processor.image_processor?.post_process_masks?.bind(processor.image_processor);
-      if (!postProcess) {
-        throw new Error('SAM-Prozessor unterstützt post_process_masks nicht.');
-      }
-
-      let masks: SamTensor[];
+      let outputs: { pred_masks: SamTensor; iou_scores: SamTensor } | null = null;
+      let masks: SamTensor[] = [];
       try {
-        masks = await postProcess(
-          outputs.pred_masks,
-          entry.originalSizes,
-          entry.reshapedInputSizes,
-          false
+        outputs = await this.runSerialized(() =>
+          model({
+            ...entry.embeddings,
+            input_points: promptInputs.input_points,
+            input_labels: promptInputs.input_labels,
+          })
         );
-      } catch {
-        masks = await postProcess(
-          outputs.pred_masks,
-          entry.originalSizes,
-          entry.reshapedInputSizes
-        );
-      }
 
-      const maskTensor = masks[0];
-      if (!maskTensor) {
-        throw new Error('Keine Maske vom KI-Modell erhalten.');
-      }
+        const postProcess =
+          processor.post_process_masks?.bind(processor) ??
+          processor.image_processor?.post_process_masks?.bind(processor.image_processor);
+        if (!postProcess) {
+          throw new Error('SAM-Prozessor unterstützt post_process_masks nicht.');
+        }
 
-      const iouData = outputs.iou_scores?.data;
-      const dims = maskTensor.dims; // e.g. [1, numMasks, H, W] or [numMasks, H, W]
-      const numMasks = dims.length === 4 ? dims[1] : dims.length === 3 ? dims[0] : 1;
-      let bestMaskIdx = 0;
-      if (iouData && iouData.length >= numMasks) {
-        let bestScore = -Infinity;
-        for (let i = 0; i < numMasks; i++) {
-          const s = Number(iouData[i]);
-          if (s > bestScore) {
-            bestScore = s;
-            bestMaskIdx = i;
+        try {
+          masks = await postProcess(
+            outputs.pred_masks,
+            entry.originalSizes,
+            entry.reshapedInputSizes,
+            false
+          );
+        } catch {
+          masks = await postProcess(
+            outputs.pred_masks,
+            entry.originalSizes,
+            entry.reshapedInputSizes
+          );
+        }
+
+        const maskTensor = masks[0];
+        if (!maskTensor) {
+          throw new Error('Keine Maske vom KI-Modell erhalten.');
+        }
+
+        const iouData = outputs.iou_scores?.data;
+        const dims = maskTensor.dims; // e.g. [1, numMasks, H, W] or [numMasks, H, W]
+        const numMasks = dims.length === 4 ? dims[1] : dims.length === 3 ? dims[0] : 1;
+        let bestMaskIdx = 0;
+        if (iouData && iouData.length >= numMasks) {
+          let bestScore = -Infinity;
+          for (let i = 0; i < numMasks; i++) {
+            const s = Number(iouData[i]);
+            if (s > bestScore) {
+              bestScore = s;
+              bestMaskIdx = i;
+            }
           }
         }
+
+        const rawMaskData = maskTensor.data;
+        const isFloatLogits = rawMaskData instanceof Float32Array;
+        const maskData = isFloatLogits
+          ? new Float32Array(rawMaskData)
+          : new Uint8Array(rawMaskData);
+        const offset = bestMaskIdx * n;
+
+        this.cachedMask = {
+          imageKey,
+          promptKey,
+          width,
+          height,
+          maskData,
+          isFloatLogits,
+          offset,
+        };
+
+        return buildSamResultFromMask(
+          rgba,
+          width,
+          height,
+          maskData,
+          isFloatLogits,
+          offset,
+          tolerance
+        );
+      } finally {
+        disposeTensorLike(promptInputs.pixel_values);
+        disposeTensorLike(promptInputs.input_points);
+        disposeTensorLike(promptInputs.input_labels);
+        disposeTensorLike(outputs);
+        disposeTensorLike(masks);
       }
-
-      const maskData = maskTensor.data;
-      const isFloatLogits = maskData instanceof Float32Array;
-      const offset = bestMaskIdx * n;
-
-      this.cachedMask = {
-        imageKey,
-        promptKey,
-        width,
-        height,
-        maskData,
-        isFloatLogits,
-        offset,
-      };
-
-      return buildSamResultFromMask(
-        rgba,
-        width,
-        height,
-        maskData,
-        isFloatLogits,
-        offset,
-        tolerance
-      );
     };
 
     try {
