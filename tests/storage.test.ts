@@ -13,16 +13,17 @@ import {
   estimateRecommendedPieces,
   sanitizeFileName,
 } from '../src/storage/ImageUtils';
-import { evaluateImageSuitability, matchesMinPieces, matchesOrientation } from '../src/images/ImageSource';
-import { isFreeLicense, stripHtmlTags, buildWikimediaSearchParams, shuffleArray } from '../src/images/WikimediaSource';
+import { evaluateImageSuitability, fetchBlobWithProgress, matchesMinPieces, matchesOrientation } from '../src/images/ImageSource';
+import { isFreeLicense, stripHtmlTags, buildWikimediaSearchParams, shuffleArray, WikimediaSource } from '../src/images/WikimediaSource';
 import { buildNasaSearchParams } from '../src/images/NasaSource';
 import { getApiKey, hasApiKey, setApiKey } from '../src/images/ApiKeyStore';
-import { buildPexelsSearchRequest, parsePexelsResponse } from '../src/images/PexelsSource';
+import { buildPexelsSearchRequest, parsePexelsResponse, PexelsSource } from '../src/images/PexelsSource';
 import {
   buildPixabaySearchParams,
   extractPixabayIdFromFileName,
   findPixabayAttributionForFileName,
   parsePixabayResponse,
+  PixabaySource,
 } from '../src/images/PixabaySource';
 import { buildSmkSearchParams } from '../src/images/SmkMuseumSource';
 
@@ -667,4 +668,112 @@ test('PuzzleBundle validates manifest, sanitizes unsafe URLs, skips __MACOSX, an
   assert.equal(imported.manifest.attribution?.authorUrl, 'https://commons.wikimedia.org/wiki/User:Alice');
   assert.equal(imported.manifest.imageMimeType, 'image/bmp');
   assert.deepEqual(new Uint8Array(await imported.imageBlob.arrayBuffer()), bmpBytes);
+});
+
+test('ImageSource fetch paths validate content-type, byte limits, API errors, pagination, and key changes', async () => {
+  const origFetch = globalThis.fetch;
+  const origPexels = getApiKey('pexels');
+  const origPixabay = getApiKey('pixabay');
+  try {
+    // 1. fetchBlobWithProgress streams with progress and enforces content-type / maxBytes
+    const sampleData = new Uint8Array([1, 2, 3, 4, 5, 6]);
+    globalThis.fetch = (async () =>
+      new Response(sampleData, {
+        status: 200,
+        headers: { 'content-type': 'image/jpeg', 'content-length': String(sampleData.length) },
+      })) as typeof fetch;
+    const progressValues: (number | null)[] = [];
+    const blob = await fetchBlobWithProgress('https://example.org/a.jpg', (p) => progressValues.push(p));
+    assert.equal(blob.size, sampleData.length);
+    assert.equal(progressValues[progressValues.length - 1], 1);
+
+    globalThis.fetch = (async () =>
+      new Response('<html>error</html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+      })) as typeof fetch;
+    await assert.rejects(() => fetchBlobWithProgress('https://example.org/bad.jpg'));
+
+    globalThis.fetch = (async () =>
+      new Response(sampleData, {
+        status: 200,
+        headers: { 'content-type': 'image/jpeg', 'content-length': '6' },
+      })) as typeof fetch;
+    await assert.rejects(() => fetchBlobWithProgress('https://example.org/big.jpg', undefined, undefined, 4));
+
+    // 2. WikimediaSource throws on HTTP-200 MediaWiki { error } and failed TIFF transcode
+    const wiki = new WikimediaSource();
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ error: { code: 'ratelimited', info: 'Too many requests' } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })) as typeof fetch;
+    await assert.rejects(() => wiki.search({ query: 'alps' }));
+
+    globalThis.fetch = (async () => new Response('', { status: 503 })) as typeof fetch;
+    await assert.rejects(() =>
+      wiki.download(
+        {
+          id: 'wiki-1',
+          provider: 'wikimedia',
+          title: 'Raw TIFF',
+          fileName: 'raw.tiff',
+          width: 4000,
+          height: 3000,
+          mimeType: 'image/tiff',
+          thumbUrl: 'https://example.org/raw.tiff',
+          fullUrl: 'https://example.org/raw.tiff',
+          pageTitle: 'File:Raw.tiff',
+          attribution: { provider: 'wikimedia' },
+        },
+        2048
+      )
+    );
+
+    // 3. PexelsSource handles 401/429 and does NOT loop back to page 1 when offset > 0
+    setApiKey('pexels', 'test-pexels-key');
+    const pexels = new PexelsSource();
+    globalThis.fetch = (async () => new Response('', { status: 401 })) as typeof fetch;
+    await assert.rejects(() => pexels.search({ query: 'lake' }));
+    globalThis.fetch = (async () => new Response('', { status: 429 })) as typeof fetch;
+    await assert.rejects(() => pexels.search({ query: 'lake' }));
+
+    let pexelsCalls = 0;
+    globalThis.fetch = (async () => {
+      pexelsCalls++;
+      return new Response(JSON.stringify({ photos: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+    await pexels.search({ query: 'lake', offset: 24, limit: 24, sort: 'relevance' });
+    assert.equal(pexelsCalls, 1, 'Pexels must not retry page 1 when offset > 0');
+
+    // 4. PixabaySource truncates >100-char query, clears cache on API key change, and respects offset > 0
+    const pixabay = new PixabaySource();
+    const seenUrls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      seenUrls.push(String(input));
+      return new Response(JSON.stringify({ hits: [], totalHits: 0 }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    setApiKey('pixabay', 'key-1');
+    const longQuery = 'a'.repeat(140);
+    await pixabay.search({ query: longQuery, offset: 24, limit: 24, sort: 'relevance' });
+    assert.equal(seenUrls.length, 1, 'Pixabay must not retry page 1 when offset > 0');
+    const parsedUrl = new URL(seenUrls[0]);
+    assert.equal((parsedUrl.searchParams.get('q') ?? '').length, 100);
+
+    // Same query with a new API key must bypass the previous key's cache
+    setApiKey('pixabay', 'key-2');
+    await pixabay.search({ query: longQuery, offset: 24, limit: 24, sort: 'relevance' });
+    assert.equal(seenUrls.length, 2, 'Pixabay cache must invalidate when API key changes');
+  } finally {
+    globalThis.fetch = origFetch;
+    setApiKey('pexels', origPexels);
+    setApiKey('pixabay', origPixabay);
+  }
 });

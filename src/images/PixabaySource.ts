@@ -100,7 +100,7 @@ export function buildPixabaySearchParams(
   });
 
   if (rawQuery) {
-    params.set('q', rawQuery);
+    params.set('q', rawQuery.slice(0, 100));
   }
   if (filter.featuredOnly) {
     params.set('editors_choice', 'true');
@@ -264,8 +264,15 @@ export class PixabaySource implements ImageSource {
   public readonly attributionNotice = PIXABAY_ATTRIBUTION_NOTICE;
 
   private readonly responseCache = new Map<string, { expiresAt: number; data: PixabaySearchResponse }>();
+  private lastApiKey = '';
 
   private async fetchWithCache(params: URLSearchParams, signal?: AbortSignal): Promise<PixabaySearchResponse> {
+    const apiKey = params.get('key') ?? '';
+    if (apiKey !== this.lastApiKey) {
+      this.responseCache.clear();
+      this.lastApiKey = apiKey;
+    }
+
     const cacheParams = new URLSearchParams(params);
     cacheParams.delete('key');
     const cacheKey = cacheParams.toString();
@@ -276,7 +283,10 @@ export class PixabaySource implements ImageSource {
     }
 
     const res = await fetch(`${PIXABAY_API}?${params.toString()}`, { mode: 'cors', signal });
-    if (res.status === 400 || res.status === 401 || res.status === 403) {
+    if (res.status === 400) {
+      throw new Error('Pixabay-Anfrage abgelehnt (HTTP 400). Bitte API-Key oder Suchbegriff prüfen.');
+    }
+    if (res.status === 401 || res.status === 403) {
       throw new Error(`Pixabay API-Key ungültig oder abgelehnt (HTTP ${res.status}). Bitte prüfe deinen Key.`);
     }
     if (res.status === 429) {
@@ -307,7 +317,7 @@ export class PixabaySource implements ImageSource {
     let usedPage = page;
     let json = await this.fetchWithCache(params, signal);
 
-    if (usedPage > 1 && (json.hits?.length ?? 0) === 0) {
+    if (usedPage > 1 && (filter.offset ?? 0) === 0 && (json.hits?.length ?? 0) === 0) {
       usedPage = 1;
       params.set('page', '1');
       json = await this.fetchWithCache(params, signal);

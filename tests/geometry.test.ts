@@ -1603,3 +1603,59 @@ test('ForegroundSegmenter keeps sparse transparent pixels transparent and handle
   // Corner border pixels must remain background (alpha = 0)
   assert.equal(seg.rgba[((h - 1) * w + (w - 1)) * 4 + 3], 0);
 });
+
+test('TilePathMethod.deserializeXml parses built-in presets, round-trips all classes, and clamps adversarial values', () => {
+  // Invalid / unknown XML returns null
+  assert.equal(TilePathMethod.deserializeXml(''), null);
+  assert.equal(TilePathMethod.deserializeXml('<Unknown />'), null);
+  assert.equal(TilePathMethod.deserializeXml('not xml at all'), null);
+
+  // Round-trip Classic, Woodcut, OnePoint
+  for (const method of [
+    TilePathMethodClassic.instance().clone(),
+    TilePathMethodWoodcut.instance().clone(),
+    TilePathMethodOnePoint.instance().clone(),
+  ]) {
+    if (method instanceof TilePathMethodWoodcut) {
+      method._whimsies = true;
+      method._whimsyTheme = 'sea';
+      method._flatChance = 0.35;
+    }
+    const parsed = TilePathMethod.deserializeXml(method.serializeXml());
+    assert.ok(parsed, `failed to deserialize ${method.name}`);
+    assert.equal(parsed.name, method.name);
+    assert.equal(parsed.equals(method), true);
+  }
+
+  // Parse real built-in .jpt preset files directly
+  for (const file of ['Ravensburger.jpt', 'Wentworth.jpt', 'Whimsies.jpt', 'Triangles.jpt']) {
+    const xml = readFileSync(resolve('public/styles', file), 'utf8');
+    const parsed = TilePathMethod.deserializeXml(xml);
+    assert.ok(parsed, `failed to parse built-in preset ${file}`);
+    TilePathMethod.seedRandom(42);
+    const poly = parsed.getPolygon(180, 180);
+    assert.ok(poly.length >= 4);
+    assert.ok(poly.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)));
+  }
+
+  // Adversarial values must be clamped safely (no OOM, no division by zero / NaN)
+  const hostileClassic = TilePathMethod.deserializeXml(
+    '<Classic excess="-1.25" variance="5" interpolations="10000000" interpolationDistance="9" />'
+  ) as TilePathMethodClassic;
+  assert.ok(hostileClassic);
+  assert.ok(hostileClassic._excess >= 0.05 && hostileClassic._excess <= 1.5);
+  assert.ok(hostileClassic._variance >= 0 && hostileClassic._variance <= 1);
+  assert.ok(hostileClassic._interpolations <= 16);
+  assert.ok(hostileClassic._interpolationDistance <= 1);
+  TilePathMethod.seedRandom(7);
+  const safePoly = hostileClassic.getPolygon(160, 160);
+  assert.ok(safePoly.length >= 4 && safePoly.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)));
+
+  const hostileWoodcut = TilePathMethod.deserializeXml(
+    '<Woodcut excess="-2" flatChance="5" doubleChance="-1" interpolations="999999" />'
+  ) as TilePathMethodWoodcut;
+  assert.ok(hostileWoodcut);
+  assert.equal(hostileWoodcut._flatChance, 1);
+  assert.equal(hostileWoodcut._doubleChance, 0);
+  assert.equal(hostileWoodcut._interpolations, 16);
+});

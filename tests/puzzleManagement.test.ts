@@ -6,6 +6,7 @@ import { HELP_SECTIONS } from '../src/ui/HelpModal';
 
 // Register domain test suites
 import './storage.test';
+import './repository.test';
 import './box.test';
 import './jigsaw.test';
 import './geometry.test';
@@ -46,18 +47,28 @@ test('Online-Hilfe stays in sync with toolbar controls, file formats, and URL op
   assert.ok(toolbarMatch, 'expected <header class="toolbar"> in index.html');
   const toolbarHtml = toolbarMatch[1];
 
-  const buttonMatches = [...toolbarHtml.matchAll(/<button\b[^>]*>([^<]+)<\/button>/g)];
-  assert.ok(buttonMatches.length > 0, 'expected toolbar buttons in index.html');
+  const buttonMatches = [...toolbarHtml.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)];
+  assert.ok(buttonMatches.length >= 18, `expected at least 18 toolbar buttons in index.html, got ${buttonMatches.length}`);
   for (const m of buttonMatches) {
-    const rawLabel = m[1].replace(/&amp;/g, '&').trim();
-    const label = rawLabel.replace(/^\?\s+/, ''); // "? Hilfe" -> "Hilfe"
+    const attrs = m[1];
+    const rawText = m[2].replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+    const isDynamicValue = !rawText || /^\d+\s*%$/.test(rawText);
+    let label = rawText.replace(/^\?\s+/, ''); // "? Hilfe" -> "Hilfe"
+    if (isDynamicValue) {
+      const ariaMatch = attrs.match(/aria-label="([^"]+)"/);
+      const titleMatch = attrs.match(/title="([^"]+)"/);
+      const rawAria = (ariaMatch?.[1] ?? '').replace(/&amp;/g, '&').replace(/\s+ein-\/ausschalten$/i, '').trim();
+      const rawTitle = (titleMatch?.[1] ?? '').replace(/&amp;/g, '&').trim();
+      label = rawAria || (rawTitle.startsWith('Lautstärke') ? 'Lautstärke' : rawTitle);
+    }
+    assert.ok(label.length > 0, `Could not determine label for toolbar button: ${m[0]}`);
     assert.ok(
       helpCorpus.includes(label.toLowerCase()),
-      `Toolbar button "${rawLabel}" is not documented in src/ui/HelpModal.ts`
+      `Toolbar button "${label}" is not documented in src/ui/HelpModal.ts`
     );
   }
 
-  const toggleMatches = [...toolbarHtml.matchAll(/<label\b[^>]*class="[^"]*toggle[^"]*"[^>]*>[\s\S]*?<\/input>|<label\b[^>]*class="[^"]*toggle[^"]*"[^>]*><input[^>]*\/>\s*([^<]+)<\/label>/g)];
+  const toggleMatches = [...toolbarHtml.matchAll(/<label\b[^>]*class="[^"]*toggle[^"]*"[^>]*>[\s\S]*?<input[^>]*\/?>\s*([^<]+)<\/label>/g)];
   for (const m of toggleMatches) {
     const label = (m[1] ?? '').replace(/&amp;/g, '&').trim();
     if (!label) continue;

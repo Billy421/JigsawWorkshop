@@ -170,6 +170,18 @@ export class PexelsSource implements ImageSource {
   public readonly apiKeyHelp = PEXELS_API_KEY_HELP;
   public readonly attributionNotice = PEXELS_ATTRIBUTION_NOTICE;
 
+  private checkSearchResponse(res: Response): void {
+    if (res.status === 401 || res.status === 403) {
+      throw new Error(`Pexels API-Key ungültig (HTTP ${res.status}). Bitte prüfe deinen Key.`);
+    }
+    if (res.status === 429) {
+      throw new Error('Pexels API-Limit erreicht (max. 200 Anfragen/Stunde). Bitte später erneut versuchen.');
+    }
+    if (!res.ok) {
+      throw new Error(`Pexels-Suche fehlgeschlagen (HTTP ${res.status}).`);
+    }
+  }
+
   public async search(filter: ImageSearchFilter, signal?: AbortSignal): Promise<ImageSearchResult> {
     const apiKey = getApiKey('pexels');
     if (!apiKey) {
@@ -184,19 +196,10 @@ export class PexelsSource implements ImageSource {
       headers: { Authorization: apiKey },
       signal,
     });
-
-    if (res.status === 401 || res.status === 403) {
-      throw new Error(`Pexels API-Key ungültig (HTTP ${res.status}). Bitte prüfe deinen Key.`);
-    }
-    if (res.status === 429) {
-      throw new Error('Pexels API-Limit erreicht (max. 200 Anfragen/Stunde). Bitte später erneut versuchen.');
-    }
-    if (!res.ok) {
-      throw new Error(`Pexels-Suche fehlgeschlagen (HTTP ${res.status}).`);
-    }
+    this.checkSearchResponse(res);
 
     let json = (await res.json()) as PexelsSearchResponse;
-    if (usedPage > 1 && (json.photos?.length ?? 0) === 0) {
+    if (usedPage > 1 && (filter.offset ?? 0) === 0 && (json.photos?.length ?? 0) === 0) {
       usedPage = 1;
       const retryUrl = new URL(url);
       retryUrl.searchParams.set('page', '1');
@@ -205,9 +208,7 @@ export class PexelsSource implements ImageSource {
         headers: { Authorization: apiKey },
         signal,
       });
-      if (!res.ok) {
-        throw new Error(`Pexels-Suche fehlgeschlagen (HTTP ${res.status}).`);
-      }
+      this.checkSearchResponse(res);
       json = (await res.json()) as PexelsSearchResponse;
     }
 

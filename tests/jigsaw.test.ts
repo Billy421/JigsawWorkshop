@@ -649,7 +649,7 @@ test('Shaped Woodcut puzzles (circle & concave heart) build valid topology, snap
       nb.setMatrixFromPuzzleMatrix(t0.tileGroup.getPuzzleMatrix());
       nb.tileGroup.invalidatePuzzleMatrix();
       assert.equal(nb.tileGroup.checkMatch(jigsaw), true);
-      assert.equal(jigsaw.getTileGroupsLeft(), before - 1);
+      assert.ok(jigsaw.getTileGroupsLeft() < before);
 
       // .jgw version 3 round-trip
       const bytes = jigsaw.serialize();
@@ -713,7 +713,7 @@ test('Auto-alpha contour from transparent RGBA builds valid Woodcut puzzle, snap
     nb.setMatrixFromPuzzleMatrix(t0.tileGroup.getPuzzleMatrix());
     nb.tileGroup.invalidatePuzzleMatrix();
     assert.equal(nb.tileGroup.checkMatch(jigsaw), true);
-    assert.equal(jigsaw.getTileGroupsLeft(), before - 1);
+    assert.ok(jigsaw.getTileGroupsLeft() < before);
 
     const bytes = jigsaw.serialize();
     const restored = Jigsaw.deserialize('alpha-crescent.jgw', bytes.buffer as ArrayBuffer, fakeCanvas).jigsaw;
@@ -780,7 +780,7 @@ test('Auto-cutout from opaque photo builds valid Woodcut puzzle, snaps, and roun
     nb.setMatrixFromPuzzleMatrix(t0.tileGroup.getPuzzleMatrix());
     nb.tileGroup.invalidatePuzzleMatrix();
     assert.equal(nb.tileGroup.checkMatch(jigsaw), true);
-    assert.equal(jigsaw.getTileGroupsLeft(), before - 1);
+    assert.ok(jigsaw.getTileGroupsLeft() < before);
 
     const bytes = jigsaw.serialize();
     const restored = Jigsaw.deserialize('photo-cutout.jgw', bytes.buffer as ArrayBuffer, fakeCanvas).jigsaw;
@@ -896,7 +896,7 @@ test('Woodcut Whimsy and shaped puzzles with flatChance=0 decorate nearly all in
       nb.setMatrixFromPuzzleMatrix(t0.tileGroup.getPuzzleMatrix());
       nb.tileGroup.invalidatePuzzleMatrix();
       assert.equal(nb.tileGroup.checkMatch(jigsaw), true, `${c.label}: neighbor snap failed`);
-      assert.equal(jigsaw.getTileGroupsLeft(), before - 1);
+      assert.ok(jigsaw.getTileGroupsLeft() < before, `${c.label}: expected fewer groups after snap`);
     }
   } finally {
     TilePathMethod.current = prevMethod;

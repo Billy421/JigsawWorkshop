@@ -112,36 +112,65 @@ export function shuffleArray<T>(items: T[], rng: () => number = Math.random): T[
   return items;
 }
 
+export const MAX_IMAGE_DOWNLOAD_BYTES = 50 * 1024 * 1024;
+
 /** Fetch a CORS-enabled image URL as a Blob with optional progress callback. */
 export async function fetchBlobWithProgress(
   url: string,
   onProgress?: (fraction: number | null) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  maxBytes = MAX_IMAGE_DOWNLOAD_BYTES
 ): Promise<Blob> {
   const res = await fetch(url, { mode: 'cors', signal });
   if (!res.ok) {
     throw new Error(`Bild-Download fehlgeschlagen (HTTP ${res.status}).`);
   }
 
+  const rawContentType = (res.headers.get('content-type') || '').toLowerCase();
+  const mimeOnly = rawContentType.split(';')[0].trim();
+  if (mimeOnly && !mimeOnly.startsWith('image/') && mimeOnly !== 'application/octet-stream') {
+    throw new Error('Antwort ist keine gültige Bilddatei.');
+  }
+
   const contentLength = Number(res.headers.get('content-length') || '0');
-  const contentType = res.headers.get('content-type') || 'image/jpeg';
+  if (contentLength > maxBytes) {
+    throw new Error('Die Bilddatei überschreitet die maximal zulässige Größe.');
+  }
+  const contentType = rawContentType || 'image/jpeg';
 
   if (!res.body || !onProgress) {
-    return await res.blob();
+    const blob = await res.blob();
+    if (blob.size > maxBytes) {
+      throw new Error('Die Bilddatei überschreitet die maximal zulässige Größe.');
+    }
+    return blob;
   }
 
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
   let received = 0;
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value) {
-      chunks.push(value);
-      received += value.byteLength;
-      onProgress(contentLength > 0 ? Math.min(1, received / contentLength) : null);
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        received += value.byteLength;
+        if (received > maxBytes) {
+          await reader.cancel();
+          throw new Error('Die Bilddatei überschreitet die maximal zulässige Größe.');
+        }
+        chunks.push(value);
+        try {
+          onProgress(contentLength > 0 ? Math.min(1, received / contentLength) : null);
+        } catch (err) {
+          await reader.cancel();
+          throw err;
+        }
+      }
     }
+  } finally {
+    reader.releaseLock();
   }
 
   return new Blob(chunks as BlobPart[], { type: contentType });

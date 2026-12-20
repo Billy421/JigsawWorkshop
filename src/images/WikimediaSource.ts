@@ -40,6 +40,10 @@ interface WikiPage {
 }
 
 interface WikiQueryResponse {
+  error?: {
+    code?: string;
+    info?: string;
+  };
   query?: {
     pages?: Record<string, WikiPage>;
   };
@@ -162,6 +166,9 @@ export class WikimediaSource implements ImageSource {
     }
 
     const json = (await response.json()) as WikiQueryResponse;
+    if (json.error) {
+      throw new Error(`Wikimedia-API-Fehler: ${json.error.info || json.error.code || 'Unbekannt'}`);
+    }
     const pages = Object.values(json.query?.pages ?? {});
     const minPieces = filter.minPieces ?? 0;
     const orientation = filter.orientation ?? 'any';
@@ -260,6 +267,9 @@ export class WikimediaSource implements ImageSource {
         if (thumbUrl) {
           downloadUrl = thumbUrl;
         }
+      }
+      if (downloadUrl === candidate.fullUrl && !SUPPORTED_MIMES.has(candidate.mimeType)) {
+        throw new Error('Das Bild konnte nicht in ein browserkompatibles Format konvertiert werden.');
       }
     }
 

@@ -18,6 +18,40 @@ export interface StyleOption {
   method: TilePathMethod;
 }
 
+interface XmlAttrSource {
+  getAttribute(name: string): string | null;
+}
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+function allPointsFinite(points: readonly Point[]): boolean {
+  for (let i = 0; i < points.length; i++) {
+    if (!Number.isFinite(points[i].x) || !Number.isFinite(points[i].y)) return false;
+  }
+  return true;
+}
+
+function parseXmlAttrSourceNode(xmlText: string): { tagName: string; source: XmlAttrSource } | null {
+  const cleaned = xmlText
+    .replace(/<\?[\s\S]*?\?>/g, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .trim();
+  const m = cleaned.match(/^<(Classic|Woodcut|OnePoint)\b([^>]*?)\/?>(?:<\/\1>)?$/);
+  if (!m) return null;
+  const attrs = new Map<string, string>();
+  const attrRe = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+  let am: RegExpExecArray | null;
+  while ((am = attrRe.exec(m[2])) !== null) {
+    attrs.set(am[1], am[2] ?? am[3] ?? '');
+  }
+  return {
+    tagName: m[1],
+    source: { getAttribute: (name: string) => attrs.get(name) ?? null },
+  };
+}
+
 export abstract class TilePathMethod {
   private static _seed = 12345;
   private static _rand = mulberry32(TilePathMethod._seed);
@@ -163,14 +197,26 @@ export abstract class TilePathMethod {
   }
 
   public static deserializeXml(xmlText: string): TilePathMethod | null {
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(xmlText, 'application/xml');
-    const root = doc.documentElement;
-    if (!root) return null;
+    if (!xmlText || !xmlText.trim()) return null;
 
-    if (root.tagName === 'Classic') return TilePathMethodClassic.fromElement(root);
-    if (root.tagName === 'Woodcut') return TilePathMethodWoodcut.fromElement(root);
-    if (root.tagName === 'OnePoint') return TilePathMethodOnePoint.fromElement(root);
+    if (typeof DOMParser !== 'undefined') {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(xmlText, 'application/xml');
+      if (doc.querySelector('parsererror')) return null;
+      const root = doc.documentElement;
+      if (!root) return null;
+
+      if (root.tagName === 'Classic') return TilePathMethodClassic.fromElement(root);
+      if (root.tagName === 'Woodcut') return TilePathMethodWoodcut.fromElement(root);
+      if (root.tagName === 'OnePoint') return TilePathMethodOnePoint.fromElement(root);
+      return null;
+    }
+
+    const parsed = parseXmlAttrSourceNode(xmlText);
+    if (!parsed) return null;
+    if (parsed.tagName === 'Classic') return TilePathMethodClassic.fromElement(parsed.source);
+    if (parsed.tagName === 'Woodcut') return TilePathMethodWoodcut.fromElement(parsed.source);
+    if (parsed.tagName === 'OnePoint') return TilePathMethodOnePoint.fromElement(parsed.source);
     return null;
   }
 
@@ -239,14 +285,14 @@ function interpolateBezier(points: Point[], interpolations: number, interpolatio
   return newPoints;
 }
 
-function parseAttrFloat(el: Element, name: string, fallback: number): number {
+function parseAttrFloat(el: XmlAttrSource, name: string, fallback: number): number {
   const v = el.getAttribute(name);
   if (v == null) return fallback;
   const n = parseFloat(v);
   return Number.isFinite(n) ? n : fallback;
 }
 
-function parseAttrInt(el: Element, name: string, fallback: number): number {
+function parseAttrInt(el: XmlAttrSource, name: string, fallback: number): number {
   const v = el.getAttribute(name);
   if (v == null) return fallback;
   const n = parseInt(v, 10);
@@ -429,6 +475,7 @@ export class TilePathMethodClassic extends TilePathMethod {
   }
 
   private static checkPath(points: Point[]): boolean {
+    if (points.length === 0 || !allPointsFinite(points)) return false;
     const len = points.length;
     const lowerX = Math.min(points[0].x, points[len - 1].x);
     const upperX = Math.max(points[0].x, points[len - 1].x);
@@ -454,11 +501,11 @@ export class TilePathMethodClassic extends TilePathMethod {
     return `<Classic variance="${this._variance}" excess="${this._excess}" middle="${this._middle}" heightMin="${this._heightMin}" heightMax="${this._heightMax}" breadthMin="${this._breadthMin}" breadthMax="${this._breadthMax}" breadthHeightMin="${this._breadthHeightMin}" breadthHeightMax="${this._breadthHeightMax}" waistMin="${this._waistMin}" waistMax="${this._waistMax}" waistHeightMin="${this._waistHeightMin}" waistHeightMax="${this._waistHeightMax}" baseMin="${this._baseMin}" baseMax="${this._baseMax}" wingMin="${this._wingMin}" wingMax="${this._wingMax}" flapMin="${this._flapMin}" flapMax="${this._flapMax}" interpolations="${this._interpolations}" interpolationDistance="${this._interpolationDistance}" />`;
   }
 
-  public static fromElement(el: Element): TilePathMethodClassic {
+  public static fromElement(el: XmlAttrSource): TilePathMethodClassic {
     const m = new TilePathMethodClassic();
     m.setDefault();
-    m._variance = parseAttrFloat(el, 'variance', m._variance);
-    m._excess = parseAttrFloat(el, 'excess', m._excess);
+    m._variance = clamp(parseAttrFloat(el, 'variance', m._variance), 0, 1);
+    m._excess = clamp(parseAttrFloat(el, 'excess', m._excess), 0.05, 1.5);
     m._middle = parseAttrFloat(el, 'middle', m._middle);
     m._heightMin = parseAttrFloat(el, 'heightMin', m._heightMin);
     m._heightMax = parseAttrFloat(el, 'heightMax', m._heightMax);
@@ -481,8 +528,8 @@ export class TilePathMethodClassic extends TilePathMethod {
       m._interpolations = curved.toLowerCase() === 'true' ? 4 : 0;
       m._interpolationDistance = 1 / 3;
     }
-    m._interpolations = parseAttrInt(el, 'interpolations', m._interpolations);
-    m._interpolationDistance = parseAttrFloat(el, 'interpolationDistance', m._interpolationDistance);
+    m._interpolations = clamp(parseAttrInt(el, 'interpolations', m._interpolations), 0, 16);
+    m._interpolationDistance = clamp(parseAttrFloat(el, 'interpolationDistance', m._interpolationDistance), 0, 1);
     return m;
   }
 }
@@ -582,11 +629,11 @@ export class TilePathMethodOnePoint extends TilePathMethod {
     return `<OnePoint variance="${this._variance}" excess="${this._excess}" middle="${this._middle}" heightMin="${this._heightMin}" heightMax="${this._heightMax}" interpolations="${this._interpolations}" interpolationDistance="${this._interpolationDistance}" />`;
   }
 
-  public static fromElement(el: Element): TilePathMethodOnePoint {
+  public static fromElement(el: XmlAttrSource): TilePathMethodOnePoint {
     const m = new TilePathMethodOnePoint();
     m.setDefault();
-    m._variance = parseAttrFloat(el, 'variance', m._variance);
-    m._excess = parseAttrFloat(el, 'excess', m._excess);
+    m._variance = clamp(parseAttrFloat(el, 'variance', m._variance), 0, 1);
+    m._excess = clamp(parseAttrFloat(el, 'excess', m._excess), 0.05, 1.5);
     m._middle = parseAttrFloat(el, 'middle', m._middle);
     m._heightMin = parseAttrFloat(el, 'heightMin', m._heightMin);
     m._heightMax = parseAttrFloat(el, 'heightMax', m._heightMax);
@@ -594,8 +641,8 @@ export class TilePathMethodOnePoint extends TilePathMethod {
     if (curved != null) {
       m._interpolations = curved.toLowerCase() === 'true' ? 3 : 0;
     }
-    m._interpolations = parseAttrInt(el, 'interpolations', m._interpolations);
-    m._interpolationDistance = parseAttrFloat(el, 'interpolationDistance', m._interpolationDistance);
+    m._interpolations = clamp(parseAttrInt(el, 'interpolations', m._interpolations), 0, 16);
+    m._interpolationDistance = clamp(parseAttrFloat(el, 'interpolationDistance', m._interpolationDistance), 0, 1);
     return m;
   }
 }
@@ -840,6 +887,7 @@ export class TilePathMethodWoodcut extends TilePathMethod {
   }
 
   private static checkPath(points: Point[]): boolean {
+    if (points.length === 0 || !allPointsFinite(points)) return false;
     const len = points.length;
     const lowerX = Math.min(points[0].x, points[len - 1].x);
     const upperX = Math.max(points[0].x, points[len - 1].x);
@@ -868,11 +916,11 @@ export class TilePathMethodWoodcut extends TilePathMethod {
     return `<Woodcut variance="${this._variance}" excess="${this._excess}" middle="${this._middle}" heightMin="${this._heightMin}" heightMax="${this._heightMax}" breadthMin="${this._breadthMin}" breadthMax="${this._breadthMax}" waistMin="${this._waistMin}" waistMax="${this._waistMax}" curl="${this._curl}" doubleChance="${this._doubleChance}"${flatAttr} wave="${this._wave}" interpolations="${this._interpolations}" interpolationDistance="${this._interpolationDistance}"${whimsiesAttr}${themeAttr} />`;
   }
 
-  public static fromElement(el: Element): TilePathMethodWoodcut {
+  public static fromElement(el: XmlAttrSource): TilePathMethodWoodcut {
     const m = new TilePathMethodWoodcut();
     m.setDefault();
-    m._variance = parseAttrFloat(el, 'variance', m._variance);
-    m._excess = parseAttrFloat(el, 'excess', m._excess);
+    m._variance = clamp(parseAttrFloat(el, 'variance', m._variance), 0, 1);
+    m._excess = clamp(parseAttrFloat(el, 'excess', m._excess), 0.05, 1.5);
     m._middle = parseAttrFloat(el, 'middle', m._middle);
     m._heightMin = parseAttrFloat(el, 'heightMin', m._heightMin);
     m._heightMax = parseAttrFloat(el, 'heightMax', m._heightMax);
@@ -880,15 +928,15 @@ export class TilePathMethodWoodcut extends TilePathMethod {
     m._breadthMax = parseAttrFloat(el, 'breadthMax', m._breadthMax);
     m._waistMin = parseAttrFloat(el, 'waistMin', m._waistMin);
     m._waistMax = parseAttrFloat(el, 'waistMax', m._waistMax);
-    m._curl = parseAttrFloat(el, 'curl', m._curl);
-    m._doubleChance = parseAttrFloat(el, 'doubleChance', m._doubleChance);
-    m._flatChance = Math.max(0, Math.min(1, parseAttrFloat(el, 'flatChance', m._flatChance)));
-    m._wave = parseAttrFloat(el, 'wave', m._wave);
+    m._curl = clamp(parseAttrFloat(el, 'curl', m._curl), 0, 2);
+    m._doubleChance = clamp(parseAttrFloat(el, 'doubleChance', m._doubleChance), 0, 1);
+    m._flatChance = clamp(parseAttrFloat(el, 'flatChance', m._flatChance), 0, 1);
+    m._wave = clamp(parseAttrFloat(el, 'wave', m._wave), 0, 2);
     m._whimsies = el.getAttribute('whimsies')?.toLowerCase() === 'true';
     const rawTheme = el.getAttribute('whimsyTheme');
     m._whimsyTheme = isValidWhimsyTheme(rawTheme) ? rawTheme : 'mix';
-    m._interpolations = parseAttrInt(el, 'interpolations', m._interpolations);
-    m._interpolationDistance = parseAttrFloat(el, 'interpolationDistance', m._interpolationDistance);
+    m._interpolations = clamp(parseAttrInt(el, 'interpolations', m._interpolations), 0, 16);
+    m._interpolationDistance = clamp(parseAttrFloat(el, 'interpolationDistance', m._interpolationDistance), 0, 1);
     return m;
   }
 }
