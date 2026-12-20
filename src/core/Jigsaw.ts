@@ -457,7 +457,7 @@ export class Jigsaw {
 
   private *allTileGroups(): Generator<TileGroup> {
     for (const tg of this._tileGroups) yield tg;
-    for (const box of this._boxesOrdered) {
+    for (const box of this._boxes) {
       for (const tg of box.tileGroups) yield tg;
     }
   }
@@ -469,8 +469,8 @@ export class Jigsaw {
   }
 
   private *allTileGroupsReverse(): Generator<TileGroup> {
-    for (let i = this._boxesOrdered.length - 1; i >= 0; i--) {
-      const box = this._boxesOrdered[i];
+    for (let i = this._boxes.length - 1; i >= 0; i--) {
+      const box = this._boxes[i];
       for (let j = box.tileGroups.length - 1; j >= 0; j--) {
         yield box.tileGroups[j];
       }

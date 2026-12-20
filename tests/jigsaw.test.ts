@@ -995,3 +995,55 @@ test('Jigsaw.addBox, serialization round-trip, and undo/redo preserve extra boxe
   assert.equal(jigsaw.boxesOrdered.length, 11);
   assert.equal(jigsaw.boxes.length, 11);
 });
+
+test('Jigsaw.toggleSelectionIfHit and multi-selection respect box Z-order across overlapping boxes', () => {
+  TilePathMethod.seedRandom(7);
+  const fakeImage = { width: 400, height: 400 } as HTMLCanvasElement;
+  const jigsaw = Jigsaw.createNew('zorder-select.jpg', fakeImage, 2, 2, true, false, false);
+
+  const [g0, g1] = jigsaw.tileGroups;
+  assert.ok(g0 && g1);
+
+  assert.equal(jigsaw.moveToBox(g0, 1), true);
+  assert.equal(jigsaw.moveToBox(g1, 2), true);
+  const box1 = g0.box!;
+  const box2 = g1.box!;
+  assert.ok(jigsaw.boxes.indexOf(box2) > jigsaw.boxes.indexOf(box1));
+
+  // Align box 2 so g1's center overlaps g0's center
+  const b0 = g0.calculateBounds()!;
+  const b1 = g1.calculateBounds()!;
+  const pos = { x: (b0.xMin + b0.xMax) * 0.5, y: (b0.yMin + b0.yMax) * 0.5 };
+  const c1 = { x: (b1.xMin + b1.xMax) * 0.5, y: (b1.yMin + b1.yMax) * 0.5 };
+  box2.move(pos.x - c1.x, pos.y - c1.y);
+  assert.ok(g0.hit(pos), 'expected g0 to be hit at overlap point');
+  assert.ok(g1.hit(pos), 'expected g1 to be hit at overlap point');
+
+  // Box 2 is on top initially
+  assert.equal(jigsaw.hit(pos)?.tileGroup, g1);
+  jigsaw.toggleSelectionIfHit(pos);
+  assert.equal(g1.isSelected, true);
+  assert.equal(g0.isSelected, false);
+  jigsaw.toggleSelectionIfHit(pos);
+  assert.equal(g1.isSelected, false);
+  assert.equal(g0.isSelected, false);
+
+  // Bring lower-indexed Box 1 to the foreground over Box 2
+  jigsaw.bringBoxToFront(box1);
+  assert.ok(jigsaw.boxes.indexOf(box1) > jigsaw.boxes.indexOf(box2));
+  assert.equal(jigsaw.hit(pos)?.tileGroup, g0);
+
+  // Middle-click / Shift+left-click must select g0 (foreground), not g1 (occluded)
+  jigsaw.toggleSelectionIfHit(pos);
+  assert.equal(g0.isSelected, true);
+  assert.equal(g1.isSelected, false);
+  jigsaw.toggleSelectionIfHit(pos);
+  assert.equal(g0.isSelected, false);
+  assert.equal(g1.isSelected, false);
+
+  // Multi-selection bringToFront must preserve box Z-order (box1 remains above box2)
+  g0.toggleSelection();
+  g1.toggleSelection();
+  jigsaw.select(pos);
+  assert.ok(jigsaw.boxes.indexOf(box1) > jigsaw.boxes.indexOf(box2));
+});
