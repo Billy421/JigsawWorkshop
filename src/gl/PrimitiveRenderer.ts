@@ -31,6 +31,8 @@ export function createShaderProgram(
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
     const log = gl.getProgramInfoLog(program);
     gl.deleteProgram(program);
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
     throw new Error('Shader link error:\n' + log);
   }
 
@@ -887,7 +889,8 @@ void main() {
     vertexData: Float32Array,
     vertexCount: number,
     lightDirX: number,
-    lightDirY: number
+    lightDirY: number,
+    woodFinish = false
   ): void {
     if (vertexCount < 3) return;
     this.ensureInitialized(gl);
@@ -899,6 +902,7 @@ void main() {
     gl.uniform1f(this._dcDepthLoc, 0);
     gl.uniform4f(this._dcModelLoc, modelMatrix[0], modelMatrix[1], modelMatrix[4], modelMatrix[5]);
     gl.uniform2f(this._dcLightDirLoc, lightDirX, lightDirY);
+    gl.uniform1f(this._dcWoodFinishLoc, woodFinish ? 1.0 : 0.0);
 
     gl.bindVertexArray(this._dcVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this._dcVbo);

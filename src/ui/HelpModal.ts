@@ -294,7 +294,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
       {
         heading: 'Werden meine eigenen Bilder hochgeladen?',
         paragraphs: [
-          'Nein. Alle eigenen Bilder und Spielstände werden ausschließlich lokal in deinem Browser (IndexedDB) gespeichert und verlassen niemals dein Gerät. Eine Internetverbindung wird nur benötigt, wenn du die lizenzfreie Bildsuche (Wikimedia Commons) verwendest.',
+          'Nein. Alle eigenen Bilder und Spielstände werden ausschließlich lokal in deinem Browser (IndexedDB) gespeichert und verlassen niemals dein Gerät. Eine Internetverbindung wird nur benötigt, wenn du die lizenzfreie Bildsuche (Wikimedia Commons, SMK, NASA, Pexels, Pixabay) oder das optionale KI-Freistellen (SAM) verwendest.',
         ],
       },
       {
@@ -472,7 +472,7 @@ export class HelpModal {
 
       const banner = document.createElement('div');
       banner.className = 'help-search-banner';
-      banner.textContent = `${matchingSections.length} ${matchingSections.length === 1 ? 'Kapitel' : 'Kapitel'} gefunden für „${this.searchQuery}“`;
+      banner.textContent = `${matchingSections.length} Kapitel gefunden für „${this.searchQuery}“`;
       this.contentEl.appendChild(banner);
 
       for (const section of matchingSections) {

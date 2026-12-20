@@ -102,7 +102,6 @@ class JigsawApp {
   private dragBoxGrabOffset: Point | null = null;
   private dropTargetBoxId: number | null = null;
   private lastPosDevice: Point = { x: 0, y: 0 };
-  private mousePosWorld: Point = { x: 0, y: 0 };
   private selectStart: Point = { x: 0, y: 0 };
   private selectEnd: Point = { x: 0, y: 0 };
   private tdx = 0;
@@ -114,6 +113,8 @@ class JigsawApp {
 
   // Offscreen FBO cache for static scene while dragging a piece
   private readonly sceneCache = new SceneCache();
+  private readonly groupCacheIds = new WeakMap<TileGroup, number>();
+  private nextGroupCacheId = 1;
 
   // Lift / settle animation state (purely visual; never mutates tile matrices)
   private readonly settlingGroups = new Set<TileGroup>();
@@ -1351,7 +1352,23 @@ class JigsawApp {
       this.stopAutoScroll();
       this.rightDown = false;
       this.suppressNextContextMenu = false;
+      this.dragCounter = 0;
+      this.dropOverlay.classList.add('hidden');
       this.boxPreviewPopover.hide();
+      if (this.leftDown || this.middleDown || this.jigsaw?.selected || this.jigsaw?.selectedBox) {
+        this.leftDown = false;
+        this.middleDown = false;
+        this.clearDragAnchor();
+        this.clearLiftAnimation();
+        this.pendingDragSnapshot = null;
+        this.dragDidMutate = false;
+        this.selectStart = { ...this.lastPosDevice };
+        this.selectEnd = { ...this.lastPosDevice };
+        this.jigsaw?.unselectTile();
+        this.jigsaw?.unselectBox();
+        this.invalidateSceneCache();
+        this.draw();
+      }
     });
     this.canvas.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
     window.addEventListener('keydown', (e) => this.onKeyDown(e));
@@ -1521,7 +1538,7 @@ class JigsawApp {
       this.dragDidMutate = false;
       if (e.shiftKey) {
         this.jigsaw.toggleSelectionIfHit(posWorld);
-      } else {
+      } else if (!e.ctrlKey) {
         const before = this.jigsaw.captureState();
         this.jigsaw.select(posWorld);
         if (this.jigsaw.selected) {
@@ -1586,7 +1603,6 @@ class JigsawApp {
 
     const inv = this.viewMatrix.clone();
     inv.invert();
-    this.mousePosWorld = inv.transformPoint(posDev);
     const lastWorld = inv.transformPoint(this.lastPosDevice);
 
     const selected = this.jigsaw.selected;
@@ -1601,7 +1617,6 @@ class JigsawApp {
       if (panDx !== 0 || panDy !== 0) {
         this.viewMatrix.translate(panDx, panDy, 'append');
       }
-      this.mousePosWorld = this.deviceToWorld(posDev);
       if (selected || selectedBox) {
         const clampedDev = this.clampToCanvas(posDev);
         this.moveDraggedToWorld(this.deviceToWorld(clampedDev), 0, 0);
@@ -1686,6 +1701,14 @@ class JigsawApp {
   }
 
   private finishPointerDrag(e: MouseEvent): void {
+    const eps = 1e-6;
+    const hasMarquee =
+      Math.abs(this.selectStart.x - this.selectEnd.x) > eps &&
+      Math.abs(this.selectStart.y - this.selectEnd.y) > eps;
+    if (!this.leftDown && !this.middleDown && !this.jigsaw?.selected && !this.jigsaw?.selectedBox && !hasMarquee) {
+      return;
+    }
+
     this.tdx = 0;
     this.tdy = 0;
     this.stopAutoScroll();
@@ -1693,8 +1716,7 @@ class JigsawApp {
     this.clearDragAnchor();
     if (!this.jigsaw) return;
 
-    const eps = 1e-6;
-    if (Math.abs(this.selectStart.x - this.selectEnd.x) > eps && Math.abs(this.selectStart.y - this.selectEnd.y) > eps) {
+    if (hasMarquee) {
       const p1 = this.deviceToWorld(this.selectStart);
       const p2 = this.deviceToWorld(this.selectEnd);
       this.jigsaw.toggleSelectionIfEnclosed(
@@ -1760,13 +1782,17 @@ class JigsawApp {
     }
 
     // Normalize wheel delta (browser deltaY is positive when scrolling down, opposite of WinForms e.Delta)
+    if (e.deltaY === 0) return;
     const delta = -Math.sign(e.deltaY) * 120;
 
     if (!selected) {
       const b = e.altKey ? 0.9999 : 0.9995;
       const scale = delta < 0 ? 1 / Math.pow(b, delta) : Math.pow(b, -delta);
+      const curScale = Math.hypot(this.viewMatrix.m11, this.viewMatrix.m12) || 1;
+      const targetScale = Math.max(0.02, Math.min(20, curScale * scale));
+      const effectiveScale = targetScale / curScale;
       this.viewMatrix.translate(posWorld.x, posWorld.y);
-      this.viewMatrix.scale(scale, scale);
+      this.viewMatrix.scale(effectiveScale, effectiveScale);
       this.viewMatrix.translate(-posWorld.x, -posWorld.y);
       this.draw();
       return;
@@ -1787,6 +1813,9 @@ class JigsawApp {
     }
 
     selected.rotate(posWorld.x, posWorld.y, (delta / -120) * (360 / 32));
+    if (selected.box) {
+      selected.box.recalculateBounds();
+    }
     if (!this.jigsaw.selected) this.invalidateSceneCache();
     this.markDirty();
     this.draw();
@@ -1845,6 +1874,10 @@ class JigsawApp {
         this.pathEditorModal.close();
         return;
       }
+      if (this.helpModal.isOpen()) {
+        this.helpModal.close();
+        return;
+      }
       const hadOpenModal =
         this.isAnyModalOpen() ||
         this.displayPopover.isOpen() ||
@@ -1866,13 +1899,15 @@ class JigsawApp {
     }
 
     if (!this.jigsaw) return;
+    if (this.leftDown || this.middleDown) return;
     if (e.ctrlKey || e.metaKey || e.altKey || this.isAnyModalOpen()) return;
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
     const box = parseBoxKey(e.key);
     if (box !== null) {
       this.clearWheelUndoCoalescing();
+      const posWorld = this.deviceToWorld(this.lastPosDevice);
       const before = this.jigsaw.captureState();
-      if (this.jigsaw.moveToBoxAt(this.mousePosWorld, box)) {
+      if (this.jigsaw.moveToBoxAt(posWorld, box)) {
         this.pushUndoSnapshot(before);
         this.invalidateSceneCache();
         this.markDirty();
@@ -1969,9 +2004,12 @@ class JigsawApp {
     if (!bounds || bounds.width <= 0 || bounds.height <= 0) return;
     const margin = 20;
     const rect = this.canvas.getBoundingClientRect();
-    const sx = (rect.width - 2 * margin) / bounds.width;
-    const sy = (rect.height - 2 * margin) / bounds.height;
-    const s = Math.min(sx, sy);
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const availW = Math.max(1, rect.width - 2 * margin);
+    const availH = Math.max(1, rect.height - 2 * margin);
+    const sx = availW / bounds.width;
+    const sy = availH / bounds.height;
+    const s = Math.max(0.02, Math.min(sx, sy));
     const offsetX = (rect.width - bounds.width * s) / 2;
     const offsetY = (rect.height - bounds.height * s) / 2;
 
@@ -2131,7 +2169,15 @@ class JigsawApp {
       const canUseCache = (liftedGroups.size > 0 || liftedBox !== null) && !this.rightDown && !isAutoScrolling;
 
       if (canUseCache && this.sceneCache.ensure(gl, this.canvas.width, this.canvas.height)) {
-        const cacheLiftedKey = liftedGroups.size + (liftedBox ? 10000 + liftedBox.index : 0);
+        let liftedHash = liftedGroups.size * 1000003;
+        for (const tg of liftedGroups) {
+          let id = this.groupCacheIds.get(tg);
+          if (id === undefined) {
+            id = this.nextGroupCacheId++;
+            this.groupCacheIds.set(tg, id);
+          }
+          liftedHash = Math.imul(liftedHash ^ id, 16777619) >>> 0;
+        }
         this.sceneCache.updateIfNeeded(
           gl,
           this.canvas.width,
@@ -2139,7 +2185,11 @@ class JigsawApp {
           this.viewMatrix,
           this.showCutLines,
           Settings.instance.drawBoundings,
-          cacheLiftedKey,
+          Settings.instance.contactShadows,
+          Settings.instance.cutEdgeThickness,
+          this.showBoxBackground,
+          liftedHash,
+          liftedBox ? liftedBox.index : 0,
           () => renderer.drawStaticForeground(context, this.showCutLines, liftedGroups, true, liftedBox)
         );
         renderer.drawBackgroundLayer(context, this.showImage, this.showBoxBackground, liftedBox);

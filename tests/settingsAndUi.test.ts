@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   BACKGROUND_PRESETS,
   computeImageColorStats,
@@ -17,6 +19,9 @@ import {
   formatBoxPreviewCount,
 } from '../src/ui/BoxPreviewPopover';
 import { buildDropTargetCursorCss, buildDropTargetCursorSvg } from '../src/ui/DropTargetCursor';
+import { HELP_SECTIONS } from '../src/ui/HelpModal';
+import { SceneCache } from '../src/gl/SceneCache';
+import { Matrix2D } from '../src/core/types';
 
 test('hasUrlOption parses boolean URL query flags accurately', () => {
   assert.equal(hasUrlOption('cheat', ''), false);
@@ -424,4 +429,57 @@ test('BoxPreviewPopover viewport, positioning, and count formatting helpers', ()
   assert.equal(formatBoxPreviewCount(5, 5), '5 Teile');
   assert.equal(formatBoxPreviewCount(1, 2), '2 Teile · 1 Gruppe');
   assert.equal(formatBoxPreviewCount(3, 8), '8 Teile · 3 Gruppen');
+});
+
+test('PathEditorModal hints have no stray comment markers and HelpModal FAQ lists all online sources', () => {
+  const pathEditorSrc = readFileSync(resolve('src/ui/PathEditorModal.ts'), 'utf8');
+  const hintsMatch = pathEditorSrc.match(/const FEATURE_HINTS[\s\S]*?};/);
+  assert.ok(hintsMatch, 'expected FEATURE_HINTS in PathEditorModal.ts');
+  assert.equal(hintsMatch[0].includes('/*'), false, 'FEATURE_HINTS must not contain literal /* markers');
+
+  const faq = HELP_SECTIONS.find((s) => s.id === 'faq');
+  assert.ok(faq, 'expected faq section in HELP_SECTIONS');
+  const faqText = faq.blocks.flatMap((b) => b.paragraphs ?? []).join(' ');
+  for (const token of ['Wikimedia Commons', 'SMK', 'NASA', 'Pexels', 'Pixabay', 'SAM']) {
+    assert.ok(faqText.includes(token), `FAQ must mention "${token}"`);
+  }
+});
+
+test('SceneCache.updateIfNeeded invalidates when display flags or lifted group identity change', () => {
+  const cache = new SceneCache();
+  const gl = {
+    FRAMEBUFFER: 0x8d40,
+    bindFramebuffer: () => {},
+    viewport: () => {},
+  } as unknown as WebGL2RenderingContext;
+  const vm = new Matrix2D();
+  let drawCount = 0;
+  const drawFn = () => { drawCount++; };
+
+  cache.updateIfNeeded(gl, 800, 600, vm, true, false, true, true, true, 101, 0, drawFn);
+  assert.equal(drawCount, 1);
+
+  // Identical key -> cache hit
+  cache.updateIfNeeded(gl, 800, 600, vm, true, false, true, true, true, 101, 0, drawFn);
+  assert.equal(drawCount, 1);
+
+  // contactShadows changed -> redraw
+  cache.updateIfNeeded(gl, 800, 600, vm, true, false, false, true, true, 101, 0, drawFn);
+  assert.equal(drawCount, 2);
+
+  // cutEdgeThickness changed -> redraw
+  cache.updateIfNeeded(gl, 800, 600, vm, true, false, false, false, true, 101, 0, drawFn);
+  assert.equal(drawCount, 3);
+
+  // showBoxBackground changed -> redraw
+  cache.updateIfNeeded(gl, 800, 600, vm, true, false, false, false, false, 101, 0, drawFn);
+  assert.equal(drawCount, 4);
+
+  // liftedIdentityHash changed (different lifted group with same count) -> redraw
+  cache.updateIfNeeded(gl, 800, 600, vm, true, false, false, false, false, 202, 0, drawFn);
+  assert.equal(drawCount, 5);
+
+  // liftedBoxIndex changed -> redraw
+  cache.updateIfNeeded(gl, 800, 600, vm, true, false, false, false, false, 202, 3, drawFn);
+  assert.equal(drawCount, 6);
 });

@@ -368,11 +368,31 @@ export class NewPuzzleModal {
     this.cutoutRedoStack = [];
   }
 
+  private strokesEqual(a: readonly SegmentationSeed[][], b: readonly SegmentationSeed[][]): boolean {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      const sa = a[i];
+      const sb = b[i];
+      if (sa.length !== sb.length) return false;
+      for (let j = 0; j < sa.length; j++) {
+        if (sa[j].x !== sb[j].x || sa[j].y !== sb[j].y || sa[j].kind !== sb[j].kind) return false;
+      }
+    }
+    return true;
+  }
+
   private applyCutoutSnapshot(snap: { strokes: SegmentationSeed[][]; customContourImgPts: Point[] | null }): void {
+    const strokesChanged = !this.strokesEqual(this.cutoutStrokes, snap.strokes);
     this.cutoutStrokes = snap.strokes.map((s) => s.map((pt) => ({ ...pt })));
     this.customContourImgPts = snap.customContourImgPts
       ? snap.customContourImgPts.map((p) => ({ x: p.x, y: p.y }))
       : null;
+    if (!strokesChanged && this.customContourImgPts && this.pendingImageEl) {
+      const iw = this.pendingImageEl.naturalWidth || this.pendingImageEl.width;
+      const ih = this.pendingImageEl.naturalHeight || this.pendingImageEl.height;
+      this.autoCutoutShape = imagePointsToOutlineResult(this.customContourImgPts, iw, ih);
+      return;
+    }
     this.recomputeAutoCutoutShape();
   }
 
@@ -1571,9 +1591,15 @@ export class NewPuzzleModal {
       'keydown',
       (e) => {
         if (this.modal.classList.contains('hidden') || this.stepConfig.classList.contains('hidden')) return;
+        const stackedModalOpen = ['#modal-path', '#modal-help', '#modal-library', '#modal-colors'].some((sel) => {
+          const el = document.querySelector(sel);
+          return Boolean(el && !el.classList.contains('hidden'));
+        });
+        if (stackedModalOpen) return;
         if (!(TilePathMethod.current instanceof TilePathMethodWoodcut) || this.selectedShapeId !== 'auto-cutout') return;
-        const tag = (e.target as HTMLElement | null)?.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        const target = e.target as HTMLElement | null;
+        if (target instanceof HTMLTextAreaElement) return;
+        if (target instanceof HTMLInputElement && !['range', 'checkbox', 'radio', 'button'].includes(target.type)) return;
         if ((e.ctrlKey || e.metaKey) && !e.altKey) {
           const key = e.key.toLowerCase();
           if (key === 'z' && !e.shiftKey) {

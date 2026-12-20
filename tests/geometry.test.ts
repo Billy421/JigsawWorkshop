@@ -135,13 +135,35 @@ function assertValidNonOverlappingBevel(poly: readonly Point[], bevelW: number, 
   polyArea = Math.abs(polyArea) * 0.5;
   assert.ok(bevelArea <= polyArea + 1e-2, `${label}: bevel area (${bevelArea}) exceeds polygon area (${polyArea})`);
 
+  const aabbs = new Float64Array(tris.length * 4);
   for (let i = 0; i < tris.length; i++) {
+    const [a, b, c] = tris[i];
+    const base = i * 4;
+    aabbs[base] = Math.min(a.x, b.x, c.x);
+    aabbs[base + 1] = Math.max(a.x, b.x, c.x);
+    aabbs[base + 2] = Math.min(a.y, b.y, c.y);
+    aabbs[base + 3] = Math.max(a.y, b.y, c.y);
+  }
+  const eps = 0.05;
+  for (let i = 0; i < tris.length; i++) {
+    const bi = i * 4;
+    const aMinX = aabbs[bi];
+    const aMaxX = aabbs[bi + 1];
+    const aMinY = aabbs[bi + 2];
+    const aMaxY = aabbs[bi + 3];
     for (let j = i + 1; j < tris.length; j++) {
-      assert.equal(
-        trianglesStrictlyOverlap(tris[i], tris[j], 0.05),
-        false,
-        `${label}: bevel triangles ${i} and ${j} overlap`
-      );
+      const bj = j * 4;
+      if (
+        aMaxX <= aabbs[bj] + eps ||
+        aabbs[bj + 1] <= aMinX + eps ||
+        aMaxY <= aabbs[bj + 2] + eps ||
+        aabbs[bj + 3] <= aMinY + eps
+      ) {
+        continue;
+      }
+      if (trianglesStrictlyOverlap(tris[i], tris[j], eps)) {
+        assert.ok(false, `${label}: bevel triangles ${i} and ${j} overlap`);
+      }
     }
   }
 

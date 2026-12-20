@@ -1,4 +1,5 @@
 import { Intersect } from '../core/Intersect';
+import { sanitizeFileName } from '../storage/ImageUtils';
 import {
   TilePathMethod,
   TilePathMethodClassic,
@@ -57,7 +58,7 @@ const FEATURE_HINTS: Record<Exclude<HighlightFeature, null>, string> = {
   wing: 'Kantenwelle (Position): Wo sich die leichte Welle zwischen Ecke und Nase befindet.',
   flap: 'Kantenwelle (Auslenkung): Wie stark sich die Kante neben der Nase wölbt.',
   interpolations: 'Kanten-Abrundung: 0 = eckige Linien, höhere Werte = glatte Kurven.',
-  curl: 'Haken-Schwung: Wie star/*  */k sich die Nasen im Holzpuzzle-Stil zur Seite neigen.',
+  curl: 'Haken-Schwung: Wie stark sich die Nasen im Holzpuzzle-Stil zur Seite neigen.',
   doubleChance: 'Doppel-Öhrchen: Anteil der Kanten mit zwei gegenläufigen oder doppelten Öhrchen.',
   flatChance: 'Ohne Öhrchen: Anteil der Kanten ohne Nase (gerade oder sanft geschwungen je nach Kanten-Schwung).',
   wave: 'Kanten-Schwung: Wie stark die S-Welle entlang der Grundkante verläuft.',
@@ -481,13 +482,15 @@ export class PathEditorModal {
         this.syncPresetSelection();
         this.renderControls();
         this.drawPreview();
+      } else {
+        alert('Die .jpt-Datei konnte nicht gelesen werden (ungültiges Format).');
       }
     });
 
     document.getElementById('btn-path-export')!.addEventListener('click', () => {
       const xml = this.draft.serializeXml();
       const blob = new Blob([xml], { type: 'application/xml' });
-      this.callbacks.onDownload(blob, `${this.draft.name}.jpt`);
+      this.callbacks.onDownload(blob, `${sanitizeFileName(this.draft.name, 'stanzform')}.jpt`);
     });
   }
 
@@ -1343,8 +1346,10 @@ export class PathEditorModal {
     }
 
     if (this.activeHighlight) {
-      const focusSeam = count >= 3 ? grid.seams[1] : grid.seams[0];
-      this.drawHighlightOverlay(ctx, focusSeam, grid.seams, grid.cornerInfos, grid.dw, grid.dh);
+      const focusSeam = count >= 3 ? (grid.seams[1] ?? grid.seams[0]) : grid.seams[0];
+      if (focusSeam) {
+        this.drawHighlightOverlay(ctx, focusSeam, grid.seams, grid.cornerInfos, grid.dw, grid.dh);
+      }
     }
     ctx.restore();
   }

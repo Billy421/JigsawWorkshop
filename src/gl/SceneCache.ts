@@ -13,8 +13,8 @@ export class SceneCache {
   private width = 0;
   private height = 0;
   private valid = false;
-  private readonly key = new Float64Array(11);
-  private readonly keyCurrent = new Float64Array(11);
+  private readonly key = new Float64Array(15);
+  private readonly keyCurrent = new Float64Array(15);
 
   public get colorTexture(): WebGLTexture | null {
     return this.resolveColorTex;
@@ -44,6 +44,11 @@ export class SceneCache {
 
   public ensure(gl: WebGL2RenderingContext, w: number, h: number): boolean {
     if (w <= 0 || h <= 0) return false;
+    const maxSize = Math.min(
+      gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) || 4096,
+      gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096
+    );
+    if (w > maxSize || h > maxSize) return false;
     if (this.resolveFbo && this.width === w && this.height === h) {
       return true;
     }
@@ -82,7 +87,7 @@ export class SceneCache {
         gl.bindRenderbuffer(gl.RENDERBUFFER, msaaColor);
         gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, w, h);
         gl.bindRenderbuffer(gl.RENDERBUFFER, msaaDepth);
-        gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT16, w, h);
+        gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT24, w, h);
 
         gl.bindFramebuffer(gl.FRAMEBUFFER, msaaFbo);
         gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, msaaColor);
@@ -97,6 +102,10 @@ export class SceneCache {
           gl.deleteRenderbuffer(msaaColor);
           gl.deleteRenderbuffer(msaaDepth);
         }
+      } else {
+        if (msaaFbo) gl.deleteFramebuffer(msaaFbo);
+        if (msaaColor) gl.deleteRenderbuffer(msaaColor);
+        if (msaaDepth) gl.deleteRenderbuffer(msaaDepth);
       }
     }
 
@@ -107,7 +116,7 @@ export class SceneCache {
         return false;
       }
       gl.bindRenderbuffer(gl.RENDERBUFFER, resolveDepth);
-      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
       gl.bindFramebuffer(gl.FRAMEBUFFER, resolveFbo);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, resolveDepth);
       this.resolveDepthRb = resolveDepth;
@@ -138,7 +147,11 @@ export class SceneCache {
     vm: Matrix2D,
     showCutLines: boolean,
     drawBoundings: boolean,
-    liftedCount: number,
+    contactShadows: boolean,
+    cutEdgeThickness: boolean,
+    showBoxBackground: boolean,
+    liftedIdentityHash: number,
+    liftedBoxIndex: number,
     drawStaticForeground: () => void
   ): void {
     const k = this.keyCurrent;
@@ -152,7 +165,11 @@ export class SceneCache {
     k[7] = vm.dy;
     k[8] = showCutLines ? 1 : 0;
     k[9] = drawBoundings ? 1 : 0;
-    k[10] = liftedCount;
+    k[10] = contactShadows ? 1 : 0;
+    k[11] = cutEdgeThickness ? 1 : 0;
+    k[12] = showBoxBackground ? 1 : 0;
+    k[13] = liftedIdentityHash;
+    k[14] = liftedBoxIndex;
 
     let keyMatches = this.valid;
     for (let i = 0; keyMatches && i < k.length; i++) {

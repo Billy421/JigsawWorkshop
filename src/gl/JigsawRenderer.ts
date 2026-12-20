@@ -45,6 +45,8 @@ export class JigsawRenderer {
   private _imageTexture: Texture | null = null;
   private readonly _batchTiles: Tile[] = [];
   private readonly _batchDepths: number[] = [];
+  private readonly _batchRimDepths: number[] = [];
+  private readonly _batchRimSpans: number[] = [];
   private readonly _batchSelectedGroups: TileGroup[] = [];
   private readonly _batchSelectedDepths: number[] = [];
   private readonly _liftedGroupsArray: TileGroup[] = [];
@@ -377,31 +379,36 @@ export class JigsawRenderer {
   ): void {
     const tiles = this._batchTiles;
     const depths = this._batchDepths;
+    const rimDepths = this._batchRimDepths;
+    const rimSpans = this._batchRimSpans;
     const selectedGroups = this._batchSelectedGroups;
     const selectedDepths = this._batchSelectedDepths;
     tiles.length = 0;
     depths.length = 0;
+    rimDepths.length = 0;
+    rimSpans.length = 0;
     selectedGroups.length = 0;
     selectedDepths.length = 0;
 
     const total = groups.length;
-    const invTotal = total > 0 ? 1.8 / total : 0;
 
     for (let gi = 0; gi < total; gi++) {
       const tg = groups[gi];
       if ((excludeBoxed && tg.box) || liftedGroups.has(tg)) continue;
-      const depth = computeGroupDepth(gi, total);
+      const slot = computeGroupDepthSlot(gi, total);
       let groupHasVisible = false;
       for (const tile of tg.tiles) {
         if (context.isVisible(tile.calculateBounds())) {
           tiles.push(tile);
-          depths.push(depth);
+          depths.push(slot.depth);
+          rimDepths.push(slot.rimDepth);
+          rimSpans.push(slot.rimSpan);
           groupHasVisible = true;
         }
       }
       if (groupHasVisible && tg.isSelected) {
         selectedGroups.push(tg);
-        selectedDepths.push(depth);
+        selectedDepths.push(slot.depth);
       }
     }
 
@@ -426,11 +433,9 @@ export class JigsawRenderer {
     }
 
     // Pass 1b: Opaque 2.5D cut-edge thickness along unconnected perimeters
-    const rimOffset = invTotal * 0.2;
-    const rimSpan = invTotal * 0.25;
     if (this.beginCutEdgePass(context, tiles[0]?.isWoodFinish ?? false)) {
       for (let i = count - 1; i >= 0; i--) {
-        tiles[i].drawCutEdgeOnly(context, depths[i] + rimOffset, rimSpan);
+        tiles[i].drawCutEdgeOnly(context, rimDepths[i], rimSpans[i]);
       }
     }
 
