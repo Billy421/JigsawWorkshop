@@ -41,7 +41,13 @@ for %%F in (index.html sample.jpg sample-data.js) do (
   )
 )
 
+copy /Y "start-nvidia.bat" "%TARGET%\start-nvidia.bat" >nul
+if errorlevel 1 (
+  echo FEHLER: Konnte "start-nvidia.bat" nicht nach "%TARGET%" kopieren.
+  exit /b 1
+)
+
 echo.
 echo Deploy erfolgreich abgeschlossen: "%TARGET%"
-dir /b "%TARGET%\index.html" "%TARGET%\sample.jpg" "%TARGET%\sample-data.js"
+dir /b "%TARGET%\index.html" "%TARGET%\sample.jpg" "%TARGET%\sample-data.js" "%TARGET%\start-nvidia.bat"
 exit /b 0
