@@ -20,6 +20,9 @@ import {
 } from '../src/ui/BoxPreviewPopover';
 import { buildDropTargetCursorCss, buildDropTargetCursorSvg } from '../src/ui/DropTargetCursor';
 import { HELP_SECTIONS } from '../src/ui/HelpModal';
+import { Box } from '../src/core/Box';
+import { Tile } from '../src/core/Tile';
+import { BackgroundRenderer } from '../src/gl/BackgroundRenderer';
 import { SceneCache } from '../src/gl/SceneCache';
 import { PrimitiveRenderer, SHADOW_BUFFER_SCALE } from '../src/gl/PrimitiveRenderer';
 import { Matrix2D } from '../src/core/types';
@@ -544,5 +547,201 @@ test('PrimitiveRenderer uses half-resolution soft shadow FBOs', () => {
     pr._gl = origGl;
     pr._colorProgram = origProg;
     pr._colorColorLoc = origLoc;
+  }
+});
+
+test('PrimitiveRenderer.dispose deletes GL resources and is idempotent', () => {
+  const deleted = {
+    programs: [] as unknown[],
+    vaos: [] as unknown[],
+    buffers: [] as unknown[],
+    fbos: [] as unknown[],
+    textures: [] as unknown[],
+    rbos: [] as unknown[],
+  };
+  const gl = {
+    deleteProgram: (p: unknown) => deleted.programs.push(p),
+    deleteVertexArray: (v: unknown) => deleted.vaos.push(v),
+    deleteBuffer: (b: unknown) => deleted.buffers.push(b),
+    deleteFramebuffer: (f: unknown) => deleted.fbos.push(f),
+    deleteTexture: (t: unknown) => deleted.textures.push(t),
+    deleteRenderbuffer: (r: unknown) => deleted.rbos.push(r),
+  } as unknown as WebGL2RenderingContext;
+
+  const pr = PrimitiveRenderer as unknown as Record<string, unknown>;
+  const keys = [
+    '_gl',
+    '_colorProgram', '_colorVao', '_colorVbo',
+    '_textureProgram', '_textureVao', '_textureVbo',
+    '_vcProgram', '_vcVao', '_vcVbo',
+    '_dcProgram', '_dcVao', '_dcVbo',
+    '_ceProgram',
+    '_rbProgram', '_rbVao', '_rbVbo',
+    '_blurProgram', '_blurQuadVao', '_blurQuadVbo',
+    '_shadowFboA', '_shadowTexA', '_shadowFboB', '_shadowTexB',
+    '_shadowMsaaFbo', '_shadowMsaaRb',
+    '_shadowW', '_shadowH', '_shadowTargetFbo',
+  ];
+  const saved: Record<string, unknown> = {};
+  for (const k of keys) saved[k] = pr[k];
+
+  const colorProg = { name: 'colorProg' };
+  const blurProg = { name: 'blurProg' };
+  const colorVao = { name: 'colorVao' };
+  const colorVbo = { name: 'colorVbo' };
+  const fboA = { name: 'fboA' };
+  const texA = { name: 'texA' };
+  const fboB = { name: 'fboB' };
+  const texB = { name: 'texB' };
+  const msaaFbo = { name: 'msaaFbo' };
+  const msaaRb = { name: 'msaaRb' };
+
+  try {
+    for (const k of keys) pr[k] = null;
+    pr._gl = gl;
+    pr._colorProgram = colorProg;
+    pr._blurProgram = blurProg;
+    pr._colorVao = colorVao;
+    pr._colorVbo = colorVbo;
+    pr._shadowFboA = fboA;
+    pr._shadowTexA = texA;
+    pr._shadowFboB = fboB;
+    pr._shadowTexB = texB;
+    pr._shadowMsaaFbo = msaaFbo;
+    pr._shadowMsaaRb = msaaRb;
+    pr._shadowW = 600;
+    pr._shadowH = 400;
+
+    PrimitiveRenderer.dispose(gl);
+    assert.deepEqual(deleted.programs, [colorProg, blurProg]);
+    assert.deepEqual(deleted.vaos, [colorVao]);
+    assert.deepEqual(deleted.buffers, [colorVbo]);
+    assert.deepEqual(deleted.fbos, [fboA, fboB, msaaFbo]);
+    assert.deepEqual(deleted.textures, [texA, texB]);
+    assert.deepEqual(deleted.rbos, [msaaRb]);
+    assert.equal(pr._gl, null);
+    assert.equal(pr._colorProgram, null);
+    assert.equal(pr._shadowW, 0);
+    assert.equal(pr._shadowH, 0);
+
+    // Second call is a no-op
+    PrimitiveRenderer.dispose(gl);
+    assert.equal(deleted.programs.length, 2);
+    assert.equal(deleted.fbos.length, 3);
+  } finally {
+    for (const k of keys) pr[k] = saved[k];
+  }
+});
+
+test('BackgroundRenderer.dispose deletes GL resources and is idempotent', () => {
+  const deleted = {
+    programs: [] as unknown[],
+    vaos: [] as unknown[],
+    buffers: [] as unknown[],
+    textures: [] as unknown[],
+  };
+  const gl = {
+    deleteProgram: (p: unknown) => deleted.programs.push(p),
+    deleteVertexArray: (v: unknown) => deleted.vaos.push(v),
+    deleteBuffer: (b: unknown) => deleted.buffers.push(b),
+    deleteTexture: (t: unknown) => deleted.textures.push(t),
+  } as unknown as WebGL2RenderingContext;
+
+  const br = BackgroundRenderer as unknown as {
+    _gl: unknown;
+    _program: unknown;
+    _vao: unknown;
+    _vbo: unknown;
+    _dummyWhiteTex: unknown;
+    _textures: Map<string, unknown>;
+  };
+  const savedGl = br._gl;
+  const savedProgram = br._program;
+  const savedVao = br._vao;
+  const savedVbo = br._vbo;
+  const savedDummy = br._dummyWhiteTex;
+  const savedTextures = new Map(br._textures);
+
+  const prog = { name: 'bgProg' };
+  const vao = { name: 'bgVao' };
+  const vbo = { name: 'bgVbo' };
+  const dummy = { name: 'dummyTex' };
+  const presetTex = { name: 'feltTex' };
+
+  try {
+    br._gl = gl;
+    br._program = prog;
+    br._vao = vao;
+    br._vbo = vbo;
+    br._dummyWhiteTex = dummy;
+    br._textures.clear();
+    br._textures.set('felt-green', presetTex);
+
+    BackgroundRenderer.dispose(gl);
+    assert.deepEqual(deleted.programs, [prog]);
+    assert.deepEqual(deleted.vaos, [vao]);
+    assert.deepEqual(deleted.buffers, [vbo]);
+    assert.deepEqual(deleted.textures, [dummy, presetTex]);
+    assert.equal(br._gl, null);
+    assert.equal(br._program, null);
+    assert.equal(br._textures.size, 0);
+
+    // Second call is a no-op
+    BackgroundRenderer.dispose(gl);
+    assert.equal(deleted.textures.length, 2);
+  } finally {
+    br._gl = savedGl;
+    br._program = savedProgram;
+    br._vao = savedVao;
+    br._vbo = savedVbo;
+    br._dummyWhiteTex = savedDummy;
+    br._textures.clear();
+    for (const [k, v] of savedTextures) br._textures.set(k, v);
+  }
+});
+
+test('Box.disposeContext and Tile.disposeContext delete cached GL resources cleanly', () => {
+  const deletedTextures: unknown[] = [];
+  const deletedPrograms: unknown[] = [];
+  const gl = {
+    deleteTexture: (t: unknown) => deletedTextures.push(t),
+    deleteProgram: (p: unknown) => deletedPrograms.push(p),
+  } as unknown as WebGL2RenderingContext;
+
+  const boxStatic = Box as unknown as { _numbersGl: unknown; _numbersTexture: unknown };
+  const tileStatic = Tile as unknown as { _texGl: unknown; _texProgram: unknown };
+  const savedBoxGl = boxStatic._numbersGl;
+  const savedBoxTex = boxStatic._numbersTexture;
+  const savedTileGl = tileStatic._texGl;
+  const savedTileProg = tileStatic._texProgram;
+
+  const numTex = { name: 'numbersTex' };
+  const texProg = { name: 'tileTexProg' };
+
+  try {
+    boxStatic._numbersGl = gl;
+    boxStatic._numbersTexture = numTex;
+    tileStatic._texGl = gl;
+    tileStatic._texProgram = texProg;
+
+    Box.disposeContext(gl);
+    Tile.disposeContext(gl);
+    assert.deepEqual(deletedTextures, [numTex]);
+    assert.deepEqual(deletedPrograms, [texProg]);
+    assert.equal(boxStatic._numbersGl, null);
+    assert.equal(boxStatic._numbersTexture, null);
+    assert.equal(tileStatic._texGl, null);
+    assert.equal(tileStatic._texProgram, null);
+
+    // Idempotent
+    Box.disposeContext(gl);
+    Tile.disposeContext(gl);
+    assert.equal(deletedTextures.length, 1);
+    assert.equal(deletedPrograms.length, 1);
+  } finally {
+    boxStatic._numbersGl = savedBoxGl;
+    boxStatic._numbersTexture = savedBoxTex;
+    tileStatic._texGl = savedTileGl;
+    tileStatic._texProgram = savedTileProg;
   }
 });

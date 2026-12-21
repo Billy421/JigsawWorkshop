@@ -139,6 +139,25 @@ export class PrimitiveRenderer {
 
   public static resetContext(): void {
     this._gl = null;
+    this._colorProgram = null!;
+    this._colorVao = null!;
+    this._colorVbo = null!;
+    this._textureProgram = null!;
+    this._textureVao = null!;
+    this._textureVbo = null!;
+    this._vcProgram = null!;
+    this._vcVao = null!;
+    this._vcVbo = null!;
+    this._dcProgram = null!;
+    this._dcVao = null!;
+    this._dcVbo = null!;
+    this._ceProgram = null!;
+    this._rbProgram = null!;
+    this._rbVao = null!;
+    this._rbVbo = null!;
+    this._blurProgram = null!;
+    this._blurQuadVao = null!;
+    this._blurQuadVbo = null!;
     this._shadowFboA = null;
     this._shadowTexA = null;
     this._shadowFboB = null;
@@ -148,6 +167,36 @@ export class PrimitiveRenderer {
     this._shadowTargetFbo = null;
     this._shadowMsaaFbo = null;
     this._shadowMsaaRb = null;
+  }
+
+  public static dispose(gl: WebGL2RenderingContext): void {
+    if (this._gl !== gl) return;
+    if (this._colorProgram) gl.deleteProgram(this._colorProgram);
+    if (this._colorVao) gl.deleteVertexArray(this._colorVao);
+    if (this._colorVbo) gl.deleteBuffer(this._colorVbo);
+    if (this._textureProgram) gl.deleteProgram(this._textureProgram);
+    if (this._textureVao) gl.deleteVertexArray(this._textureVao);
+    if (this._textureVbo) gl.deleteBuffer(this._textureVbo);
+    if (this._vcProgram) gl.deleteProgram(this._vcProgram);
+    if (this._vcVao) gl.deleteVertexArray(this._vcVao);
+    if (this._vcVbo) gl.deleteBuffer(this._vcVbo);
+    if (this._dcProgram) gl.deleteProgram(this._dcProgram);
+    if (this._dcVao) gl.deleteVertexArray(this._dcVao);
+    if (this._dcVbo) gl.deleteBuffer(this._dcVbo);
+    if (this._ceProgram) gl.deleteProgram(this._ceProgram);
+    if (this._rbProgram) gl.deleteProgram(this._rbProgram);
+    if (this._rbVao) gl.deleteVertexArray(this._rbVao);
+    if (this._rbVbo) gl.deleteBuffer(this._rbVbo);
+    if (this._blurProgram) gl.deleteProgram(this._blurProgram);
+    if (this._blurQuadVao) gl.deleteVertexArray(this._blurQuadVao);
+    if (this._blurQuadVbo) gl.deleteBuffer(this._blurQuadVbo);
+    if (this._shadowFboA) gl.deleteFramebuffer(this._shadowFboA);
+    if (this._shadowTexA) gl.deleteTexture(this._shadowTexA);
+    if (this._shadowFboB) gl.deleteFramebuffer(this._shadowFboB);
+    if (this._shadowTexB) gl.deleteTexture(this._shadowTexB);
+    if (this._shadowMsaaFbo) gl.deleteFramebuffer(this._shadowMsaaFbo);
+    if (this._shadowMsaaRb) gl.deleteRenderbuffer(this._shadowMsaaRb);
+    this.resetContext();
   }
 
   public static ensureInitialized(gl: WebGL2RenderingContext): void {

@@ -106,6 +106,13 @@ export class Tile {
 
   public static resetContext(): void {
     Tile._texGl = null;
+    Tile._texProgram = null!;
+  }
+
+  public static disposeContext(gl: WebGL2RenderingContext): void {
+    if (Tile._texGl !== gl) return;
+    if (Tile._texProgram) gl.deleteProgram(Tile._texProgram);
+    Tile.resetContext();
   }
 
   private static ensureTextureShader(gl: WebGL2RenderingContext): void {

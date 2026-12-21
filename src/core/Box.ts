@@ -49,6 +49,12 @@ export class Box {
     Box._numbersTexture = null;
   }
 
+  public static disposeContext(gl: WebGL2RenderingContext): void {
+    if (Box._numbersGl !== gl) return;
+    if (Box._numbersTexture) gl.deleteTexture(Box._numbersTexture);
+    Box.resetContext();
+  }
+
   constructor(index: number, d: number) {
     this.index = index;
     this._d = d;

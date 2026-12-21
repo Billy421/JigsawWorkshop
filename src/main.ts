@@ -58,6 +58,11 @@ class JigsawApp {
   private gl: WebGL2RenderingContext;
   private maxTextureSize = 2048;
   private contextLost = false;
+  private loseContextExt: WEBGL_lose_context | null = null;
+  private lostForPageHide = false;
+  private contextLostEventFired = false;
+  private pendingRestoreOnLost = false;
+  private pageShowRestoreTimer: number | undefined;
 
   private jigsaw: Jigsaw | null = null;
   private jigsawRenderer: JigsawRenderer | null = null;
@@ -164,6 +169,7 @@ class JigsawApp {
       throw new Error('WebGL 2 not supported');
     }
     this.gl = gl;
+    this.loseContextExt = gl.getExtension('WEBGL_lose_context');
     this.initGlState();
     if (hasUrlOption('perf')) this.perfOverlay = new PerfOverlay(gl);
     document.body.classList.toggle('cheat-mode', hasUrlOption('cheat'));
@@ -277,9 +283,72 @@ class JigsawApp {
     PrimitiveRenderer.ensureInitialized(gl);
   }
 
+  private releaseGpuForPageHide(): void {
+    if (this.pageShowRestoreTimer !== undefined) {
+      window.clearTimeout(this.pageShowRestoreTimer);
+      this.pageShowRestoreTimer = undefined;
+    }
+    if (this.drawRafId !== null) {
+      window.cancelAnimationFrame(this.drawRafId);
+      this.drawRafId = null;
+    }
+    this.stopAutoScroll();
+    this.clearLiftAnimation();
+    this.disposeSceneCache();
+    this.jigsawRenderer?.dispose();
+    this.jigsaw?.dispose();
+    if (!this.gl.isContextLost()) {
+      PrimitiveRenderer.dispose(this.gl);
+      BackgroundRenderer.dispose(this.gl);
+      Tile.disposeContext(this.gl);
+      Box.disposeContext(this.gl);
+    } else {
+      PrimitiveRenderer.resetContext();
+      BackgroundRenderer.resetContext();
+      Tile.resetContext();
+      Box.resetContext();
+    }
+    this.canvas.width = 1;
+    this.canvas.height = 1;
+    this.contextLost = true;
+    if (this.loseContextExt && !this.gl.isContextLost()) {
+      this.lostForPageHide = true;
+      this.contextLostEventFired = false;
+      this.pendingRestoreOnLost = false;
+      this.loseContextExt.loseContext();
+    }
+  }
+
+  private onPageShowPersisted(): void {
+    this.resizeCanvas();
+    if (this.lostForPageHide) {
+      if (this.contextLostEventFired) {
+        this.restoreGpuAfterPageHide();
+      } else {
+        this.pendingRestoreOnLost = true;
+      }
+    } else if (this.contextLost) {
+      this.onWebGLContextRestored();
+    }
+  }
+
+  private restoreGpuAfterPageHide(): void {
+    if (!this.lostForPageHide) return;
+    if (this.gl.isContextLost()) {
+      this.loseContextExt?.restoreContext();
+    } else {
+      this.onWebGLContextRestored();
+    }
+  }
+
   private onWebGLContextLost(e: Event): void {
     e.preventDefault();
     this.contextLost = true;
+    this.contextLostEventFired = true;
+    if (this.drawRafId !== null) {
+      window.cancelAnimationFrame(this.drawRafId);
+      this.drawRafId = null;
+    }
     this.stopAutoScroll();
     this.clearLiftAnimation();
     this.disposeSceneCache();
@@ -289,17 +358,34 @@ class JigsawApp {
     BackgroundRenderer.resetContext();
     Tile.resetContext();
     Box.resetContext();
+    if (this.pendingRestoreOnLost) {
+      this.pendingRestoreOnLost = false;
+      this.pageShowRestoreTimer = window.setTimeout(() => {
+        this.pageShowRestoreTimer = undefined;
+        this.restoreGpuAfterPageHide();
+      }, 0);
+    }
   }
 
   private onWebGLContextRestored(): void {
+    if (this.pageShowRestoreTimer !== undefined) {
+      window.clearTimeout(this.pageShowRestoreTimer);
+      this.pageShowRestoreTimer = undefined;
+    }
     this.contextLost = false;
+    this.lostForPageHide = false;
+    this.contextLostEventFired = false;
+    this.pendingRestoreOnLost = false;
+    if (this.canvas.width <= 1 || this.canvas.height <= 1) {
+      this.resizeCanvas();
+    }
     this.initGlState();
     this.invalidateSceneCache();
     if (this.jigsaw && !this.jigsaw.image && this.currentStoredImage) {
       const targetJigsaw = this.jigsaw;
       const blob = this.currentStoredImage.blob;
       void blobToImage(blob).then((img) => {
-        if (this.jigsaw !== targetJigsaw) return;
+        if (this.jigsaw !== targetJigsaw || this.contextLost || this.gl.isContextLost()) return;
         const src = resizeImageIfTooBig(img, this.maxTextureSize);
         targetJigsaw.restoreFullImage(src);
         this.jigsawRenderer?.dispose();
@@ -1400,6 +1486,10 @@ class JigsawApp {
     });
     window.addEventListener('pagehide', () => {
       this.autoSave.flushSync();
+      this.releaseGpuForPageHide();
+    });
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted) this.onPageShowPersisted();
     });
 
     // Global Drag & Drop for images, .jgwz and .jgw files

@@ -267,8 +267,23 @@ export class BackgroundRenderer {
 
   public static resetContext(): void {
     this._gl = null;
+    this._program = null!;
+    this._vao = null!;
+    this._vbo = null!;
     this._textures.clear();
     this._dummyWhiteTex = null;
+  }
+
+  public static dispose(gl: WebGL2RenderingContext): void {
+    if (this._gl !== gl) return;
+    if (this._program) gl.deleteProgram(this._program);
+    if (this._vao) gl.deleteVertexArray(this._vao);
+    if (this._vbo) gl.deleteBuffer(this._vbo);
+    if (this._dummyWhiteTex) gl.deleteTexture(this._dummyWhiteTex);
+    for (const tex of this._textures.values()) {
+      gl.deleteTexture(tex);
+    }
+    this.resetContext();
   }
 
   private static ensureInitialized(gl: WebGL2RenderingContext): void {
