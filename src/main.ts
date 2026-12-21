@@ -117,9 +117,9 @@ class JigsawApp {
   private canvasCssHeight = 0;
 
   // Offscreen FBO cache for static scene while dragging a piece
-  private static readonly SCENE_CACHE_IDLE_MS = 5_000;
+  private static readonly SCENE_CACHE_HIDDEN_DISPOSE_MS = 10_000;
   private readonly sceneCache = new SceneCache();
-  private sceneCacheIdleTimer: number | undefined;
+  private sceneCacheHiddenTimer: number | undefined;
   private readonly groupCacheIds = new WeakMap<TileGroup, number>();
   private nextGroupCacheId = 1;
 
@@ -1482,6 +1482,9 @@ class JigsawApp {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         this.autoSave.flushSync();
+        this.scheduleSceneCacheHiddenDispose();
+      } else {
+        this.cancelSceneCacheHiddenDispose();
       }
     });
     window.addEventListener('pagehide', () => {
@@ -2186,25 +2189,31 @@ class JigsawApp {
   }
 
   private disposeSceneCache(): void {
-    this.cancelSceneCacheIdleDispose();
+    this.cancelSceneCacheHiddenDispose();
     this.sceneCache.dispose(this.gl);
   }
 
-  private cancelSceneCacheIdleDispose(): void {
-    if (this.sceneCacheIdleTimer !== undefined) {
-      window.clearTimeout(this.sceneCacheIdleTimer);
-      this.sceneCacheIdleTimer = undefined;
+  private cancelSceneCacheHiddenDispose(): void {
+    if (this.sceneCacheHiddenTimer !== undefined) {
+      window.clearTimeout(this.sceneCacheHiddenTimer);
+      this.sceneCacheHiddenTimer = undefined;
     }
   }
 
-  private scheduleSceneCacheIdleDispose(): void {
-    if (!this.sceneCache.colorTexture || this.sceneCacheIdleTimer !== undefined) return;
-    this.sceneCacheIdleTimer = window.setTimeout(() => {
-      this.sceneCacheIdleTimer = undefined;
-      if (!this.jigsaw?.selected && !this.jigsaw?.selectedBox && this.settlingGroups.size === 0 && !this.settlingBox) {
+  private scheduleSceneCacheHiddenDispose(): void {
+    if (!this.sceneCache.colorTexture || this.sceneCacheHiddenTimer !== undefined) return;
+    this.sceneCacheHiddenTimer = window.setTimeout(() => {
+      this.sceneCacheHiddenTimer = undefined;
+      if (
+        document.visibilityState === 'hidden' &&
+        !this.jigsaw?.selected &&
+        !this.jigsaw?.selectedBox &&
+        this.settlingGroups.size === 0 &&
+        !this.settlingBox
+      ) {
         this.disposeSceneCache();
       }
-    }, JigsawApp.SCENE_CACHE_IDLE_MS);
+    }, JigsawApp.SCENE_CACHE_HIDDEN_DISPOSE_MS);
   }
 
   /** Schedules a redraw for the next animation frame; repeated calls within a frame are coalesced. */
@@ -2296,7 +2305,7 @@ class JigsawApp {
       const canUseCache = (liftedGroups.size > 0 || liftedBox !== null) && !this.rightDown && !isAutoScrolling;
 
       if (canUseCache && this.sceneCache.ensure(gl, this.canvas.width, this.canvas.height)) {
-        this.cancelSceneCacheIdleDispose();
+        this.cancelSceneCacheHiddenDispose();
         let liftedHash = liftedGroups.size * 1000003;
         for (const tg of liftedGroups) {
           let id = this.groupCacheIds.get(tg);
@@ -2318,7 +2327,7 @@ class JigsawApp {
           this.showBoxBackground,
           liftedHash,
           liftedBox ? liftedBox.index : 0,
-          () => renderer.drawStaticForeground(context, this.showCutLines, liftedGroups, true, liftedBox)
+          (targetFbo) => renderer.drawStaticForeground(context, this.showCutLines, liftedGroups, true, liftedBox, targetFbo)
         );
         renderer.drawBackgroundLayer(context, this.showImage, this.showBoxBackground, liftedBox);
         PrimitiveRenderer.drawFullscreenTexture(gl, this.sceneCache.colorTexture!, true);
@@ -2334,9 +2343,8 @@ class JigsawApp {
         );
       } else {
         this.sceneCache.invalidate();
-        this.scheduleSceneCacheIdleDispose();
         renderer.drawBackgroundLayer(context, this.showImage, this.showBoxBackground, liftedBox);
-        renderer.drawStaticForeground(context, this.showCutLines, liftedGroups, false, liftedBox);
+        renderer.drawStaticForeground(context, this.showCutLines, liftedGroups, false, liftedBox, null);
         renderer.drawDynamicOverlay(
           context,
           this.showCutLines,

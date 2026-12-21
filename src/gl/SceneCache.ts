@@ -13,6 +13,9 @@ export class SceneCache {
   private width = 0;
   private height = 0;
   private valid = false;
+  private limitsGl: WebGL2RenderingContext | null = null;
+  private cachedMaxSize = 4096;
+  private cachedMaxSamples = 0;
   private readonly key = new Float64Array(15);
   private readonly keyCurrent = new Float64Array(15);
 
@@ -25,6 +28,11 @@ export class SceneCache {
   }
 
   public dispose(gl: WebGL2RenderingContext): void {
+    this.disposeBuffers(gl);
+    this.limitsGl = null;
+  }
+
+  private disposeBuffers(gl: WebGL2RenderingContext): void {
     if (this.msaaFbo) gl.deleteFramebuffer(this.msaaFbo);
     if (this.msaaColorRb) gl.deleteRenderbuffer(this.msaaColorRb);
     if (this.msaaDepthRb) gl.deleteRenderbuffer(this.msaaDepthRb);
@@ -44,18 +52,21 @@ export class SceneCache {
 
   public ensure(gl: WebGL2RenderingContext, w: number, h: number): boolean {
     if (w <= 0 || h <= 0) return false;
-    const maxSize = Math.min(
-      gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) || 4096,
-      gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096
-    );
-    if (w > maxSize || h > maxSize) return false;
     if (this.resolveFbo && this.width === w && this.height === h) {
       return true;
     }
-    this.dispose(gl);
+    if (this.limitsGl !== gl) {
+      this.limitsGl = gl;
+      this.cachedMaxSize = Math.min(
+        gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) || 4096,
+        gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096
+      );
+      this.cachedMaxSamples = gl.getParameter(gl.MAX_SAMPLES) || 0;
+    }
+    if (w > this.cachedMaxSize || h > this.cachedMaxSize) return false;
+    this.disposeBuffers(gl);
 
-    const maxSamples = gl.getParameter(gl.MAX_SAMPLES) || 0;
-    const samples = Math.min(4, maxSamples);
+    const samples = Math.min(4, this.cachedMaxSamples);
 
     const resolveFbo = gl.createFramebuffer();
     const resolveColor = gl.createTexture();
@@ -152,7 +163,7 @@ export class SceneCache {
     showBoxBackground: boolean,
     liftedIdentityHash: number,
     liftedBoxIndex: number,
-    drawStaticForeground: () => void
+    drawStaticForeground: (targetFbo: WebGLFramebuffer | null) => void
   ): void {
     const k = this.keyCurrent;
     k[0] = w;
@@ -177,9 +188,10 @@ export class SceneCache {
     }
 
     if (!keyMatches) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.msaaFbo ?? this.resolveFbo);
+      const targetFbo = this.msaaFbo ?? this.resolveFbo;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, targetFbo);
       gl.viewport(0, 0, w, h);
-      drawStaticForeground();
+      drawStaticForeground(targetFbo);
       if (this.msaaFbo) {
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.msaaFbo);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.resolveFbo);

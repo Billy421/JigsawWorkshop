@@ -1288,3 +1288,32 @@ test('JigsawRenderer.ensureTileAtlas packs all tiles into 3 shared VBOs/VAOs and
   assert.equal(buffersDeleted, 3);
   assert.equal(vaosDeleted, 3);
 });
+
+test('Tile.hit returns accurate results before and after move and rotate with AABB quick-reject', () => {
+  const fakeImage = { width: 400, height: 400 } as HTMLCanvasElement;
+  const jigsaw = Jigsaw.createNew('hit-test.jpg', fakeImage, 2, 2, false, false, false);
+  const tile = jigsaw.getAllTiles()[0];
+  const group = tile.tileGroup;
+
+  const getCenter = () => {
+    const b = tile.calculateBounds();
+    return { x: (b.xMin + b.xMax) * 0.5, y: (b.yMin + b.yMax) * 0.5 };
+  };
+
+  // Initial position
+  const c0 = getCenter();
+  assert.equal(tile.hit(c0), true);
+  assert.equal(tile.hit({ x: c0.x + 1000, y: c0.y + 1000 }), false);
+
+  // After move
+  group.move(180, -90);
+  const c1 = getCenter();
+  assert.equal(tile.hit(c1), true);
+  assert.equal(tile.hit(c0), false);
+
+  // After rotate around center
+  group.rotate(c1.x, c1.y, 45);
+  const c2 = getCenter();
+  assert.equal(tile.hit(c2), true);
+  assert.equal(tile.hit({ x: c2.x - 500, y: c2.y - 500 }), false);
+});

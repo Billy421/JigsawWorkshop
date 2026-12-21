@@ -963,6 +963,10 @@ void main(void) {
   }
 
   public hit(ipos: Point): boolean {
+    if (this._polygon.length > 0) {
+      const b = this.calculateBounds();
+      if (ipos.x < b.xMin || ipos.x > b.xMax || ipos.y < b.yMin || ipos.y > b.yMax) return false;
+    }
     const inv = this.matrix.clone();
     if (!inv.invert()) return false;
     const pos = inv.transformPoint(ipos);

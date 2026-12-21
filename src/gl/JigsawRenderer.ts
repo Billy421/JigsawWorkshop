@@ -279,7 +279,8 @@ export class JigsawRenderer {
     drawCutLines: boolean,
     liftedGroups: Set<TileGroup>,
     clearTransparent = false,
-    liftedBox: Box | null = null
+    liftedBox: Box | null = null,
+    targetFbo: WebGLFramebuffer | null = null
   ): void {
     const gl = context.gl;
     if (clearTransparent) {
@@ -310,11 +311,11 @@ export class JigsawRenderer {
           }
         }
       }
-      this.drawContactShadows(context, shadowTiles);
+      this.drawContactShadows(context, shadowTiles, targetFbo);
     }
 
     // 1. Resting tile groups on table (2-pass depth-batched)
-    this.drawGroupsDepthBatched(context, this.jigsaw.tileGroups, liftedGroups, texture, drawCutLines, true, false);
+    this.drawGroupsDepthBatched(context, this.jigsaw.tileGroups, liftedGroups, texture, drawCutLines, true, false, targetFbo);
 
     // 2. Non-lifted boxes' borders and resting tiles (2-pass depth-batched per box)
     for (const box of this.jigsaw.boxes) {
@@ -322,7 +323,7 @@ export class JigsawRenderer {
       box.recalculateBounds();
       box.drawBorder(context, box === this.jigsaw.selectedBox, box.index === this.jigsaw.dropTargetBoxId);
       if (box.tileGroups.length > 0) {
-        this.drawGroupsDepthBatched(context, box.tileGroups, liftedGroups, texture, drawCutLines, false, false);
+        this.drawGroupsDepthBatched(context, box.tileGroups, liftedGroups, texture, drawCutLines, false, false, targetFbo);
       }
     }
   }
@@ -503,7 +504,8 @@ export class JigsawRenderer {
     texture: Texture,
     drawCutLines: boolean,
     excludeBoxed: boolean,
-    drawContactShadow = true
+    drawContactShadow = true,
+    targetFbo: WebGLFramebuffer | null = null
   ): void {
     const tiles = this._batchTiles;
     const depths = this._batchDepths;
@@ -544,7 +546,7 @@ export class JigsawRenderer {
     if (count === 0) return;
 
     if (drawContactShadow) {
-      this.drawContactShadows(context, tiles);
+      this.drawContactShadows(context, tiles, targetFbo);
     }
 
     const gl = context.gl;
@@ -619,7 +621,11 @@ export class JigsawRenderer {
     return true;
   }
 
-  private drawContactShadows(context: RenderContext, tiles: readonly Tile[]): void {
+  private drawContactShadows(
+    context: RenderContext,
+    tiles: readonly Tile[],
+    targetFbo: WebGLFramebuffer | null = null
+  ): void {
     if (tiles.length === 0) return;
     const tileSize = (this.jigsaw.width + this.jigsaw.height) * 0.5;
     const viewScale = Math.max(Math.hypot(context.view[0], context.view[1]), 1e-4);
@@ -636,7 +642,7 @@ export class JigsawRenderer {
     const offsetY = Math.min(Math.max(tileSize * 0.018, 1.4 / viewScale), 16 / viewScale) + ext.y;
     const blurCssPx = Math.min(Math.max(tileSize * 0.028 * viewScale, 2.0), 14);
 
-    if (PrimitiveRenderer.beginSoftShadowPass(gl, context.viewportWidth, context.viewportHeight)) {
+    if (PrimitiveRenderer.beginSoftShadowPass(gl, context.viewportWidth, context.viewportHeight, targetFbo)) {
       for (let i = 0; i < tiles.length; i++) {
         tiles[i].drawShadowMaskBatched(context, offsetX, offsetY);
       }
@@ -692,7 +698,7 @@ export class JigsawRenderer {
     const alpha = Math.round(restAlpha + (96 - restAlpha) * f);
     if (alpha <= 0) return;
 
-    if (PrimitiveRenderer.beginSoftShadowPass(gl, context.viewportWidth, context.viewportHeight)) {
+    if (PrimitiveRenderer.beginSoftShadowPass(gl, context.viewportWidth, context.viewportHeight, null)) {
       for (const g of liftedGroups) {
         for (const t of g.tiles) {
           if (context.isVisible(t.calculateBounds())) {

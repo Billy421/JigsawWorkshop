@@ -825,10 +825,11 @@ void main() {
   public static beginSoftShadowPass(
     gl: WebGL2RenderingContext,
     cssWidth: number,
-    cssHeight: number
+    cssHeight: number,
+    targetFbo?: WebGLFramebuffer | null
   ): boolean {
     this.ensureInitialized(gl);
-    const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+    const prevFbo = targetFbo !== undefined ? targetFbo : (gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null);
     const sw = Math.max(1, Math.ceil(cssWidth * SHADOW_BUFFER_SCALE));
     const sh = Math.max(1, Math.ceil(cssHeight * SHADOW_BUFFER_SCALE));
     if (!this.ensureShadowFbos(gl, sw, sh)) {

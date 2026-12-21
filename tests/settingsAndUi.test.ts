@@ -25,7 +25,7 @@ import { Tile } from '../src/core/Tile';
 import { BackgroundRenderer } from '../src/gl/BackgroundRenderer';
 import { SceneCache } from '../src/gl/SceneCache';
 import { PrimitiveRenderer, SHADOW_BUFFER_SCALE } from '../src/gl/PrimitiveRenderer';
-import { Matrix2D } from '../src/core/types';
+import { Matrix2D, rgba } from '../src/core/types';
 
 test('hasUrlOption parses boolean URL query flags accurately', () => {
   assert.equal(hasUrlOption('cheat', ''), false);
@@ -743,5 +743,178 @@ test('Box.disposeContext and Tile.disposeContext delete cached GL resources clea
     boxStatic._numbersTexture = savedBoxTex;
     tileStatic._texGl = savedTileGl;
     tileStatic._texProgram = savedTileProg;
+  }
+});
+
+test('SceneCache.ensure caches GL limits, skips getParameter on fast path, and updateIfNeeded passes targetFbo', () => {
+  const cache = new SceneCache();
+  let getParamCalls = 0;
+  const fboA = { name: 'resolveFbo' };
+  const fboB = { name: 'msaaFbo' };
+  let fboCount = 0;
+  const gl = {
+    MAX_RENDERBUFFER_SIZE: 0x84e8,
+    MAX_TEXTURE_SIZE: 0x0d33,
+    MAX_SAMPLES: 0x8d57,
+    FRAMEBUFFER: 0x8d40,
+    READ_FRAMEBUFFER: 0x8ca8,
+    DRAW_FRAMEBUFFER: 0x8ca9,
+    RENDERBUFFER: 0x8d41,
+    COLOR_ATTACHMENT0: 0x8ce0,
+    DEPTH_ATTACHMENT: 0x8d00,
+    DEPTH_COMPONENT24: 0x81a6,
+    FRAMEBUFFER_COMPLETE: 0x8cd5,
+    TEXTURE_2D: 0x0de1,
+    RGBA8: 0x8058,
+    RGBA: 0x1908,
+    UNSIGNED_BYTE: 0x1401,
+    TEXTURE_MIN_FILTER: 0x2801,
+    TEXTURE_MAG_FILTER: 0x2800,
+    TEXTURE_WRAP_S: 0x2802,
+    TEXTURE_WRAP_T: 0x2803,
+    NEAREST: 0x2600,
+    CLAMP_TO_EDGE: 0x812f,
+    COLOR_BUFFER_BIT: 0x4000,
+    getParameter: (p: number) => {
+      getParamCalls++;
+      if (p === 0x8d57) return 4;
+      return 4096;
+    },
+    createFramebuffer: () => (fboCount++ === 0 ? fboA : fboB),
+    createTexture: () => ({}),
+    createRenderbuffer: () => ({}),
+    bindTexture: () => {},
+    texImage2D: () => {},
+    texParameteri: () => {},
+    bindFramebuffer: () => {},
+    framebufferTexture2D: () => {},
+    bindRenderbuffer: () => {},
+    renderbufferStorageMultisample: () => {},
+    renderbufferStorage: () => {},
+    framebufferRenderbuffer: () => {},
+    checkFramebufferStatus: () => 0x8cd5,
+    deleteFramebuffer: () => {},
+    deleteTexture: () => {},
+    deleteRenderbuffer: () => {},
+    blitFramebuffer: () => {},
+    viewport: () => {},
+  } as unknown as WebGL2RenderingContext;
+
+  assert.equal(cache.ensure(gl, 800, 600), true);
+  assert.equal(getParamCalls, 3);
+
+  // Same-size fast path must NOT call getParameter again
+  assert.equal(cache.ensure(gl, 800, 600), true);
+  assert.equal(getParamCalls, 3);
+
+  // Resize reuses cached GL limits without calling getParameter again
+  fboCount = 0;
+  assert.equal(cache.ensure(gl, 1024, 768), true);
+  assert.equal(getParamCalls, 3);
+
+  let receivedTargetFbo: WebGLFramebuffer | null | undefined;
+  cache.updateIfNeeded(gl, 1024, 768, new Matrix2D(), true, false, true, true, true, 1, 0, (targetFbo) => {
+    receivedTargetFbo = targetFbo;
+  });
+  assert.equal(receivedTargetFbo, fboB);
+});
+
+test('PrimitiveRenderer.beginSoftShadowPass skips FRAMEBUFFER_BINDING query when targetFbo is explicit', () => {
+  const customFbo = { name: 'customTargetFbo' } as unknown as WebGLFramebuffer;
+  const boundFbos: (WebGLFramebuffer | null)[] = [];
+  let bindingQueries = 0;
+  const gl = {
+    FRAMEBUFFER_BINDING: 0x8ca6,
+    FRAMEBUFFER: 0x8d40,
+    READ_FRAMEBUFFER: 0x8ca8,
+    DRAW_FRAMEBUFFER: 0x8ca9,
+    COLOR_ATTACHMENT0: 0x8ce0,
+    FRAMEBUFFER_COMPLETE: 0x8cd5,
+    TEXTURE_2D: 0x0de1,
+    TEXTURE0: 0x84c0,
+    RGBA8: 0x8058,
+    RGBA: 0x1908,
+    UNSIGNED_BYTE: 0x1401,
+    TEXTURE_MIN_FILTER: 0x2801,
+    TEXTURE_MAG_FILTER: 0x2800,
+    TEXTURE_WRAP_S: 0x2802,
+    TEXTURE_WRAP_T: 0x2803,
+    LINEAR: 0x2601,
+    CLAMP_TO_EDGE: 0x812f,
+    MAX_SAMPLES: 0x8d57,
+    DEPTH_TEST: 0x0b71,
+    BLEND: 0x0be2,
+    SRC_ALPHA: 0x0302,
+    ONE_MINUS_SRC_ALPHA: 0x0303,
+    ONE: 1,
+    COLOR_BUFFER_BIT: 0x4000,
+    TRIANGLES: 0x0004,
+    getParameter: (p: number) => {
+      if (p === 0x8ca6) bindingQueries++;
+      return 0;
+    },
+    createTexture: () => ({}),
+    createFramebuffer: () => ({}),
+    bindTexture: () => {},
+    texImage2D: () => {},
+    texParameteri: () => {},
+    bindFramebuffer: (_t: number, fbo: WebGLFramebuffer | null) => {
+      boundFbos.push(fbo);
+    },
+    framebufferTexture2D: () => {},
+    checkFramebufferStatus: () => 0x8cd5,
+    deleteFramebuffer: () => {},
+    deleteTexture: () => {},
+    deleteRenderbuffer: () => {},
+    viewport: () => {},
+    disable: () => {},
+    enable: () => {},
+    blendFuncSeparate: () => {},
+    clearColor: () => {},
+    clear: () => {},
+    useProgram: () => {},
+    bindVertexArray: () => {},
+    activeTexture: () => {},
+    uniform1i: () => {},
+    uniform1f: () => {},
+    uniform2f: () => {},
+    uniform4f: () => {},
+    drawArrays: () => {},
+  } as unknown as WebGL2RenderingContext;
+
+  const pr = PrimitiveRenderer as unknown as Record<string, unknown>;
+  const keys = [
+    '_gl', '_colorProgram', '_colorColorLoc', '_blurProgram', '_blurTexLoc', '_blurDirLoc',
+    '_blurTexelLoc', '_blurRadiusLoc', '_blurColorLoc', '_blurQuadVao',
+    '_shadowFboA', '_shadowTexA', '_shadowFboB', '_shadowTexB',
+    '_shadowMsaaFbo', '_shadowMsaaRb', '_shadowW', '_shadowH', '_shadowTargetFbo',
+  ];
+  const saved: Record<string, unknown> = {};
+  for (const k of keys) saved[k] = pr[k];
+
+  try {
+    for (const k of keys) pr[k] = null;
+    pr._gl = gl;
+    pr._colorProgram = {};
+    pr._colorColorLoc = {};
+    pr._blurProgram = {};
+    pr._blurQuadVao = {};
+    pr._shadowW = 0;
+    pr._shadowH = 0;
+
+    // Explicit non-null targetFbo
+    assert.equal(PrimitiveRenderer.beginSoftShadowPass(gl, 400, 300, customFbo), true);
+    assert.equal(bindingQueries, 0);
+    PrimitiveRenderer.endSoftShadowPass(gl, 400, 300, 4, rgba(0, 0, 0, 100));
+    assert.equal(boundFbos.at(-1), customFbo);
+
+    // Explicit null targetFbo
+    boundFbos.length = 0;
+    assert.equal(PrimitiveRenderer.beginSoftShadowPass(gl, 400, 300, null), true);
+    assert.equal(bindingQueries, 0);
+    PrimitiveRenderer.endSoftShadowPass(gl, 400, 300, 4, rgba(0, 0, 0, 100));
+    assert.equal(boundFbos.at(-1), null);
+  } finally {
+    for (const k of keys) pr[k] = saved[k];
   }
 });
