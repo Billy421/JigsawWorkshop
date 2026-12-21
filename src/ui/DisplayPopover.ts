@@ -14,6 +14,7 @@ export class DisplayPopover {
   private readonly chkCutLines = document.getElementById('chk-cutlines') as HTMLInputElement;
   private readonly chkCutEdgeThickness = document.getElementById('chk-bg-cut-edge-thickness') as HTMLInputElement;
   private readonly chkContactShadows = document.getElementById('chk-bg-contact-shadows') as HTMLInputElement;
+  private readonly chkLiftedShadows = document.getElementById('chk-bg-lifted-shadows') as HTMLInputElement;
   private readonly chkLiftAnimation = document.getElementById('chk-bg-lift-animation') as HTMLInputElement;
   private readonly chkBoxBg = document.getElementById('chk-boxbg') as HTMLInputElement;
   private readonly chkVignette = document.getElementById('chk-bg-vignette') as HTMLInputElement;
@@ -52,6 +53,7 @@ export class DisplayPopover {
     this.chkCutLines.checked = settings.showCutLines;
     this.chkCutEdgeThickness.checked = settings.cutEdgeThickness;
     this.chkContactShadows.checked = settings.contactShadows;
+    this.chkLiftedShadows.checked = settings.liftedShadows;
     this.chkLiftAnimation.checked = settings.liftAnimation;
     this.chkBoxBg.checked = showBoxBg;
     this.chkVignette.checked = settings.backgroundVignette;
@@ -61,6 +63,7 @@ export class DisplayPopover {
       settings.showCutLines &&
       settings.cutEdgeThickness &&
       settings.contactShadows &&
+      settings.liftedShadows &&
       settings.liftAnimation &&
       showBoxBg &&
       settings.backgroundVignette &&
@@ -104,6 +107,12 @@ export class DisplayPopover {
       this.callbacks.onDisplayChanged(false);
     });
 
+    this.chkLiftedShadows.addEventListener('change', () => {
+      Settings.instance.liftedShadows = this.chkLiftedShadows.checked;
+      this.refresh();
+      this.callbacks.onDisplayChanged(false);
+    });
+
     this.chkLiftAnimation.addEventListener('change', () => {
       Settings.instance.liftAnimation = this.chkLiftAnimation.checked;
       this.refresh();
@@ -132,6 +141,7 @@ export class DisplayPopover {
       settings.showCutLines = true;
       settings.cutEdgeThickness = true;
       settings.contactShadows = true;
+      settings.liftedShadows = true;
       settings.liftAnimation = true;
       settings.backgroundVignette = true;
       settings.autoContrastBackground = true;

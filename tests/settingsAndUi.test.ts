@@ -25,6 +25,8 @@ import { Tile } from '../src/core/Tile';
 import { BackgroundRenderer } from '../src/gl/BackgroundRenderer';
 import { SceneCache } from '../src/gl/SceneCache';
 import { PrimitiveRenderer, SHADOW_BUFFER_SCALE } from '../src/gl/PrimitiveRenderer';
+import { JigsawRenderer } from '../src/gl/JigsawRenderer';
+import { RenderContext } from '../src/gl/RenderContext';
 import { Matrix2D, rgba } from '../src/core/types';
 
 test('hasUrlOption parses boolean URL query flags accurately', () => {
@@ -918,3 +920,66 @@ test('PrimitiveRenderer.beginSoftShadowPass skips FRAMEBUFFER_BINDING query when
     for (const k of keys) pr[k] = saved[k];
   }
 });
+
+test('Settings liftedShadows defaults to true and can be toggled', () => {
+  const s = Settings.instance;
+  const orig = s.liftedShadows;
+  try {
+    assert.equal(s.liftedShadows, true);
+    s.liftedShadows = false;
+    assert.equal(s.liftedShadows, false);
+    s.liftedShadows = true;
+    assert.equal(s.liftedShadows, true);
+  } finally {
+    s.liftedShadows = orig;
+  }
+});
+
+test('JigsawRenderer skips lifted shadow drawing when Settings.liftedShadows is false', () => {
+  const s = Settings.instance;
+  const origLiftedShadows = s.liftedShadows;
+  const origBeginSoftShadowPass = PrimitiveRenderer.beginSoftShadowPass;
+
+  let softShadowCalls = 0;
+  let fallbackShadowCalls = 0;
+
+  const fakeGroup = {
+    tiles: [] as Tile[],
+    drawShadow: () => {
+      fallbackShadowCalls++;
+    },
+  };
+  const liftedGroups = new Set([fakeGroup]);
+  const fakeJigsaw = { width: 100, height: 100 };
+  const renderer = new JigsawRenderer(fakeJigsaw as never) as unknown as {
+    drawLiftedShadows: (context: RenderContext, groups: ReadonlySet<unknown>, liftFactor?: number) => void;
+  };
+  const fakeContext = {
+    gl: {},
+    view: [1, 0, 0, 0, 0, 1],
+    viewportWidth: 800,
+    viewportHeight: 600,
+    isVisible: () => true,
+  } as unknown as RenderContext;
+
+  try {
+    PrimitiveRenderer.beginSoftShadowPass = () => {
+      softShadowCalls++;
+      return false;
+    };
+
+    s.liftedShadows = false;
+    renderer.drawLiftedShadows(fakeContext, liftedGroups, 1);
+    assert.equal(softShadowCalls, 0);
+    assert.equal(fallbackShadowCalls, 0);
+
+    s.liftedShadows = true;
+    renderer.drawLiftedShadows(fakeContext, liftedGroups, 1);
+    assert.equal(softShadowCalls, 1);
+    assert.equal(fallbackShadowCalls, 1);
+  } finally {
+    s.liftedShadows = origLiftedShadows;
+    PrimitiveRenderer.beginSoftShadowPass = origBeginSoftShadowPass;
+  }
+});
+

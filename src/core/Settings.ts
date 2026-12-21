@@ -95,6 +95,7 @@ interface PersistedSettings {
   backgroundPreset: BackgroundPresetId;
   backgroundVignette: boolean;
   contactShadows: boolean;
+  liftedShadows: boolean;
   liftAnimation: boolean;
   cutEdgeThickness: boolean;
   autoContrastBackground: boolean;
@@ -118,6 +119,7 @@ export class Settings {
   private _backgroundPreset: BackgroundPresetId = DEFAULT_BACKGROUND_PRESET;
   private _backgroundVignette = true;
   private _contactShadows = true;
+  private _liftedShadows = true;
   private _liftAnimation = true;
   private _cutEdgeThickness = true;
   private _autoContrastBackground = true;
@@ -155,6 +157,9 @@ export class Settings {
       }
       if (typeof data.contactShadows === 'boolean') {
         this._contactShadows = data.contactShadows;
+      }
+      if (typeof data.liftedShadows === 'boolean') {
+        this._liftedShadows = data.liftedShadows;
       }
       if (typeof data.liftAnimation === 'boolean') {
         this._liftAnimation = data.liftAnimation;
@@ -200,6 +205,7 @@ export class Settings {
         backgroundPreset: this._backgroundPreset,
         backgroundVignette: this._backgroundVignette,
         contactShadows: this._contactShadows,
+        liftedShadows: this._liftedShadows,
         liftAnimation: this._liftAnimation,
         cutEdgeThickness: this._cutEdgeThickness,
         autoContrastBackground: this._autoContrastBackground,
@@ -229,6 +235,9 @@ export class Settings {
 
   public get contactShadows(): boolean { return this._contactShadows; }
   public set contactShadows(v: boolean) { this._contactShadows = v; this.save(); }
+
+  public get liftedShadows(): boolean { return this._liftedShadows; }
+  public set liftedShadows(v: boolean) { this._liftedShadows = v; this.save(); }
 
   public get liftAnimation(): boolean { return this._liftAnimation; }
   public set liftAnimation(v: boolean) { this._liftAnimation = v; this.save(); }

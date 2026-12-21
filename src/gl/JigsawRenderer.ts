@@ -360,7 +360,8 @@ export class JigsawRenderer {
         boxLiftedContext = context.withLiftTransform(px, py, 1 + extraScale, shiftX, shiftY);
       }
 
-      if (showBoxBackground) {
+      const drawBoxLiftedShadow = showBoxBackground && Settings.instance.liftedShadows;
+      if (drawBoxLiftedShadow) {
         liftedBox.drawLiftedShadow(context, f);
       }
       this._liftedBoxGroups.clear();
@@ -369,7 +370,7 @@ export class JigsawRenderer {
       this._liftedBoxGroups.clear();
 
       const heldGroup = Settings.instance.drawBoundings ? this.jigsaw.selected : null;
-      liftedBox.drawBackground(boxLiftedContext, showBoxBackground, heldGroup, false);
+      liftedBox.drawBackground(boxLiftedContext, showBoxBackground, heldGroup, !drawBoxLiftedShadow);
       liftedBox.drawBorder(boxLiftedContext, liftedBox === this.jigsaw.selectedBox, liftedBox.index === this.jigsaw.dropTargetBoxId);
       this.drawGroupsDepthBatched(
         boxLiftedContext,
@@ -667,6 +668,7 @@ export class JigsawRenderer {
     liftedGroups: ReadonlySet<TileGroup>,
     liftFactor = 1
   ): void {
+    if (!Settings.instance.liftedShadows) return;
     const gl = context.gl;
     const tileSize = (this.jigsaw.width + this.jigsaw.height) * 0.5;
     const viewScale = Math.max(Math.hypot(context.view[0], context.view[1]), 1e-4);

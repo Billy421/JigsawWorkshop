@@ -293,7 +293,7 @@ export class TileGroup {
     if (count === 1) {
       const tile = this.tiles[0];
       if (!context.isVisible(tile.calculateBounds())) return;
-      if (isLifted) tile.drawShadow(context);
+      if (isLifted && Settings.instance.liftedShadows) tile.drawShadow(context);
       tile.draw(context, texture, drawCutLines);
       if (this._selected) tile.drawSelectionOutline(context);
       return;
@@ -309,7 +309,7 @@ export class TileGroup {
     if (!anyVisible) return;
 
     const gl = context.gl;
-    if (isLifted) this.drawShadow(context);
+    if (isLifted && Settings.instance.liftedShadows) this.drawShadow(context);
 
     Tile.beginTextureBatch(gl, texture);
     for (const tile of this.tiles) {
