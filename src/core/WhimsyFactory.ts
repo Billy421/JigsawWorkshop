@@ -740,7 +740,7 @@ function generateWhimsyLayout(
         const v1 = poly[j];
         const v2 = poly[(j + 1) % M];
         outerLen.push(Math.hypot(v2.x - v1.x, v2.y - v1.y));
-        sectorAreas.push(Math.abs(polygonSignedArea([v1, v2, ...[...arc].reverse()])));
+        sectorAreas.push(Math.abs(polygonSignedArea([v1, v2, ...arc.toReversed()])));
       }
 
       interface SectorGroup {
@@ -835,7 +835,7 @@ function generateWhimsyLayout(
         });
         if (hasArc) {
           sectorEdges.push({
-            pts: [...combinedArc].reverse(),
+            pts: combinedArc.toReversed(),
             isBorder: false,
             canDecorate: false,
             neighborCell: -1,
@@ -1201,7 +1201,7 @@ function generateWhimsyLayout(
       if (chosen) {
         const rounded = chosen.map((p) => ({ x: Math.fround(p.x), y: Math.fround(p.y) }));
         edgeA.pts = rounded;
-        edgeB.pts = [...rounded].reverse();
+        edgeB.pts = rounded.toReversed();
       }
     }
   }

@@ -52,7 +52,7 @@ export class BackgroundPopover {
     const settings = Settings.instance;
     const activeId = settings.backgroundPreset;
 
-    grid.innerHTML = '';
+    grid.replaceChildren();
     for (const preset of BACKGROUND_PRESETS) {
       const card = document.createElement('button');
       card.type = 'button';

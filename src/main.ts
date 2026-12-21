@@ -854,7 +854,7 @@ class JigsawApp {
     this.pendingJgwImport = { fileName: jgwFileName, buffer };
 
     const hintEl = document.getElementById('jgw-image-hint')!;
-    hintEl.innerHTML = '';
+    hintEl.replaceChildren();
     const line1 = document.createElement('div');
     line1.textContent = `Spielstand: ${jgwFileName}`;
     hintEl.appendChild(line1);
@@ -867,7 +867,7 @@ class JigsawApp {
 
     const savedWrap = document.getElementById('jgw-saved-wrap')!;
     const savedGrid = document.getElementById('jgw-saved-grid')!;
-    savedGrid.innerHTML = '';
+    savedGrid.replaceChildren();
 
     try {
       const images = await this.repo.listImages();
@@ -1063,7 +1063,7 @@ class JigsawApp {
 
     const wrap = document.getElementById('empty-recent-wrap')!;
     const listEl = document.getElementById('empty-recent-list')!;
-    listEl.innerHTML = '';
+    listEl.replaceChildren();
 
     try {
       const puzzles = await this.repo.listPuzzles();
@@ -1329,7 +1329,7 @@ class JigsawApp {
       this.updateDropTargetCursor();
       this.boxPreviewPopover.hide();
       if (this.lastBoxButtonsKey !== '') {
-        this.boxButtonsContainer.innerHTML = '';
+        this.boxButtonsContainer.replaceChildren();
         this.lastBoxButtonsKey = '';
       }
       return;
@@ -1346,7 +1346,7 @@ class JigsawApp {
     if (key === this.lastBoxButtonsKey) return;
     this.lastBoxButtonsKey = key;
 
-    this.boxButtonsContainer.innerHTML = '';
+    this.boxButtonsContainer.replaceChildren();
     {
       const isEmpty = looseCount <= 0;
       const countLabel = isEmpty ? 'leer' : `${looseCount} ${looseCount === 1 ? 'Gruppe' : 'Gruppen'}`;

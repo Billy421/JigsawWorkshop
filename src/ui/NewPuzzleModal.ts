@@ -267,7 +267,7 @@ export class NewPuzzleModal {
   }
 
   private populateShapes(): void {
-    this.shapeSelect.innerHTML = '';
+    this.shapeSelect.replaceChildren();
     for (const s of PUZZLE_SHAPES) {
       const opt = document.createElement('option');
       opt.value = s.id;
@@ -606,7 +606,7 @@ export class NewPuzzleModal {
   }
 
   private populateWhimsyThemes(): void {
-    this.whimsyThemeSelect.innerHTML = '';
+    this.whimsyThemeSelect.replaceChildren();
     for (const t of WHIMSY_THEMES) {
       const opt = document.createElement('option');
       opt.value = t.id;
@@ -627,7 +627,7 @@ export class NewPuzzleModal {
   }
 
   public populateStyles(): void {
-    this.styleSelect.innerHTML = '';
+    this.styleSelect.replaceChildren();
     TilePathMethod.styles.forEach((st, idx) => {
       const opt = document.createElement('option');
       opt.value = String(idx);
@@ -913,6 +913,7 @@ export class NewPuzzleModal {
     };
     document.getElementById('btn-stock-search')!.addEventListener('click', triggerTextSearch);
     this.stockQueryInput.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Enter') {
         e.preventDefault();
         triggerTextSearch();
@@ -1795,12 +1796,12 @@ export class NewPuzzleModal {
 
     if (!help && !notice) {
       this.stockApiKeyPanel.classList.add('hidden');
-      this.stockApiKeyPanel.innerHTML = '';
+      this.stockApiKeyPanel.replaceChildren();
       return;
     }
 
     this.stockApiKeyPanel.classList.remove('hidden');
-    this.stockApiKeyPanel.innerHTML = '';
+    this.stockApiKeyPanel.replaceChildren();
 
     if (help && (!hasApiKey(help.provider) || editing)) {
       const box = document.createElement('div');
@@ -1853,6 +1854,7 @@ export class NewPuzzleModal {
 
       saveBtn.addEventListener('click', submitKey);
       input.addEventListener('keydown', (e) => {
+        if (e.isComposing || e.keyCode === 229) return;
         if (e.key === 'Enter') {
           e.preventDefault();
           submitKey();
@@ -1919,7 +1921,7 @@ export class NewPuzzleModal {
       clearBtn.addEventListener('click', () => {
         setApiKey(help.provider, '');
         this.renderApiKeyPanel(false);
-        this.stockGrid.innerHTML = '';
+        this.stockGrid.replaceChildren();
         this.stockMoreBtn.classList.add('hidden');
         this.stockStatus.classList.remove('error');
         this.stockStatus.textContent = `Bitte hinterlege zuerst deinen kostenlosen API-Key, um Bilder von ${source.name} zu laden.`;
@@ -1933,7 +1935,7 @@ export class NewPuzzleModal {
   }
 
   private renderTopicChips(): void {
-    this.stockChipsContainer.innerHTML = '';
+    this.stockChipsContainer.replaceChildren();
     for (const topic of this.activeStockSource.topics) {
       const chip = document.createElement('button');
       chip.type = 'button';
@@ -1963,7 +1965,7 @@ export class NewPuzzleModal {
       this.clearPendingThumbTimers();
       this.stockOffset = 0;
       this.seenStockIds.clear();
-      this.stockGrid.innerHTML = '';
+      this.stockGrid.replaceChildren();
       this.stockMoreBtn.classList.add('hidden');
     }
 
@@ -1974,7 +1976,7 @@ export class NewPuzzleModal {
 
     const source = this.activeStockSource;
     if (source.apiKeyHelp && !hasApiKey(source.apiKeyHelp.provider)) {
-      this.stockGrid.innerHTML = '';
+      this.stockGrid.replaceChildren();
       this.stockMoreBtn.classList.add('hidden');
       this.stockStatus.classList.remove('error');
       this.stockStatus.textContent = `Bitte hinterlege zuerst deinen kostenlosen API-Key, um Bilder von ${source.name} zu laden.`;
@@ -2249,7 +2251,7 @@ export class NewPuzzleModal {
 
   private async renderSavedImages(): Promise<void> {
     this.revokeObjectUrls();
-    this.savedGrid.innerHTML = '';
+    this.savedGrid.replaceChildren();
 
     // Always offer built-in sample first
     const sampleCard = document.createElement('button');
@@ -2316,12 +2318,12 @@ export class NewPuzzleModal {
     const attr = stored.attribution;
     if (!attr || attr.provider === 'local') {
       this.attributionInfo.classList.add('hidden');
-      this.attributionInfo.innerHTML = '';
+      this.attributionInfo.replaceChildren();
       return;
     }
 
     this.attributionInfo.classList.remove('hidden');
-    this.attributionInfo.innerHTML = '';
+    this.attributionInfo.replaceChildren();
     const parts: string[] = [];
     if (attr.author) parts.push(`Autor: ${attr.author}`);
     if (attr.license) parts.push(`Lizenz: ${attr.license}`);

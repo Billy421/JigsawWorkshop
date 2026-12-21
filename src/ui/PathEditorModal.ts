@@ -191,7 +191,7 @@ export function buildPreviewGrid(
       hSeams.push(row);
     }
 
-    const rev = (pts: Point[]) => [...pts].reverse();
+    const rev = (pts: Point[]) => pts.toReversed();
     const join = (...segments: Point[][]): Point[] => {
       const out: Point[] = [];
       for (const seg of segments) {
@@ -326,7 +326,7 @@ export class PathEditorModal {
   }
 
   private populatePresets(): void {
-    this.presetSelect.innerHTML = '';
+    this.presetSelect.replaceChildren();
     TilePathMethod.styles.forEach((st, idx) => {
       const opt = document.createElement('option');
       opt.value = String(idx);
@@ -495,7 +495,7 @@ export class PathEditorModal {
   }
 
   private renderControls(): void {
-    this.controlsContainer.innerHTML = '';
+    this.controlsContainer.replaceChildren();
     if (this.mode === 'simple') {
       this.renderSimpleControls();
     } else {

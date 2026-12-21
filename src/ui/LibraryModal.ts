@@ -125,7 +125,7 @@ export class LibraryModal {
 
   private renderPuzzlesFiltered(): void {
     this.revokeObjectUrls();
-    this.puzzlesGrid.innerHTML = '';
+    this.puzzlesGrid.replaceChildren();
 
     const filter = (this.filterSelect.value as PuzzleFilter) || 'all';
     const sort = (this.sortSelect.value as PuzzleSort) || 'recent';
@@ -141,7 +141,7 @@ export class LibraryModal {
       return true;
     });
 
-    list = [...list].sort((a, b) => {
+    list = list.toSorted((a, b) => {
       if (sort === 'name') return a.title.localeCompare(b.title, 'de', { sensitivity: 'base' });
       if (sort === 'progress') return b.progress - a.progress;
       return b.updatedAt - a.updatedAt;
@@ -287,7 +287,7 @@ export class LibraryModal {
 
   private async loadImages(): Promise<void> {
     this.revokeObjectUrls();
-    this.imagesGrid.innerHTML = '';
+    this.imagesGrid.replaceChildren();
 
     const images = await this.repo.listImages();
     if (images.length === 0) {

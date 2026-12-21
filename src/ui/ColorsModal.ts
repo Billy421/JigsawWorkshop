@@ -19,7 +19,7 @@ export class ColorsModal {
   }
 
   public open(): void {
-    this.body.innerHTML = '';
+    this.body.replaceChildren();
 
     const addColorRow = (label: string, get: () => Color, set: (c: Color) => void) => {
       const row = document.createElement('div');

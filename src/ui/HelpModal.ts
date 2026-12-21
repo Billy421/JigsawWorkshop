@@ -417,7 +417,7 @@ export class HelpModal {
   }
 
   private renderNav(): void {
-    this.navEl.innerHTML = '';
+    this.navEl.replaceChildren();
     const q = this.searchQuery.toLowerCase();
 
     for (const section of HELP_SECTIONS) {
@@ -457,7 +457,7 @@ export class HelpModal {
   }
 
   private renderContent(): void {
-    this.contentEl.innerHTML = '';
+    this.contentEl.replaceChildren();
     const q = this.searchQuery.toLowerCase();
 
     if (q) {
