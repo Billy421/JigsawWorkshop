@@ -46,10 +46,18 @@ export interface JigsawGroupSnapshot {
   readonly dy: number;
 }
 
+export type JigsawLayer = TileGroup | Box;
+
 export interface JigsawStateSnapshot {
   readonly groups: readonly JigsawGroupSnapshot[];
   /** 1-based box indices in Z-order (bottom to top) */
   readonly boxOrder: readonly number[];
+  /**
+   * Unified layer Z-order (bottom to top):
+   * non-negative entries are indices into `groups` (loose groups),
+   * negative entries encode `-boxIndex` (1-based box index).
+   */
+  readonly layerOrder?: readonly number[];
 }
 
 export class Jigsaw {
@@ -63,6 +71,7 @@ export class Jigsaw {
   private readonly _tileGroups: TileGroup[] = [];
   private readonly _boxes: Box[] = [];
   private readonly _boxesOrdered: Box[] = [];
+  private readonly _zOrder: JigsawLayer[] = [];
   private _selectedBox: Box | null = null;
   public dropTargetBoxId: number | null = null;
 
@@ -134,6 +143,7 @@ export class Jigsaw {
     this._tileGroups = tileGroups;
     this._boxes = [...boxes];
     this._boxesOrdered = [...boxes];
+    this._zOrder = [...tileGroups, ...boxes];
     this._boxUnitSize = boxes[0]?.unitSize ?? (width + height) / 2;
     this._image = image;
     const dims = getImageSourceDimensions(image);
@@ -186,6 +196,7 @@ export class Jigsaw {
   public get tileGroups(): readonly TileGroup[] { return this._tileGroups; }
   public get boxes(): readonly Box[] { return this._boxes; }
   public get boxesOrdered(): readonly Box[] { return this._boxesOrdered; }
+  public get layers(): readonly JigsawLayer[] { return this._zOrder; }
   public get selected(): TileGroup | null { return this._selected; }
   public get selectedTile(): Tile | null { return this._selectedTile; }
   public get selectedBox(): Box | null { return this._selectedBox; }
@@ -232,16 +243,17 @@ export class Jigsaw {
   }
 
   public hit(pos: Point): Tile | null {
-    for (let i = this._boxes.length - 1; i >= 0; i--) {
-      const box = this._boxes[i];
-      for (let j = box.tileGroups.length - 1; j >= 0; j--) {
-        const tile = box.tileGroups[j].hit(pos);
+    for (let i = this._zOrder.length - 1; i >= 0; i--) {
+      const layer = this._zOrder[i];
+      if (layer instanceof Box) {
+        for (let j = layer.tileGroups.length - 1; j >= 0; j--) {
+          const tile = layer.tileGroups[j].hit(pos);
+          if (tile) return tile;
+        }
+      } else {
+        const tile = layer.hit(pos);
         if (tile) return tile;
       }
-    }
-    for (let i = this._tileGroups.length - 1; i >= 0; i--) {
-      const tile = this._tileGroups[i].hit(pos);
-      if (tile) return tile;
     }
     return null;
   }
@@ -358,6 +370,7 @@ export class Jigsaw {
     const box = new Box(this._boxesOrdered.length + 1, this._boxUnitSize);
     this._boxesOrdered.push(box);
     this._boxes.push(box);
+    this._zOrder.push(box);
     return box;
   }
 
@@ -442,6 +455,11 @@ export class Jigsaw {
       this._boxes.splice(idx, 1);
       this._boxes.push(box);
     }
+    const zIdx = this._zOrder.indexOf(box);
+    if (zIdx >= 0) {
+      this._zOrder.splice(zIdx, 1);
+      this._zOrder.push(box);
+    }
   }
 
   public unselectBox(): void {
@@ -467,6 +485,7 @@ export class Jigsaw {
       if (tileGroup.box) {
         tileGroup.box.removeTileGroup(tileGroup);
         this._tileGroups.push(tileGroup);
+        this._zOrder.push(tileGroup);
         return true;
       }
       return false;
@@ -476,8 +495,10 @@ export class Jigsaw {
       } else {
         const box = this._boxesOrdered[b - 1];
         if (tileGroup.box !== box) {
+          const wasEmpty = box.tileGroups.length === 0;
           this.removeTileGroup(tileGroup);
           box.addTileGroup(tileGroup);
+          if (wasEmpty) this.bringBoxToFront(box);
           return true;
         }
         return false;
@@ -488,6 +509,8 @@ export class Jigsaw {
   public removeTileGroup(tileGroup: TileGroup): void {
     const idx = this._tileGroups.indexOf(tileGroup);
     if (idx >= 0) this._tileGroups.splice(idx, 1);
+    const zIdx = this._zOrder.indexOf(tileGroup);
+    if (zIdx >= 0) this._zOrder.splice(zIdx, 1);
   }
 
   private bringToFront(tileGroup: TileGroup): void {
@@ -496,6 +519,11 @@ export class Jigsaw {
       if (idx >= 0) {
         this._tileGroups.splice(idx, 1);
         this._tileGroups.push(tileGroup);
+      }
+      const zIdx = this._zOrder.indexOf(tileGroup);
+      if (zIdx >= 0) {
+        this._zOrder.splice(zIdx, 1);
+        this._zOrder.push(tileGroup);
       }
     } else {
       tileGroup.box.bringToFront(this, tileGroup);
@@ -509,15 +537,23 @@ export class Jigsaw {
         this._tileGroups.splice(idx, 1);
         this._tileGroups.unshift(tileGroup);
       }
+      const zIdx = this._zOrder.indexOf(tileGroup);
+      if (zIdx >= 0) {
+        this._zOrder.splice(zIdx, 1);
+        this._zOrder.unshift(tileGroup);
+      }
     } else {
       tileGroup.box.sendToBack(tileGroup);
     }
   }
 
   private *allTileGroups(): Generator<TileGroup> {
-    for (const tg of this._tileGroups) yield tg;
-    for (const box of this._boxes) {
-      for (const tg of box.tileGroups) yield tg;
+    for (const layer of this._zOrder) {
+      if (layer instanceof Box) {
+        for (const tg of layer.tileGroups) yield tg;
+      } else {
+        yield layer;
+      }
     }
   }
 
@@ -528,14 +564,15 @@ export class Jigsaw {
   }
 
   private *allTileGroupsReverse(): Generator<TileGroup> {
-    for (let i = this._boxes.length - 1; i >= 0; i--) {
-      const box = this._boxes[i];
-      for (let j = box.tileGroups.length - 1; j >= 0; j--) {
-        yield box.tileGroups[j];
+    for (let i = this._zOrder.length - 1; i >= 0; i--) {
+      const layer = this._zOrder[i];
+      if (layer instanceof Box) {
+        for (let j = layer.tileGroups.length - 1; j >= 0; j--) {
+          yield layer.tileGroups[j];
+        }
+      } else {
+        yield layer;
       }
-    }
-    for (let i = this._tileGroups.length - 1; i >= 0; i--) {
-      yield this._tileGroups[i];
     }
   }
 
@@ -597,10 +634,12 @@ export class Jigsaw {
 
   public captureState(): JigsawStateSnapshot {
     const groups: JigsawGroupSnapshot[] = [];
+    const looseGroupIndex = new Map<TileGroup, number>();
     const captureGroup = (tg: TileGroup, boxIndex: number) => {
       const tiles = tg.tiles;
       const count = tiles.length;
       if (count === 0) return;
+      if (boxIndex === 0) looseGroupIndex.set(tg, groups.length);
       const connections = tiles.map((t) => t.getConnectionState());
       const m = tiles[0].matrix;
       groups.push({
@@ -621,9 +660,20 @@ export class Jigsaw {
       for (const tg of box.tileGroups) captureGroup(tg, box.index);
     }
 
+    const layerOrder: number[] = [];
+    for (const layer of this._zOrder) {
+      if (layer instanceof Box) {
+        layerOrder.push(-layer.index);
+      } else {
+        const idx = looseGroupIndex.get(layer);
+        if (idx !== undefined) layerOrder.push(idx);
+      }
+    }
+
     return {
       groups,
       boxOrder: this._boxes.map((b) => b.index),
+      layerOrder,
     };
   }
 
@@ -636,7 +686,6 @@ export class Jigsaw {
       tg.dispose();
     }
 
-    this._tileGroups.length = 0;
     let maxBoxIdx = 0;
     for (const gs of snapshot.groups) {
       if (gs.boxIndex > maxBoxIdx) maxBoxIdx = gs.boxIndex;
@@ -644,14 +693,25 @@ export class Jigsaw {
     for (const boxIdx of snapshot.boxOrder) {
       if (boxIdx > maxBoxIdx) maxBoxIdx = boxIdx;
     }
+    if (snapshot.layerOrder) {
+      for (const entry of snapshot.layerOrder) {
+        if (entry < 0 && -entry > maxBoxIdx) maxBoxIdx = -entry;
+      }
+    }
     while (this._boxesOrdered.length < maxBoxIdx && this.addBox()) {
       // expand boxes to fit snapshot indices
     }
+
+    this._tileGroups.length = 0;
+    this._boxes.length = 0;
+    this._zOrder.length = 0;
     for (const box of this._boxesOrdered) {
       box.tileGroups.length = 0;
     }
 
-    for (const gs of snapshot.groups) {
+    const restoredGroups: TileGroup[] = new Array(snapshot.groups.length);
+    for (let gi = 0; gi < snapshot.groups.length; gi++) {
+      const gs = snapshot.groups[gi];
       const tg = new TileGroup();
       for (let i = 0; i < gs.tiles.length; i++) {
         const tile = gs.tiles[i];
@@ -663,9 +723,9 @@ export class Jigsaw {
         gs.tiles[0].setMatrixValues(gs.m11, gs.m12, gs.m21, gs.m22, gs.dx, gs.dy);
         tg.syncTileMatrices();
       }
+      restoredGroups[gi] = tg;
       if (gs.boxIndex === 0) {
         tg.box = null;
-        this._tileGroups.push(tg);
       } else {
         const box = this._boxesOrdered[gs.boxIndex - 1];
         tg.box = box;
@@ -673,19 +733,46 @@ export class Jigsaw {
       }
     }
 
-    this._boxes.length = 0;
-    const seen = new Set<Box>();
+    const seen = new Set<JigsawLayer>();
+    if (snapshot.layerOrder) {
+      for (const entry of snapshot.layerOrder) {
+        if (entry < 0) {
+          const box = this._boxesOrdered[-entry - 1];
+          if (box && !seen.has(box)) {
+            seen.add(box);
+            this._boxes.push(box);
+            this._zOrder.push(box);
+          }
+        } else {
+          const tg = restoredGroups[entry];
+          if (tg && !tg.box && !seen.has(tg)) {
+            seen.add(tg);
+            this._tileGroups.push(tg);
+            this._zOrder.push(tg);
+          }
+        }
+      }
+    }
+    for (const tg of restoredGroups) {
+      if (!tg.box && !seen.has(tg)) {
+        seen.add(tg);
+        this._tileGroups.push(tg);
+        this._zOrder.push(tg);
+      }
+    }
     for (const boxIdx of snapshot.boxOrder) {
       const box = this._boxesOrdered[boxIdx - 1];
       if (box && !seen.has(box)) {
         seen.add(box);
         this._boxes.push(box);
+        this._zOrder.push(box);
       }
     }
     for (const box of this._boxesOrdered) {
       if (!seen.has(box)) {
         seen.add(box);
         this._boxes.push(box);
+        this._zOrder.push(box);
       }
       box.recalculateBounds();
     }
@@ -703,6 +790,7 @@ export class Jigsaw {
       tg.deselect();
       tg.box!.removeTileGroup(tg);
       this._tileGroups.push(tg);
+      this._zOrder.push(tg);
     }
     return selected.length > 0;
   }

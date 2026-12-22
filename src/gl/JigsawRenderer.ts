@@ -57,6 +57,7 @@ export class JigsawRenderer {
   private readonly _batchSelectedGroups: TileGroup[] = [];
   private readonly _batchSelectedDepths: number[] = [];
   private readonly _liftedGroupsArray: TileGroup[] = [];
+  private readonly _looseBatch: TileGroup[] = [];
   private readonly _liftedBoxGroups = new Set<TileGroup>();
   private readonly _shadowTiles: Tile[] = [];
   private readonly _emptyGroups: ReadonlySet<TileGroup> = new Set<TileGroup>();
@@ -296,17 +297,18 @@ export class JigsawRenderer {
     if (Settings.instance.contactShadows) {
       const shadowTiles = this._shadowTiles;
       shadowTiles.length = 0;
-      for (const tg of this.jigsaw.tileGroups) {
-        if (tg.box || liftedGroups.has(tg)) continue;
-        for (const tile of tg.tiles) {
-          if (context.isVisible(tile.calculateBounds())) shadowTiles.push(tile);
-        }
-      }
-      for (const box of this.jigsaw.boxes) {
-        if (box === liftedBox || JigsawRenderer.boxHasLifted(box, liftedGroups)) continue;
-        for (const tg of box.tileGroups) {
-          if (liftedGroups.has(tg)) continue;
-          for (const tile of tg.tiles) {
+      for (const layer of this.jigsaw.layers) {
+        if (layer instanceof Box) {
+          if (layer === liftedBox || JigsawRenderer.boxHasLifted(layer, liftedGroups)) continue;
+          for (const tg of layer.tileGroups) {
+            if (liftedGroups.has(tg)) continue;
+            for (const tile of tg.tiles) {
+              if (context.isVisible(tile.calculateBounds())) shadowTiles.push(tile);
+            }
+          }
+        } else {
+          if (layer.box || liftedGroups.has(layer)) continue;
+          for (const tile of layer.tiles) {
             if (context.isVisible(tile.calculateBounds())) shadowTiles.push(tile);
           }
         }
@@ -314,18 +316,30 @@ export class JigsawRenderer {
       this.drawContactShadows(context, shadowTiles, targetFbo);
     }
 
-    // 1. Resting tile groups on table (2-pass depth-batched)
-    this.drawGroupsDepthBatched(context, this.jigsaw.tileGroups, liftedGroups, texture, drawCutLines, true, false, targetFbo);
+    // Draw loose tile groups and non-lifted boxes in unified bottom-to-top Z-order
+    const looseBatch = this._looseBatch;
+    looseBatch.length = 0;
+    const flushLooseBatch = (): void => {
+      if (looseBatch.length === 0) return;
+      this.drawGroupsDepthBatched(context, looseBatch, liftedGroups, texture, drawCutLines, true, false, targetFbo);
+      looseBatch.length = 0;
+    };
 
-    // 2. Non-lifted boxes' borders and resting tiles (2-pass depth-batched per box)
-    for (const box of this.jigsaw.boxes) {
-      if (box === liftedBox || JigsawRenderer.boxHasLifted(box, liftedGroups)) continue;
-      box.recalculateBounds();
-      box.drawBorder(context, box === this.jigsaw.selectedBox, box.index === this.jigsaw.dropTargetBoxId);
-      if (box.tileGroups.length > 0) {
-        this.drawGroupsDepthBatched(context, box.tileGroups, liftedGroups, texture, drawCutLines, false, false, targetFbo);
+    for (const layer of this.jigsaw.layers) {
+      if (layer instanceof Box) {
+        if (layer === liftedBox || JigsawRenderer.boxHasLifted(layer, liftedGroups) || layer.tileGroups.length === 0) {
+          continue;
+        }
+        flushLooseBatch();
+        layer.recalculateBounds();
+        layer.drawBorder(context, layer === this.jigsaw.selectedBox, layer.index === this.jigsaw.dropTargetBoxId);
+        this.drawGroupsDepthBatched(context, layer.tileGroups, liftedGroups, texture, drawCutLines, false, false, targetFbo);
+      } else {
+        if (layer.box || liftedGroups.has(layer)) continue;
+        looseBatch.push(layer);
       }
     }
+    flushLooseBatch();
   }
 
   public drawDynamicOverlay(

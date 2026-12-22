@@ -6,6 +6,7 @@ import { buildDieCutBevelMesh } from '../src/core/DieCutBevel';
 import { extractAlphaOutlineFromRgba } from '../src/core/AlphaContour';
 import { segmentForegroundFromRgba } from '../src/core/ForegroundSegmenter';
 import { Jigsaw, type JigsawStateSnapshot } from '../src/core/Jigsaw';
+import { Settings } from '../src/core/Settings';
 import { getPuzzleShapeById, scaleNormalizedOutline } from '../src/core/PuzzleShapes';
 import { Tile, type TileEdge } from '../src/core/Tile';
 import { UndoHistory } from '../src/core/UndoHistory';
@@ -1316,4 +1317,159 @@ test('Tile.hit returns accurate results before and after move and rotate with AA
   const c2 = getCenter();
   assert.equal(tile.hit(c2), true);
   assert.equal(tile.hit({ x: c2.x - 500, y: c2.y - 500 }), false);
+});
+
+
+test('Loose piece placed on top of a boxed piece stays above the box in Z-order, hit-testing, and undo/redo', () => {
+  TilePathMethod.seedRandom(19);
+  const fakeImage = { width: 400, height: 400 } as HTMLCanvasElement;
+  const jigsaw = Jigsaw.createNew('loose-over-box.jpg', fakeImage, 2, 2, true, false, false);
+
+  const [g0, g1, g2] = jigsaw.tileGroups;
+  assert.ok(g0 && g1 && g2);
+
+  // Move g0 into Box 1
+  assert.equal(jigsaw.moveToBox(g0, 1), true);
+  const box1 = g0.box!;
+  assert.ok(jigsaw.layers.indexOf(box1) > jigsaw.layers.indexOf(g1));
+
+  // Align loose g1 so its center overlaps g0's center
+  const b0 = g0.calculateBounds()!;
+  const b1 = g1.calculateBounds()!;
+  const overlapPos = { x: (b0.xMin + b0.xMax) * 0.5, y: (b0.yMin + b0.yMax) * 0.5 };
+  const c1 = { x: (b1.xMin + b1.xMax) * 0.5, y: (b1.yMin + b1.yMax) * 0.5 };
+  g1.move(overlapPos.x - c1.x, overlapPos.y - c1.y);
+  assert.ok(g0.hit(overlapPos));
+  assert.ok(g1.hit(overlapPos));
+
+  // Before selecting g1, Box 1 is still above g1 -> hit returns g0
+  assert.equal(jigsaw.hit(overlapPos)?.tileGroup, g0);
+
+  // Select g1, then release it -> g1 must now be above Box 1 in Z-order and hit-testing
+  // First move g1 slightly away to select it cleanly by hit, then drag back onto g0
+  g1.move(500, 0);
+  const awayPos = { x: overlapPos.x + 500, y: overlapPos.y };
+  jigsaw.select(awayPos);
+  assert.equal(jigsaw.selected, g1);
+  jigsaw.moveSelectedTileGroup(-500, 0);
+  jigsaw.releaseSelected();
+
+  assert.ok(jigsaw.layers.indexOf(g1) > jigsaw.layers.indexOf(box1));
+  assert.equal(jigsaw.hit(overlapPos)?.tileGroup, g1);
+
+  // Middle-click / Shift+left-click toggles g1 (top), not g0 (underneath)
+  jigsaw.toggleSelectionIfHit(overlapPos);
+  assert.equal(g1.isSelected, true);
+  assert.equal(g0.isSelected, false);
+
+  // Multi-select both g0 (in Box 1) and g1 (above Box 1) -> select preserves g1 above Box 1
+  g0.toggleSelection();
+  jigsaw.select(overlapPos);
+  assert.ok(jigsaw.layers.indexOf(g1) > jigsaw.layers.indexOf(box1));
+  jigsaw.releaseSelected();
+  jigsaw.unselectAll();
+
+  // Undo/Redo preserves the interleaved Z-order (g1 above Box 1, g2 below Box 1)
+  const history = new UndoHistory<JigsawStateSnapshot>();
+  history.push(jigsaw.captureState());
+
+  // Bringing Box 1 to front puts it back above g1
+  jigsaw.bringBoxToFront(box1);
+  assert.ok(jigsaw.layers.indexOf(box1) > jigsaw.layers.indexOf(g1));
+  assert.equal(jigsaw.hit(overlapPos)?.tileGroup, g0);
+
+  const restoredAbove = history.undo(jigsaw.captureState())!;
+  jigsaw.restoreState(restoredAbove);
+  const restoredBox1 = jigsaw.boxesOrdered[0];
+  const restoredG1 = jigsaw.tileGroups.find((tg) => tg.tiles[0] === g1.tiles[0])!;
+  const restoredG2 = jigsaw.tileGroups.find((tg) => tg.tiles[0] === g2.tiles[0])!;
+  assert.ok(jigsaw.layers.indexOf(restoredG1) > jigsaw.layers.indexOf(restoredBox1));
+  assert.ok(jigsaw.layers.indexOf(restoredG2) < jigsaw.layers.indexOf(restoredBox1));
+
+  // sendToBack moves loose group to index 0 of layers
+  jigsaw.sendToBack(restoredG1);
+  assert.equal(jigsaw.layers[0], restoredG1);
+
+  // Releasing a group from Box 1 puts it at the top of layers above Box 1
+  const restoredG0 = restoredBox1.tileGroups[0];
+  assert.equal(jigsaw.moveToBox(restoredG0, 0), true);
+  assert.ok(jigsaw.layers.indexOf(restoredG0) > jigsaw.layers.indexOf(restoredBox1));
+
+  // Moving a loose group into an empty box brings that box to the front of layers
+  assert.equal(restoredBox1.tileGroups.length, 0);
+  assert.equal(jigsaw.moveToBox(restoredG2, 1), true);
+  assert.equal(jigsaw.layers[jigsaw.layers.length - 1], restoredBox1);
+});
+
+test('JigsawRenderer.drawStaticForeground renders loose groups and boxes in unified Z-order without splitting empty boxes', () => {
+  TilePathMethod.seedRandom(23);
+  const fakeImage = { width: 400, height: 400 } as HTMLCanvasElement;
+  const jigsaw = Jigsaw.createNew('render-zorder.jpg', fakeImage, 2, 2, true, false, false);
+  const [g0, g1, g2, g3] = jigsaw.tileGroups;
+  assert.ok(g0 && g1 && g2 && g3);
+
+  // Put g0 into Box 1, bring loose g1 above Box 1, leave g2 & g3 below Box 1
+  assert.equal(jigsaw.moveToBox(g0, 1), true);
+  const box1 = g0.box!;
+  const b1 = g1.calculateBounds()!;
+  jigsaw.select({ x: (b1.xMin + b1.xMax) * 0.5, y: (b1.yMin + b1.yMax) * 0.5 });
+  jigsaw.releaseSelected();
+  assert.ok(jigsaw.layers.indexOf(g1) > jigsaw.layers.indexOf(box1));
+  assert.ok(jigsaw.layers.indexOf(g2) < jigsaw.layers.indexOf(box1));
+  assert.ok(jigsaw.layers.indexOf(g3) < jigsaw.layers.indexOf(box1));
+
+  const s = Settings.instance;
+  const origContactShadows = s.contactShadows;
+  const origDrawBorder = box1.drawBorder;
+  const renderer = new JigsawRenderer(jigsaw);
+  const events: string[] = [];
+
+  const rAny = renderer as unknown as {
+    getImageTexture: () => unknown;
+    ensureTileAtlas: () => void;
+    drawGroupsDepthBatched: (
+      _ctx: unknown,
+      groups: readonly TileGroup[],
+      _lifted: ReadonlySet<TileGroup>,
+      _tex: unknown,
+      _cut: boolean,
+      excludeBoxed: boolean
+    ) => void;
+  };
+  rAny.getImageTexture = () => ({});
+  rAny.ensureTileAtlas = () => {};
+  rAny.drawGroupsDepthBatched = (_ctx, groups, _lifted, _tex, _cut, excludeBoxed) => {
+    const names = groups.map((g) => (g === g0 ? 'g0' : g === g1 ? 'g1' : g === g2 ? 'g2' : g === g3 ? 'g3' : '?'));
+    events.push(`${excludeBoxed ? 'loose' : 'box'}:[${names.join(',')}]`);
+  };
+  box1.drawBorder = () => {
+    events.push('box1.drawBorder');
+  };
+
+  const fakeGl = {
+    BLEND: 0x0be2,
+    SRC_ALPHA: 0x0302,
+    ONE_MINUS_SRC_ALPHA: 0x0303,
+    ONE: 1,
+    enable: () => {},
+    blendFuncSeparate: () => {},
+  } as unknown as WebGL2RenderingContext;
+  const fakeContext = {
+    gl: fakeGl,
+    isVisible: () => true,
+  };
+
+  try {
+    s.contactShadows = false;
+    renderer.drawStaticForeground(fakeContext as never, false, new Set());
+    assert.deepEqual(events, [
+      'loose:[g2,g3]',
+      'box1.drawBorder',
+      'box:[g0]',
+      'loose:[g1]',
+    ]);
+  } finally {
+    s.contactShadows = origContactShadows;
+    box1.drawBorder = origDrawBorder;
+  }
 });
