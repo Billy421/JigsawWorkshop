@@ -1,3 +1,4 @@
+import { PuzzleStats, sanitizePuzzleStats } from '../core/PuzzleStats';
 import { extensionForMime, sanitizeFileName } from './ImageUtils';
 import { createZip, parseZip } from './SimpleZip';
 import { ImageAttribution, PuzzleBackgroundConfig, StoredPuzzleMeta, ViewMatrixTuple } from './types';
@@ -16,6 +17,7 @@ export interface JgwzManifest {
   viewMatrix?: ViewMatrixTuple;
   background?: PuzzleBackgroundConfig;
   attribution?: ImageAttribution;
+  stats?: PuzzleStats;
 }
 
 export interface ImportedPuzzleBundle {
@@ -25,7 +27,7 @@ export interface ImportedPuzzleBundle {
 }
 
 export async function exportPuzzleBundle(
-  meta: Pick<StoredPuzzleMeta, 'title' | 'jgwFileName' | 'createdAt' | 'updatedAt' | 'nx' | 'ny' | 'groupsLeft' | 'attribution'>,
+  meta: Pick<StoredPuzzleMeta, 'title' | 'jgwFileName' | 'createdAt' | 'updatedAt' | 'nx' | 'ny' | 'groupsLeft' | 'attribution' | 'stats'>,
   jgwBytes: Uint8Array,
   imageBlob: Blob,
   imageFileName: string,
@@ -50,6 +52,7 @@ export async function exportPuzzleBundle(
     viewMatrix,
     background,
     attribution: meta.attribution,
+    stats: meta.stats,
   };
 
   const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest, null, 2));
@@ -225,6 +228,7 @@ export async function importPuzzleBundle(input: ArrayBuffer | Uint8Array): Promi
     viewMatrix,
     background,
     attribution: sanitizeAttribution(raw.attribution),
+    stats: sanitizePuzzleStats(raw.stats),
   };
 
   const jgwCopy = new Uint8Array(jgwEntry.byteLength);

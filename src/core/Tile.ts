@@ -174,6 +174,8 @@ void main(void) {
 
   public get portion(): Rect { return this._portion; }
   public get destination(): Rect { return this._destination; }
+  public get tileWidth(): number { return this._width; }
+  public get tileHeight(): number { return this._height; }
   public get puzzleOffsetX(): number { return this._portion.x - this._destination.x; }
   public get puzzleOffsetY(): number { return this._portion.y - this._destination.y; }
 

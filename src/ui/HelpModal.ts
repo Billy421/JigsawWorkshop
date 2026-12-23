@@ -162,6 +162,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
       {
         heading: 'Ansicht in der Werkzeugleiste',
         bullets: [
+          'Statistik: Öffnet das Statistik-Fenster mit aktiver Spielzeit, Verlaufsdiagramm, Tempo, Aktionszählern, Durchläufen & Bestzeiten sowie einer Gesamtübersicht aller Puzzles. Auch der Live-Timer in der Statusleiste öffnet direkt die Statistik.',
           'Rückgängig / Wiederholen: Über die beiden Pfeil-Buttons links in der Werkzeugleiste (oder Strg+Z / Strg+Y) kannst du bis zu 1000 Schritte – inklusive Verschieben, Drehen, Einrasten und Sortieren in Boxen – rückgängig machen und wiederherstellen.',
           'Alles: Passt den Zoom so an, dass alle freien Teile und belegten Boxen vollständig sichtbar sind.',
           '1:1: Setzt den Zoom exakt auf die Originalgröße (100 %) rund um die Bildschirmmitte.',
@@ -235,7 +236,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
         ],
         bullets: [
           'Meine Puzzles: Suche nach Namen oder Urhebern, filtere nach „In Arbeit“ oder „Fertig“ und sortiere nach zuletzt gespielt, Name oder Fortschritt.',
-          'Aktionen pro Puzzle: „Spielen“ lädt den Stand, „Neu“ startet dasselbe Bild mit neuer Teilezahl/Stanzform, „✎“ benennt um, „Export“ lädt eine .jgwz-Datei herunter und „Löschen“ entfernt das Puzzle.',
+          'Aktionen pro Puzzle: „Spielen“ lädt den Stand, „↻“ startet dasselbe Puzzle mit exakt den gleichen Teilen neu, „Neu“ startet dasselbe Bild mit neuer Teilezahl/Stanzform, „✎“ benennt um, „Export“ lädt eine .jgwz-Datei herunter und „Löschen“ entfernt das Puzzle.',
           'Meine Bilder: Übersicht aller gespeicherten Bilder inkl. Auflösung und Wiederverwendung für neue Puzzles.',
           'Speicheranzeige: Oben im Bibliotheksfenster siehst du, wie viel lokalen Browser-Speicher deine Puzzles belegen.',
         ],
@@ -243,7 +244,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
       {
         heading: 'Dateiformate (.jgwz und .jgw)',
         bullets: [
-          '.jgwz (Empfohlen): Enthält Spielstand, Originalbild und aktuelle Kameraposition in einer einzigen Datei – ideal für Backups oder zum Weiterspielen auf einem anderen Gerät.',
+          '.jgwz (Empfohlen): Enthält Spielstand, Originalbild, Kameraposition sowie Spielstatistik & Durchläufe in einer einzigen Datei – ideal für Backups oder zum Weiterspielen auf einem anderen Gerät.',
           '.jgw (Klassisch): Enthält nur den Spielstand ohne eingebettetes Bild. Beim Import sucht JigsawWeb das zugehörige Bild automatisch in deiner Bibliothek oder fragt nach der Bilddatei.',
           'Einfacher Import: Ziehe .jgwz-, .jgw- oder Bilddateien einfach irgendwo ins Browserfenster – oder nutze „Import (.jgwz / .jgw)…“ in der Bibliothek.',
         ],
@@ -281,6 +282,39 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
           '?debug – Zeichnet die Bounds der Puzzleteile (Bounding-Kreis, Polygon-, Clip- und Raster-Bounds) sowie die freien Rechtecke (FreeRectangles) der Sortierboxen – beim Ziehen eines Teils zusätzlich in Cyan die tatsächlichen FreeRectangles für das gerade gehaltene Teil.',
         ],
         tip: 'Die Parameter lassen sich auch kombinieren, z. B. ?cheat&perf&debug.',
+      },
+    ],
+  },
+  {
+    id: 'stats',
+    icon: '📊',
+    title: 'Statistik & Erneut spielen',
+    subtitle: 'Spielzeit, Verlauf, Bestzeiten und exakt gleiche Teile wiederholen',
+    keywords: ['statistik', 'zeit', 'timer', 'lösungszeit', 'verlauf', 'diagramm', 'tempo', 'bestzeit', 'durchlauf', 'nochmal', 'wiederholen', 'gleiche teile', 'neu mischen', 'kopie', 'übersicht'],
+    blocks: [
+      {
+        heading: 'Spielstatistik & Live-Timer',
+        paragraphs: [
+          'Klicke in der Werkzeugleiste auf „Statistik“ oder direkt auf den Timer in der Statusleiste, um die Auswertung für das aktuelle Puzzle oder die Gesamtübersicht über alle gespeicherten Puzzles zu öffnen. Beim Lösen des letzten Teils öffnet sich die Statistik nach der Abschlussanimation automatisch.',
+        ],
+        bullets: [
+          'Aktive Spielzeit: Die Zeit läuft nur, während du tatsächlich im geöffneten Tab spielst. Sie pausiert automatisch bei Tab-Wechsel, geöffneten Dialogen, Fensterverlust oder nach 60 Sekunden ohne Maus-/Tastaturaktivität.',
+          'Verlaufsdiagramm: Zeigt deinen Fortschritt (0–100 %) über die aktive Spielzeit. Hast du das Puzzle bereits früher mit denselben Teilen gelöst, wird deine Bestzeit als gestrichelte Vergleichslinie eingeblendet.',
+          'Kennzahlen: Erfasst werden Lösungszeit, Tempo (Verbindungen pro Minute & Ø Sekunden je Verbindung), Verbindungen, Züge, Drehungen, Box-Sortierungen, Rückgängig-Schritte, Sitzungen sowie verwendete Hilfen.',
+          'Bestzeit & Gesamtübersicht: Alle abgeschlossenen Durchläufe eines Puzzles werden gespeichert und nach Bestzeit markiert. Im Tab „Gesamtübersicht“ siehst du die gesamte Spielzeit, gelöste Durchläufe und Teile über deine ganze Bibliothek.',
+        ],
+      },
+      {
+        heading: 'Mit exakt den gleichen Teilen noch einmal spielen',
+        paragraphs: [
+          'Du kannst jedes Puzzle mit exakt denselben Stanzformen, Whimsies oder Außenformen erneut legen — etwa um deine eigene Bestzeit zu schlagen:',
+        ],
+        bullets: [
+          'Starten: Klicke in der Bibliothek auf „↻“ neben einem Puzzle oder in der Statistik auf „↻ Nochmal spielen (gleiche Teile)“.',
+          'Optionen: Wähle, ob die Teile wieder im Raster angeordnet und zufällig gedreht werden sollen.',
+          'Zurücksetzen vs. Kopie: Standardmäßig werden alle Teile getrennt, aus den Boxen gelöst und neu gemischt; ein abgeschlossener Durchlauf samt Bestzeit bleibt dabei in der Statistik erhalten. Mit „Als neue Kopie in Bibliothek speichern“ erstellst du stattdessen einen eigenen Eintrag und behältst den bisherigen Spielstand unverändert.',
+        ],
+        tip: 'Exportiere ein Puzzle als .jgwz-Datei, um auch deine Lösungszeiten und Bestzeiten zu sichern oder mitzunehmen.',
       },
     ],
   },

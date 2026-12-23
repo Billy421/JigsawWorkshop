@@ -1,5 +1,5 @@
 import { Bounds } from './Bounds';
-import { Box, MAX_BOX_COUNT } from './Box';
+import { Box, DEFAULT_BOX_COUNT, MAX_BOX_COUNT } from './Box';
 import { buildNewJigsawData, resizeImageIfTooBig } from './JigsawFactory';
 import { deserializeJgwData, peekJgwPictureName, serializeJgw } from './JgwSerializer';
 import { Settings } from './Settings';
@@ -860,6 +860,137 @@ export class Jigsaw {
       single = tg;
     }
     return single;
+  }
+
+  public resetWithSamePieces(moveToGrid = true, rotate = true, shuffle = true): void {
+    const tiles = this.getAllTiles();
+    if (tiles.length === 0) return;
+
+    this._selected = null;
+    this._selectedTile = null;
+    this._selectedBox = null;
+    this.dropTargetBoxId = null;
+
+    for (const tg of this.allTileGroups()) {
+      tg.dispose();
+    }
+
+    this._tileGroups.length = 0;
+    this._boxes.length = 0;
+    this._boxesOrdered.length = 0;
+    this._zOrder.length = 0;
+
+    for (let i = 1; i <= DEFAULT_BOX_COUNT; i++) {
+      const box = new Box(i, this._boxUnitSize);
+      this._boxesOrdered.push(box);
+      this._boxes.push(box);
+    }
+
+    for (const tile of tiles) {
+      if (tile.edges) {
+        for (const e of tile.edges) e.connected = false;
+      } else {
+        tile.leftConnected = false;
+        tile.rightConnected = false;
+        tile.topConnected = false;
+        tile.bottomConnected = false;
+      }
+      tile.setMatrixValues(1, 0, 0, 1, 0, 0);
+      const group = new TileGroup();
+      tile.tileGroup = null as unknown as TileGroup;
+      group.addTile(tile);
+      this._tileGroups.push(group);
+    }
+
+    this._zOrder.push(...this._tileGroups, ...this._boxes);
+
+    const shuffleInPlace = <T>(arr: T[]): void => {
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = arr[i];
+        arr[i] = arr[j];
+        arr[j] = tmp;
+      }
+    };
+
+    if (tiles[0].isGraphTile) {
+      const W = this.imageWidth || 1;
+      const H = this.imageHeight || 1;
+      const cellSize = Math.max(16, (this.width + this.height) / 2);
+      const order = tiles.map((_, idx) => idx);
+      if (shuffle) shuffleInPlace(order);
+
+      if (rotate) {
+        for (const tile of tiles) {
+          const angle = (Math.floor(Math.random() * 32) * 360) / 32;
+          tile.tileGroup.rotate(tile.portion.width / 2, tile.portion.height / 2, angle);
+        }
+      }
+
+      if (moveToGrid) {
+        const gridCols = Math.max(1, Math.ceil(Math.sqrt(tiles.length * (W / H))));
+        let maxW = cellSize;
+        let maxH = cellSize;
+        for (const tile of tiles) {
+          if (tile.portion.width > maxW) maxW = tile.portion.width;
+          if (tile.portion.height > maxH) maxH = tile.portion.height;
+        }
+        const stepX = maxW + cellSize * 0.35;
+        const stepY = maxH + cellSize * 0.35;
+        for (let slot = 0; slot < order.length; slot++) {
+          const idx = order[slot];
+          const gx = slot % gridCols;
+          const gy = Math.floor(slot / gridCols);
+          tiles[idx].tileGroup.move(cellSize * 0.5 + gx * stepX, cellSize * 0.5 + gy * stepY);
+        }
+      } else {
+        for (const tile of tiles) {
+          tile.tileGroup.move(
+            Math.floor(Math.random() * (W * 0.65)),
+            Math.floor(Math.random() * (H * 0.65))
+          );
+        }
+      }
+    } else {
+      const w = this.width;
+      const h = this.height;
+      const dw = Math.max(0, Math.trunc((tiles[0].tileWidth - w) / 2));
+      const dh = Math.max(0, Math.trunc((tiles[0].tileHeight - h) / 2));
+      const cols = Math.max(1, this.nx);
+      const order: [number, number][] = [];
+      for (let slot = 0; slot < tiles.length; slot++) {
+        order.push([slot % cols, Math.floor(slot / cols)]);
+      }
+      if (shuffle) shuffleInPlace(order);
+
+      if (rotate) {
+        for (const tile of tiles) {
+          const angle = (Math.floor(Math.random() * 32) * 360) / 32;
+          tile.tileGroup.rotate(dw + w / 2, dh + h / 2, angle);
+        }
+      }
+
+      if (moveToGrid) {
+        const dx = w + 2 * dw + Math.trunc(w / 4);
+        const dy = h + 2 * dh + Math.trunc(h / 4);
+        for (let i = 0; i < tiles.length; i++) {
+          const [gx, gy] = order[i];
+          tiles[i].tileGroup.move(dw + dw + gx * dx, dh + dh + gy * dy);
+        }
+      } else {
+        const tilesOrder = [...tiles];
+        if (shuffle) shuffleInPlace(tilesOrder);
+        for (const tile of tilesOrder) {
+          tile.tileGroup.move(
+            Math.floor(Math.random() * (this.imageWidth / 2)),
+            Math.floor(Math.random() * (this.imageHeight / 2))
+          );
+        }
+      }
+    }
+
+    this._tileGroupsLeft = this._tileGroups.length;
+    this.onTileGroupsLeftChanged?.(this._tileGroupsLeft);
   }
 
   public serialize(): Uint8Array {

@@ -14,6 +14,7 @@ export interface AutoSaveHost {
   getViewMatrixTuple(): ViewMatrixTuple;
   getCurrentBackgroundConfig(): PuzzleBackgroundConfig;
   isPointerActive(): boolean;
+  flushPlayTime?(): void;
 }
 
 export interface AutoSaveUI {
@@ -386,8 +387,10 @@ export class AutoSaveController {
   private buildSnapshot(): { meta: StoredPuzzleMeta; state: StoredPuzzleState } | null {
     const jigsaw = this.host.getJigsaw();
     const puzzleId = this.host.getCurrentPuzzleId();
+    if (!jigsaw || !puzzleId) return null;
+    this.host.flushPlayTime?.();
     const meta = this.host.getCurrentPuzzleMeta();
-    if (!jigsaw || !puzzleId || !meta) return null;
+    if (!meta) return null;
 
     const bytes = jigsaw.serialize();
     const bufferCopy =

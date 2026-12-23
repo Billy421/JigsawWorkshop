@@ -193,6 +193,10 @@ export class JigsawRenderer {
     this._atlasCeVbo = null;
   }
 
+  public invalidateTileAtlas(): void {
+    this.disposeTileAtlas();
+  }
+
   public dispose(): void {
     this.disposeTileAtlas();
     if (this._imageTexture) {

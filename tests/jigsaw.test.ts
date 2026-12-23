@@ -1473,3 +1473,124 @@ test('JigsawRenderer.drawStaticForeground renders loose groups and boxes in unif
     box1.drawBorder = origDrawBorder;
   }
 });
+
+test('Jigsaw.resetWithSamePieces preserves exact grid tile geometry, clears boxes/connections, and round-trips .jgw', () => {
+  const fakeCanvas = { width: 400, height: 300 } as unknown as HTMLCanvasElement;
+  const jigsaw = Jigsaw.createNew('replay-grid.jpg', fakeCanvas, 3, 2, true, false, false);
+  const origTiles = jigsaw.getAllTiles();
+  assert.equal(origTiles.length, 6);
+
+  const origPaths = origTiles.map((t) => ({
+    top: t.topPath.map((p) => ({ x: p.x, y: p.y })),
+    right: t.rightPath.map((p) => ({ x: p.x, y: p.y })),
+    bottom: t.bottomPath.map((p) => ({ x: p.x, y: p.y })),
+    left: t.leftPath.map((p) => ({ x: p.x, y: p.y })),
+    portion: { ...t.portion },
+    destination: { ...t.destination },
+  }));
+
+  // Snap two tiles and move a third into box 2
+  const t0 = origTiles.find((t) => !t.left && !t.top)!;
+  const tRight = t0.right!;
+  tRight.setMatrixFromPuzzleMatrix(t0.tileGroup.getPuzzleMatrix());
+  tRight.tileGroup.invalidatePuzzleMatrix();
+  assert.equal(tRight.tileGroup.checkMatch(jigsaw, false), true);
+  assert.equal(jigsaw.getTileGroupsLeft(), 5);
+  const tOther = origTiles.find((t) => t !== t0 && t !== tRight)!;
+  assert.equal(jigsaw.moveToBox(tOther.tileGroup, 2), true);
+  assert.equal(jigsaw.getBoxCounts()[1], 1);
+
+  // Replay with exact same pieces (grid, no rotation, shuffle)
+  jigsaw.resetWithSamePieces(true, false, true);
+  assert.equal(jigsaw.totalTiles, 6);
+  assert.equal(jigsaw.getTileGroupsLeft(), 6);
+  assert.equal(jigsaw.getTileGroupsCount(), 6);
+  assert.ok(jigsaw.getBoxCounts().every((c) => c === 0));
+
+  const replayedTiles = jigsaw.getAllTiles();
+  assert.equal(replayedTiles.length, 6);
+  for (let i = 0; i < origTiles.length; i++) {
+    const t = origTiles[i];
+    assert.equal(t.topConnected, false);
+    assert.equal(t.rightConnected, false);
+    assert.equal(t.bottomConnected, false);
+    assert.equal(t.leftConnected, false);
+    assert.deepEqual(t.topPath, origPaths[i].top);
+    assert.deepEqual(t.rightPath, origPaths[i].right);
+    assert.deepEqual(t.bottomPath, origPaths[i].bottom);
+    assert.deepEqual(t.leftPath, origPaths[i].left);
+    assert.deepEqual(t.portion, origPaths[i].portion);
+    assert.deepEqual(t.destination, origPaths[i].destination);
+  }
+
+  // Re-snapping works cleanly after reset
+  tRight.setMatrixFromPuzzleMatrix(t0.tileGroup.getPuzzleMatrix());
+  tRight.tileGroup.invalidatePuzzleMatrix();
+  assert.equal(tRight.tileGroup.checkMatch(jigsaw, false), true);
+  assert.equal(jigsaw.getTileGroupsLeft(), 5);
+
+  const bytes = jigsaw.serialize();
+  const { jigsaw: reloaded } = Jigsaw.deserialize('replay-grid.jgw', bytes.buffer as ArrayBuffer, fakeCanvas);
+  assert.equal(reloaded.totalTiles, 6);
+  assert.equal(reloaded.getTileGroupsLeft(), 5);
+});
+
+test('Jigsaw.resetWithSamePieces preserves exact Whimsy/shaped graph geometry, flags, and outline', () => {
+  const prevMethod = TilePathMethod.current;
+  const whimsyMethod = TilePathMethodWoodcut.instance().clone();
+  whimsyMethod._whimsies = true;
+  TilePathMethod.current = whimsyMethod;
+
+  try {
+    const shape = getPuzzleShapeById('circle')!;
+    const outline = scaleNormalizedOutline(shape.points, 600, 600);
+    const fakeCanvas = { width: 600, height: 600 } as unknown as HTMLCanvasElement;
+    const jigsaw = Jigsaw.createNew('replay-whimsy.jpg', fakeCanvas, 6, 6, false, false, false, outline);
+    const tiles = jigsaw.getAllTiles();
+    assert.ok(tiles.length >= 10);
+
+    const origSnapshot = tiles.map((t) => ({
+      isWhimsy: t.isWhimsy,
+      isWoodFinish: t.isWoodFinish,
+      edgePaths: t.edges!.map((e) => e.path.map((p) => ({ x: p.x, y: p.y }))),
+      portion: { ...t.portion },
+    }));
+    const origOutline = jigsaw.outline!.map((p) => ({ x: p.x, y: p.y }));
+
+    // Snap one pair & put another in box 1
+    const t0 = tiles.find((t) => t.getUnconnectedNeighbors().length > 0)!;
+    const nb = t0.getUnconnectedNeighbors()[0];
+    nb.setMatrixFromPuzzleMatrix(t0.tileGroup.getPuzzleMatrix());
+    nb.tileGroup.invalidatePuzzleMatrix();
+    assert.equal(nb.tileGroup.checkMatch(jigsaw, false), true);
+    const boxTile = tiles.find((t) => t.tileGroup !== t0.tileGroup)!;
+    jigsaw.moveToBox(boxTile.tileGroup, 1);
+
+    // Replay with exact same pieces
+    jigsaw.resetWithSamePieces(true, true, true);
+    assert.equal(jigsaw.totalTiles, tiles.length);
+    assert.equal(jigsaw.getTileGroupsLeft(), tiles.length);
+    assert.ok(jigsaw.getBoxCounts().every((c) => c === 0));
+    assert.deepEqual(jigsaw.outline, origOutline);
+
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      assert.equal(t.isWhimsy, origSnapshot[i].isWhimsy);
+      assert.equal(t.isWoodFinish, origSnapshot[i].isWoodFinish);
+      assert.deepEqual(t.portion, origSnapshot[i].portion);
+      assert.equal(t.edges!.length, origSnapshot[i].edgePaths.length);
+      for (let j = 0; j < t.edges!.length; j++) {
+        assert.equal(t.edges![j].connected, false);
+        assert.deepEqual(t.edges![j].path, origSnapshot[i].edgePaths[j]);
+      }
+    }
+
+    const bytes = jigsaw.serialize();
+    const { jigsaw: reloaded } = Jigsaw.deserialize('replay-whimsy.jgw', bytes.buffer as ArrayBuffer, fakeCanvas);
+    assert.equal(reloaded.totalTiles, tiles.length);
+    assert.equal(reloaded.getTileGroupsLeft(), tiles.length);
+    assert.deepEqual(reloaded.outline, origOutline);
+  } finally {
+    TilePathMethod.current = prevMethod;
+  }
+});

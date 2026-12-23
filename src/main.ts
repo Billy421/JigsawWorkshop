@@ -8,6 +8,17 @@ import { Bounds } from './core/Bounds';
 import { Box, DEFAULT_BOX_COUNT, getBoxLabel, MAX_BOX_COUNT, parseBoxKey } from './core/Box';
 import { CompletionCelebration, LightSweepState } from './core/CompletionCelebration';
 import { Jigsaw, JigsawStateSnapshot, PuzzleImageSource, resizeImageIfTooBig } from './core/Jigsaw';
+import {
+  archiveAndStartNextRun,
+  createInitialPuzzleStats,
+  formatDuration,
+  getAllCompletedRuns,
+  getBestCompletedRun,
+  isUntrackedLegacyCompletedRun,
+  PlayTimer,
+  PuzzleStats,
+  recordProgressSample,
+} from './core/PuzzleStats';
 import { Settings } from './core/Settings';
 import { Sound } from './core/Sound';
 import { Tile } from './core/Tile';
@@ -52,7 +63,9 @@ import { LibraryModal } from './ui/LibraryModal';
 import { CreatePuzzleRequest, NewPuzzleModal } from './ui/NewPuzzleModal';
 import { PathEditorModal } from './ui/PathEditorModal';
 import { PerfOverlay } from './ui/PerfOverlay';
+import { ReplayModal, ReplayOptions } from './ui/ReplayModal';
 import { SoundPopover } from './ui/SoundPopover';
+import { StatsModal } from './ui/StatsModal';
 
 class JigsawApp {
   private canvas: HTMLCanvasElement;
@@ -74,6 +87,8 @@ class JigsawApp {
   private autoSave!: AutoSaveController;
   private newPuzzleModal!: NewPuzzleModal;
   private libraryModal!: LibraryModal;
+  private statsModal!: StatsModal;
+  private replayModal!: ReplayModal;
   private helpModal!: HelpModal;
   private pathEditorModal!: PathEditorModal;
   private colorsModal!: ColorsModal;
@@ -93,10 +108,18 @@ class JigsawApp {
   private readonly undoHistory = new UndoHistory<JigsawStateSnapshot>(1000);
   private pendingDragSnapshot: JigsawStateSnapshot | null = null;
   private dragDidMutate = false;
+  private dragDidRotate = false;
   private wheelUndoGroup: TileGroup | null = null;
   private wheelUndoTimer: number | undefined;
   private btnUndo = document.getElementById('btn-undo') as HTMLButtonElement;
   private btnRedo = document.getElementById('btn-redo') as HTMLButtonElement;
+
+  // Play timer & stats state
+  private readonly playTimer = new PlayTimer();
+  private sessionCountedForCurrentPuzzle = false;
+  private unsavedPlayTimeMs = 0;
+  private lastMouseMoveActivityAt = 0;
+  private pendingCompletionStatsModal = false;
 
   // Interaction state
   private leftDown = false;
@@ -153,6 +176,7 @@ class JigsawApp {
   private statusTitleEl = document.getElementById('status-title')!;
   private statusPiecesEl = document.getElementById('status-pieces')!;
   private statusProgressEl = document.getElementById('status-progress')!;
+  private statusTimerEl = document.getElementById('status-timer')!;
   private dropOverlay = document.getElementById('drop-overlay')!;
   private boxButtonsContainer = document.getElementById('box-buttons')!;
   private lastBoxButtonsKey = '';
@@ -187,6 +211,7 @@ class JigsawApp {
       getViewMatrixTuple: () => this.getViewMatrixTuple(),
       getCurrentBackgroundConfig: () => this.getCurrentBackgroundConfig(),
       isPointerActive: () => this.leftDown || this.rightDown || this.middleDown,
+      flushPlayTime: () => this.flushPlayTime(),
     });
 
     this.pathEditorModal = new PathEditorModal({
@@ -255,11 +280,34 @@ class JigsawApp {
         await this.openStoredPuzzle(id);
       },
       onNewPuzzleFromImage: (img) => this.newPuzzleModal.openWithStoredImage(img),
+      onReplaySamePieces: (id) => void this.openReplayDialogForPuzzle(id),
       onExportPuzzle: (id) => this.exportStoredPuzzleBundle(id),
       onImportFiles: (files) => this.importFiles(files),
       onOpenNewDialog: () => this.newPuzzleModal.open('local'),
       onPuzzleChanged: (id) => void this.handleLibraryPuzzleChanged(id),
       getCurrentPuzzleId: () => this.currentPuzzleId,
+    });
+    this.statsModal = new StatsModal(this.repo, {
+      getCurrentContext: () =>
+        this.jigsaw && this.currentPuzzleId && this.currentPuzzleMeta
+          ? {
+              puzzleId: this.currentPuzzleId,
+              meta: this.currentPuzzleMeta,
+              jigsaw: this.jigsaw,
+              timerRunning: this.playTimer.isRunning,
+            }
+          : null,
+      flushPlayTime: () => this.flushPlayTime(),
+      onOpenPuzzle: async (id) => {
+        await this.openStoredPuzzle(id);
+      },
+      onReplayPuzzle: (id) => void this.openReplayDialogForPuzzle(id),
+      onNewPuzzle: () => this.newPuzzleModal.open('local'),
+      onVisibilityChanged: () => this.syncTimerEnvironment(),
+    });
+    this.replayModal = new ReplayModal({
+      onConfirm: (id, opts) => this.replayPuzzleWithSamePieces(id, opts),
+      onVisibilityChanged: () => this.syncTimerEnvironment(),
     });
     this.helpModal = new HelpModal();
 
@@ -435,6 +483,25 @@ class JigsawApp {
     document.getElementById('btn-library')!.addEventListener('click', openLibrary);
     document.getElementById('btn-empty-library')!.addEventListener('click', openLibrary);
 
+    const openStats = () => {
+      this.flushPlayTime();
+      this.statsModal.open({ tab: this.jigsaw ? 'current' : 'overview' });
+    };
+    document.getElementById('btn-stats')!.addEventListener('click', openStats);
+    this.statusTimerEl.addEventListener('click', openStats);
+    this.statusTimerEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openStats();
+      }
+    });
+
+    window.setInterval(() => {
+      if (this.jigsaw && this.currentPuzzleMeta) {
+        this.flushPlayTime();
+      }
+    }, 1000);
+
     const openHelp = () => this.helpModal.open();
     document.getElementById('btn-help')!.addEventListener('click', openHelp);
     document.getElementById('btn-empty-help')!.addEventListener('click', openHelp);
@@ -454,16 +521,27 @@ class JigsawApp {
     });
 
     document.getElementById('btn-hint')!.addEventListener('click', () => {
+      if (!this.jigsaw) return;
       this.cancelCompletionCelebration(true);
-      this.jigsaw?.hint();
+      this.recordPlayActivity();
+      const stats = this.ensureCurrentStats();
+      if (stats) stats.currentRun.hintsUsed++;
+      this.jigsaw.hint();
+      this.markDirty();
       this.draw();
     });
     document.getElementById('btn-edges')!.addEventListener('click', () => {
       if (!this.jigsaw) return;
       this.cancelCompletionCelebration(true);
+      this.recordPlayActivity();
       this.clearWheelUndoCoalescing();
       const before = this.jigsaw.captureState();
       if (this.jigsaw.moveEdgeTilesToBox(9)) {
+        const stats = this.ensureCurrentStats();
+        if (stats) {
+          stats.currentRun.usedEdgeSort = true;
+          stats.currentRun.boxMoves++;
+        }
         this.pushUndoSnapshot(before);
         this.invalidateSceneCache();
         this.autoSave.markDirty();
@@ -473,9 +551,12 @@ class JigsawApp {
     document.getElementById('btn-unrotate')!.addEventListener('click', () => {
       if (!this.jigsaw) return;
       this.cancelCompletionCelebration(true);
+      this.recordPlayActivity();
       this.clearWheelUndoCoalescing();
       const before = this.jigsaw.captureState();
       if (this.jigsaw.unrotateTiles()) {
+        const stats = this.ensureCurrentStats();
+        if (stats) stats.currentRun.usedUnrotate = true;
         this.pushUndoSnapshot(before);
         this.invalidateSceneCache();
         this.autoSave.markDirty();
@@ -688,6 +769,7 @@ class JigsawApp {
       createdAt: now,
       updatedAt: now,
       attribution: storedImage.attribution,
+      stats: createInitialPuzzleStats(totalTiles, groupsLeft, now),
     };
 
     this.currentPuzzleId = puzzleId;
@@ -704,6 +786,7 @@ class JigsawApp {
       background: this.getCurrentBackgroundConfig(),
     });
     await this.repo.setLastOpenedPuzzleId(puzzleId);
+    this.unsavedPlayTimeMs = 0;
     this.autoSave.reset('saved');
   }
 
@@ -724,16 +807,23 @@ class JigsawApp {
       const actualGroupsLeft = jigsaw.getTileGroupsLeft();
       const actualProgress = calculateProgress(actualTotal, actualGroupsLeft);
       let meta = loaded.meta;
-      if (
+      let metaChanged =
         meta.totalTiles !== actualTotal ||
         meta.groupsLeft !== actualGroupsLeft ||
-        meta.progress !== actualProgress
-      ) {
+        meta.progress !== actualProgress;
+      const stats =
+        meta.stats ??
+        createInitialPuzzleStats(actualTotal, actualGroupsLeft, meta.updatedAt || Date.now(), {
+          isLegacyUntracked: true,
+        });
+      if (!meta.stats) metaChanged = true;
+      if (metaChanged) {
         meta = {
           ...meta,
           totalTiles: actualTotal,
           groupsLeft: actualGroupsLeft,
           progress: actualProgress,
+          stats,
         };
         await this.repo.savePuzzle(meta, loaded.state);
       }
@@ -745,6 +835,7 @@ class JigsawApp {
       this.setJigsaw(jigsaw, loaded.state.viewMatrix);
 
       await this.repo.setLastOpenedPuzzleId(meta.id);
+      this.unsavedPlayTimeMs = 0;
       this.autoSave.reset('saved');
       return true;
     } catch (err) {
@@ -822,6 +913,9 @@ class JigsawApp {
         createdAt: manifest.createdAt || now,
         updatedAt: now,
         attribution: manifest.attribution ?? storedImage.attribution,
+        stats:
+          manifest.stats ??
+          createInitialPuzzleStats(totalTiles, groupsLeft, now, { isLegacyUntracked: true }),
       };
 
       this.currentPuzzleId = puzzleId;
@@ -837,6 +931,7 @@ class JigsawApp {
         background: manifest.background ?? this.getCurrentBackgroundConfig(),
       });
       await this.repo.setLastOpenedPuzzleId(puzzleId);
+      this.unsavedPlayTimeMs = 0;
       this.autoSave.reset('saved');
     } catch (err) {
       alert('Fehler beim Importieren der .jgwz-Datei: ' + (err as Error).message);
@@ -981,6 +1076,7 @@ class JigsawApp {
         createdAt: now,
         updatedAt: now,
         attribution: storedImage.attribution,
+        stats: createInitialPuzzleStats(totalTiles, groupsLeft, now, { isLegacyUntracked: true }),
       };
 
       this.currentPuzzleId = puzzleId;
@@ -995,6 +1091,7 @@ class JigsawApp {
         background: this.getCurrentBackgroundConfig(),
       });
       await this.repo.setLastOpenedPuzzleId(puzzleId);
+      this.unsavedPlayTimeMs = 0;
       this.autoSave.reset('saved');
     } catch (err) {
       alert('Fehler beim Laden der .jgw-Datei: ' + (err as Error).message);
@@ -1003,6 +1100,257 @@ class JigsawApp {
 
   private markDirty(immediate = false): void {
     this.autoSave.markDirty(immediate);
+  }
+
+  private ensureCurrentStats(): PuzzleStats | null {
+    if (!this.jigsaw || !this.currentPuzzleMeta) return null;
+    if (!this.currentPuzzleMeta.stats) {
+      this.currentPuzzleMeta = {
+        ...this.currentPuzzleMeta,
+        stats: createInitialPuzzleStats(
+          this.jigsaw.totalTiles,
+          this.jigsaw.getTileGroupsLeft(),
+          Date.now(),
+          { isLegacyUntracked: true }
+        ),
+      };
+    }
+    return this.currentPuzzleMeta.stats!;
+  }
+
+  private flushPlayTime(): void {
+    const dt = this.playTimer.tick();
+    if (dt > 0) {
+      const stats = this.ensureCurrentStats();
+      if (stats && stats.currentRun.completedAt === undefined) {
+        stats.currentRun.elapsedMs += dt;
+        this.unsavedPlayTimeMs += dt;
+      }
+    }
+    this.updateStatusTimer();
+  }
+
+  private recordPlayActivity(): void {
+    if (!this.jigsaw || !this.currentPuzzleMeta) return;
+    if (this.jigsaw.getTileGroupsLeft() <= 1 || this.isAnyModalOpen()) return;
+    const stats = this.ensureCurrentStats();
+    if (!stats || stats.currentRun.completedAt !== undefined) return;
+    if (!this.sessionCountedForCurrentPuzzle) {
+      stats.currentRun.sessions++;
+      this.sessionCountedForCurrentPuzzle = true;
+    }
+    const dt = this.playTimer.recordActivity();
+    if (dt > 0) {
+      stats.currentRun.elapsedMs += dt;
+      this.unsavedPlayTimeMs += dt;
+    }
+    this.updateStatusTimer();
+  }
+
+  private syncTimerEnvironment(): void {
+    const shouldPause =
+      !this.jigsaw ||
+      this.jigsaw.getTileGroupsLeft() <= 1 ||
+      document.visibilityState !== 'visible' ||
+      !document.hasFocus() ||
+      this.isAnyModalOpen();
+    const dt = this.playTimer.setEnvironmentPaused(shouldPause);
+    if (dt > 0) {
+      const stats = this.ensureCurrentStats();
+      if (stats && stats.currentRun.completedAt === undefined) {
+        stats.currentRun.elapsedMs += dt;
+        this.unsavedPlayTimeMs += dt;
+      }
+    }
+    this.updateStatusTimer();
+  }
+
+  private updateStatusTimer(): void {
+    if (!this.jigsaw || !this.currentPuzzleMeta) {
+      this.statusTimerEl.classList.add('hidden');
+      this.statusTimerEl.classList.remove('paused', 'done');
+      return;
+    }
+    const stats = this.currentPuzzleMeta.stats;
+    const run = stats?.currentRun;
+    const isDone = this.jigsaw.getTileGroupsLeft() <= 1;
+    if (!run || isUntrackedLegacyCompletedRun(run)) {
+      this.statusTimerEl.classList.add('hidden');
+      this.statusTimerEl.classList.remove('paused', 'done');
+      return;
+    }
+    this.statusTimerEl.classList.remove('hidden');
+    this.statusTimerEl.classList.toggle('done', isDone);
+    this.statusTimerEl.classList.toggle('paused', !isDone && !this.playTimer.isRunning);
+    const formatted = formatDuration(run.elapsedMs);
+    this.statusTimerEl.textContent = isDone ? `✓ ${formatted}` : formatted;
+    this.statusTimerEl.title = isDone
+      ? `Lösungszeit: ${formatted} – klicken für Spielstatistik`
+      : this.playTimer.isRunning
+        ? `Aktive Spielzeit: ${formatted} – klicken für Spielstatistik`
+        : `Pausiert (${formatted}) – klicken für Spielstatistik`;
+  }
+
+  private completeCurrentRun(): void {
+    if (!this.jigsaw) return;
+    this.flushPlayTime();
+    const stats = this.ensureCurrentStats();
+    if (!stats) return;
+    const run = stats.currentRun;
+    if (run.completedAt === undefined) {
+      run.completedAt = Date.now();
+    }
+    recordProgressSample(run, this.jigsaw.totalTiles, 1, true);
+    this.playTimer.setEnvironmentPaused(true);
+    this.updateStatus();
+    this.updateStatusTimer();
+    this.markDirty(true);
+  }
+
+  private async openReplayDialogForPuzzle(puzzleId: string): Promise<void> {
+    if (puzzleId === this.currentPuzzleId && this.jigsaw && this.currentPuzzleMeta) {
+      this.flushPlayTime();
+      const totalTiles = this.jigsaw.totalTiles;
+      const groupsLeft = this.jigsaw.getTileGroupsLeft();
+      this.replayModal.open({
+        puzzleId,
+        title: this.currentPuzzleMeta.title,
+        totalTiles,
+        groupsLeft,
+        progress: calculateProgress(totalTiles, groupsLeft),
+        stats: this.currentPuzzleMeta.stats,
+      });
+      return;
+    }
+    const loaded = await this.repo.loadPuzzle(puzzleId);
+    if (!loaded) {
+      alert('Puzzle konnte nicht gefunden werden.');
+      return;
+    }
+    this.replayModal.open({
+      puzzleId: loaded.meta.id,
+      title: loaded.meta.title,
+      totalTiles: loaded.meta.totalTiles,
+      groupsLeft: loaded.meta.groupsLeft,
+      progress: loaded.meta.progress,
+      stats: loaded.meta.stats,
+    });
+  }
+
+  private async replayPuzzleWithSamePieces(puzzleId: string, options: ReplayOptions): Promise<void> {
+    await this.autoSave.flush();
+    const now = Date.now();
+
+    // Case A: In-place replay of currently open puzzle
+    if (!options.asCopy && puzzleId === this.currentPuzzleId && this.jigsaw && this.currentPuzzleMeta) {
+      this.flushPlayTime();
+      this.cancelCompletionCelebration(false);
+      this.clearLiftAnimation();
+      this.disposeSceneCache();
+
+      for (const tile of this.jigsaw.getAllTiles()) {
+        tile.dispose();
+      }
+      this.jigsawRenderer?.invalidateTileAtlas();
+      this.jigsaw.resetWithSamePieces(options.moveToGrid, options.rotate, true);
+
+      const nextStats = archiveAndStartNextRun(this.currentPuzzleMeta.stats, this.jigsaw.totalTiles, now);
+      const groupsLeft = this.jigsaw.getTileGroupsLeft();
+      const nextMeta: StoredPuzzleMeta = {
+        ...this.currentPuzzleMeta,
+        totalTiles: this.jigsaw.totalTiles,
+        groupsLeft,
+        progress: calculateProgress(this.jigsaw.totalTiles, groupsLeft),
+        updatedAt: now,
+        stats: nextStats,
+      };
+      this.currentPuzzleMeta = nextMeta;
+      this.clearUndoHistory();
+      this.sessionCountedForCurrentPuzzle = false;
+      this.unsavedPlayTimeMs = 0;
+      this.playTimer.reset(false);
+      this.viewAll();
+      this.invalidateSceneCache();
+      this.adjustBoxButtons();
+      this.updateStatus();
+      this.updateStatusTimer();
+      this.draw();
+
+      const bytes = this.jigsaw.serialize();
+      const bufferCopy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      await this.repo.savePuzzle(nextMeta, {
+        puzzleId: nextMeta.id,
+        jgwBytes: bufferCopy,
+        viewMatrix: this.getViewMatrixTuple(),
+        background: this.getCurrentBackgroundConfig(),
+      });
+      await this.repo.setLastOpenedPuzzleId(nextMeta.id);
+      this.autoSave.reset('saved');
+      this.syncTimerEnvironment();
+      return;
+    }
+
+    // Load target puzzle from repository (Cases B & C)
+    const loaded = await this.repo.loadPuzzle(puzzleId);
+    if (!loaded) {
+      alert('Puzzle konnte nicht aus der Bibliothek geladen werden.');
+      return;
+    }
+
+    try {
+      const img = await blobToImage(loaded.image.blob);
+      const canvasImg = resizeImageIfTooBig(img, this.maxTextureSize);
+      const { jigsaw } = Jigsaw.deserialize(loaded.meta.jgwFileName, loaded.state.jgwBytes, canvasImg);
+      jigsaw.resetWithSamePieces(options.moveToGrid, options.rotate, true);
+
+      const totalTiles = jigsaw.totalTiles;
+      const groupsLeft = jigsaw.getTileGroupsLeft();
+      const bytes = jigsaw.serialize();
+      const bufferCopy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+
+      let nextMeta: StoredPuzzleMeta;
+      if (options.asCopy) {
+        const copyId = generateId();
+        nextMeta = {
+          ...loaded.meta,
+          id: copyId,
+          title: `${loaded.meta.title} (Wiederholung)`,
+          totalTiles,
+          groupsLeft,
+          progress: calculateProgress(totalTiles, groupsLeft),
+          createdAt: now,
+          updatedAt: now,
+          stats: createInitialPuzzleStats(totalTiles, groupsLeft, now),
+        };
+      } else {
+        nextMeta = {
+          ...loaded.meta,
+          totalTiles,
+          groupsLeft,
+          progress: calculateProgress(totalTiles, groupsLeft),
+          updatedAt: now,
+          stats: archiveAndStartNextRun(loaded.meta.stats, totalTiles, now),
+        };
+      }
+
+      this.currentPuzzleId = nextMeta.id;
+      this.currentPuzzleMeta = nextMeta;
+      this.currentStoredImage = loaded.image;
+      this.applyBackgroundConfig(loaded.state.background);
+      this.setJigsaw(jigsaw);
+
+      await this.repo.savePuzzle(nextMeta, {
+        puzzleId: nextMeta.id,
+        jgwBytes: bufferCopy,
+        viewMatrix: this.getViewMatrixTuple(),
+        background: this.getCurrentBackgroundConfig(),
+      });
+      await this.repo.setLastOpenedPuzzleId(nextMeta.id);
+      this.unsavedPlayTimeMs = 0;
+      this.autoSave.reset('saved');
+    } catch (err) {
+      alert('Fehler beim Neustart mit gleichen Teilen: ' + (err as Error).message);
+    }
   }
 
   // --- Export (.jgwz) ---
@@ -1060,9 +1408,13 @@ class JigsawApp {
         this.currentPuzzleMeta = null;
         this.currentStoredImage = null;
         this.autoSave.reset('hidden');
+        this.playTimer.reset(true);
+        this.sessionCountedForCurrentPuzzle = false;
+        this.unsavedPlayTimeMs = 0;
         this.clearUndoHistory();
         this.updateToolbarEnabled(false);
         this.updateStatus();
+        this.updateStatusTimer();
         this.emptyState.classList.remove('hidden');
         this.draw();
       } else {
@@ -1113,7 +1465,17 @@ class JigsawApp {
         const pct = Math.round(item.progress * 100);
         const meta = document.createElement('div');
         meta.className = 'recent-chip-meta';
-        meta.textContent = `${item.totalTiles} Teile · ${item.groupsLeft <= 1 ? 'Fertig ✓' : `${pct}%`}`;
+        const bestRun = getBestCompletedRun(item.stats);
+        const completedCount = item.stats ? getAllCompletedRuns(item.stats).length : (item.groupsLeft <= 1 ? 1 : 0);
+        const isDone = item.groupsLeft <= 1;
+        const timePart = isDone
+          ? bestRun
+            ? ` · 🏆 ${formatDuration(bestRun.elapsedMs)}${completedCount > 1 ? ` (${completedCount}×)` : ''}`
+            : ''
+          : (item.stats?.currentRun.elapsedMs ?? 0) > 0
+            ? ` · ${formatDuration(item.stats!.currentRun.elapsedMs)}`
+            : '';
+        meta.textContent = `${item.totalTiles} Teile · ${isDone ? 'Fertig ✓' : `${pct}%`}${timePart}`;
         info.append(title, meta);
 
         chip.appendChild(info);
@@ -1142,6 +1504,9 @@ class JigsawApp {
     this.tdy = 0;
     this.stopAutoScroll();
     this.dropTargetBoxId = null;
+    this.sessionCountedForCurrentPuzzle = false;
+    this.unsavedPlayTimeMs = 0;
+    this.playTimer.reset(true);
     this.clearUndoHistory();
     this.jigsaw.onTileGroupsLeftChanged = () => {
       this.updateStatus();
@@ -1152,6 +1517,7 @@ class JigsawApp {
     this.recentThumbUrls = [];
     this.updateToolbarEnabled(true);
     this.updateStatus();
+    this.syncTimerEnvironment();
     if (savedViewMatrix) {
       this.applyViewMatrixTuple(savedViewMatrix);
     } else {
@@ -1171,6 +1537,7 @@ class JigsawApp {
     this.undoHistory.clear();
     this.pendingDragSnapshot = null;
     this.dragDidMutate = false;
+    this.dragDidRotate = false;
     this.clearWheelUndoCoalescing();
     this.updateUndoRedoButtons();
   }
@@ -1187,7 +1554,7 @@ class JigsawApp {
   }
 
   private isAnyModalOpen(): boolean {
-    return ['#modal-new', '#modal-library', '#modal-jgw-image', '#modal-path', '#modal-colors', '#modal-help'].some((sel) => {
+    return ['#modal-new', '#modal-library', '#modal-jgw-image', '#modal-path', '#modal-colors', '#modal-stats', '#modal-replay', '#modal-help'].some((sel) => {
       const el = document.querySelector(sel);
       return Boolean(el && !el.classList.contains('hidden'));
     });
@@ -1198,9 +1565,20 @@ class JigsawApp {
     this.clearWheelUndoCoalescing();
     const prev = this.undoHistory.undo(this.jigsaw.captureState());
     if (!prev) return;
+    const wasCompleted = this.jigsaw.getTileGroupsLeft() <= 1;
     this.cancelCompletionCelebration(false);
     this.clearLiftAnimation();
     this.jigsaw.restoreState(prev);
+    const stats = this.ensureCurrentStats();
+    if (stats) {
+      stats.currentRun.undos++;
+      if (wasCompleted && this.jigsaw.getTileGroupsLeft() > 1) {
+        stats.currentRun.completedAt = undefined;
+        this.pendingCompletionStatsModal = false;
+      }
+      recordProgressSample(stats.currentRun, this.jigsaw.totalTiles, this.jigsaw.getTileGroupsLeft());
+    }
+    this.syncTimerEnvironment();
     this.updateUndoRedoButtons();
     this.invalidateSceneCache();
     this.adjustBoxButtons();
@@ -1214,9 +1592,18 @@ class JigsawApp {
     this.clearWheelUndoCoalescing();
     const next = this.undoHistory.redo(this.jigsaw.captureState());
     if (!next) return;
+    const wasCompleted = this.jigsaw.getTileGroupsLeft() <= 1;
     this.cancelCompletionCelebration(false);
     this.clearLiftAnimation();
     this.jigsaw.restoreState(next);
+    const stats = this.ensureCurrentStats();
+    if (stats) {
+      recordProgressSample(stats.currentRun, this.jigsaw.totalTiles, this.jigsaw.getTileGroupsLeft());
+    }
+    if (!wasCompleted && this.jigsaw.getTileGroupsLeft() <= 1) {
+      this.completeCurrentRun();
+    }
+    this.syncTimerEnvironment();
     this.updateUndoRedoButtons();
     this.invalidateSceneCache();
     this.adjustBoxButtons();
@@ -1475,6 +1862,7 @@ class JigsawApp {
       this.onDocumentMouseLeave(e);
     });
     window.addEventListener('blur', () => {
+      this.syncTimerEnvironment();
       this.tdx = 0;
       this.tdy = 0;
       this.stopAutoScroll();
@@ -1490,6 +1878,7 @@ class JigsawApp {
         this.clearLiftAnimation();
         this.pendingDragSnapshot = null;
         this.dragDidMutate = false;
+        this.dragDidRotate = false;
         this.selectStart = { ...this.lastPosDevice };
         this.selectEnd = { ...this.lastPosDevice };
         this.jigsaw?.unselectTile();
@@ -1498,12 +1887,17 @@ class JigsawApp {
         this.draw();
       }
     });
+    window.addEventListener('focus', () => {
+      this.syncTimerEnvironment();
+    });
     this.canvas.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
     window.addEventListener('keydown', (e) => this.onKeyDown(e));
 
     // Auto-save flush synchronously started on tab switch or page close
     document.addEventListener('visibilitychange', () => {
+      this.syncTimerEnvironment();
       if (document.visibilityState === 'hidden') {
+        if (this.unsavedPlayTimeMs >= 3000) this.markDirty();
         this.autoSave.flushSync();
         this.scheduleSceneCacheHiddenDispose();
       } else {
@@ -1511,6 +1905,8 @@ class JigsawApp {
       }
     });
     window.addEventListener('pagehide', () => {
+      this.flushPlayTime();
+      if (this.unsavedPlayTimeMs >= 3000) this.markDirty();
       this.autoSave.flushSync();
       this.releaseGpuForPageHide();
     });
@@ -1662,6 +2058,7 @@ class JigsawApp {
     this.boxPreviewPopover.hide();
     if (!this.jigsaw) return;
     this.cancelCompletionCelebration(true);
+    this.recordPlayActivity();
     this.invalidateSceneCache();
     const posDev = this.getDevicePos(e);
     const posWorld = this.deviceToWorld(posDev);
@@ -1672,6 +2069,7 @@ class JigsawApp {
       this.clearDragAnchor();
       this.pendingDragSnapshot = null;
       this.dragDidMutate = false;
+      this.dragDidRotate = false;
       if (e.shiftKey) {
         this.jigsaw.toggleSelectionIfHit(posWorld);
       } else if (!e.ctrlKey) {
@@ -1723,6 +2121,11 @@ class JigsawApp {
 
   private onMouseMove(e: MouseEvent): void {
     if (!this.jigsaw) return;
+    const now = performance.now();
+    if (now - this.lastMouseMoveActivityAt >= 1000 && e.target === this.canvas) {
+      this.lastMouseMoveActivityAt = now;
+      this.recordPlayActivity();
+    }
     const posDev = this.getDevicePos(e);
 
     // Sync button state with the browser's live bitmask in case a mouseup was missed
@@ -1870,15 +2273,17 @@ class JigsawApp {
     this.middleDown = false;
 
     const hadActiveEdit = Boolean(this.jigsaw.selected || this.jigsaw.selectedBox);
+    const draggedTileGroup = Boolean(this.jigsaw.selected);
     const groupsBefore = this.jigsaw.getTileGroupsLeft();
     let matched = false;
+    let movedToDropBox = false;
     if (this.jigsaw.selected) {
       const droppedGroups = [...this.jigsaw.getLiftedGroups()];
       const result = this.jigsaw.releaseSelected(
         e.ctrlKey ? null : this.dropTargetBoxId
       );
       matched = result.matched;
-      const movedToDropBox = result.movedToDropBox;
+      movedToDropBox = result.movedToDropBox;
       if (movedToDropBox || matched) {
         this.dragDidMutate = true;
       }
@@ -1893,15 +2298,33 @@ class JigsawApp {
       this.jigsaw.unselectBox();
       this.startSettleDownBox(droppedBox);
     }
+    const stats = this.ensureCurrentStats();
+    if (stats && stats.currentRun.completedAt === undefined) {
+      if (draggedTileGroup && this.dragDidMutate) {
+        stats.currentRun.moves++;
+      }
+      if (movedToDropBox) {
+        stats.currentRun.boxMoves++;
+      }
+      if (matched) {
+        const groupsAfter = this.jigsaw.getTileGroupsLeft();
+        const mergedDelta = Math.max(1, groupsBefore - groupsAfter);
+        stats.currentRun.merges += mergedDelta;
+        recordProgressSample(stats.currentRun, this.jigsaw.totalTiles, groupsAfter);
+      }
+    }
     if (this.pendingDragSnapshot && this.dragDidMutate) {
       this.pushUndoSnapshot(this.pendingDragSnapshot);
     }
     this.pendingDragSnapshot = null;
     this.dragDidMutate = false;
+    this.dragDidRotate = false;
     if (hadActiveEdit) {
       this.markDirty();
     }
     if (matched && groupsBefore > 1 && this.jigsaw.getTileGroupsLeft() === 1) {
+      this.completeCurrentRun();
+      this.pendingCompletionStatsModal = true;
       this.startCompletionCelebration();
     }
     this.draw();
@@ -1911,6 +2334,7 @@ class JigsawApp {
     if (!this.jigsaw) return;
     e.preventDefault();
     this.cancelCompletionCelebration(true);
+    this.recordPlayActivity();
 
     const posDev = this.getDevicePos(e);
     const posWorld = this.deviceToWorld(posDev);
@@ -1944,10 +2368,21 @@ class JigsawApp {
 
     if (this.jigsaw.selected && this.pendingDragSnapshot) {
       this.dragDidMutate = true;
+      if (!this.dragDidRotate) {
+        this.dragDidRotate = true;
+        const stats = this.ensureCurrentStats();
+        if (stats && stats.currentRun.completedAt === undefined) {
+          stats.currentRun.rotations++;
+        }
+      }
     } else {
       if (this.wheelUndoGroup !== selected) {
         this.pushUndoSnapshot(this.jigsaw.captureState());
         this.wheelUndoGroup = selected;
+        const stats = this.ensureCurrentStats();
+        if (stats && stats.currentRun.completedAt === undefined) {
+          stats.currentRun.rotations++;
+        }
       }
       window.clearTimeout(this.wheelUndoTimer);
       this.wheelUndoTimer = window.setTimeout(() => {
@@ -2029,6 +2464,8 @@ class JigsawApp {
         this.soundPopover.isOpen();
       this.newPuzzleModal.close();
       this.libraryModal.close();
+      this.statsModal.close();
+      this.replayModal.close();
       this.helpModal.close();
       this.closeJgwImageModal();
       this.colorsModal.close();
@@ -2048,10 +2485,15 @@ class JigsawApp {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
     const box = parseBoxKey(e.key);
     if (box !== null) {
+      this.recordPlayActivity();
       this.clearWheelUndoCoalescing();
       const posWorld = this.deviceToWorld(this.lastPosDevice);
       const before = this.jigsaw.captureState();
       if (this.jigsaw.moveToBoxAt(posWorld, box)) {
+        const stats = this.ensureCurrentStats();
+        if (stats && stats.currentRun.completedAt === undefined) {
+          stats.currentRun.boxMoves++;
+        }
         this.pushUndoSnapshot(before);
         this.invalidateSceneCache();
         this.markDirty();
@@ -2178,6 +2620,7 @@ class JigsawApp {
       this.markDirty();
     }
     this.completionCelebration = null;
+    this.pendingCompletionStatsModal = false;
     this.invalidateSceneCache();
   }
 
@@ -2205,6 +2648,10 @@ class JigsawApp {
       this.invalidateSceneCache();
       this.markDirty();
       this.draw();
+      if (this.pendingCompletionStatsModal) {
+        this.pendingCompletionStatsModal = false;
+        this.statsModal.open({ tab: 'current', celebration: true });
+      }
       return;
     }
     this.completionCelebration = celebration;
@@ -2334,6 +2781,10 @@ class JigsawApp {
           this.completionCelebration = null;
           this.invalidateSceneCache();
           this.markDirty();
+          if (this.pendingCompletionStatsModal) {
+            this.pendingCompletionStatsModal = false;
+            this.statsModal.open({ tab: 'current', celebration: true });
+          }
         }
       }
       const renderer = this.jigsawRenderer;

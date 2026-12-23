@@ -777,3 +777,201 @@ test('ImageSource fetch paths validate content-type, byte limits, API errors, pa
     setApiKey('pixabay', origPixabay);
   }
 });
+
+import {
+  archiveAndStartNextRun,
+  computeOverviewStats,
+  computePaceMetrics,
+  createInitialPuzzleStats,
+  formatDuration,
+  formatDurationLong,
+  getAllCompletedRuns,
+  getBestCompletedRun,
+  isUntrackedLegacyCompletedRun,
+  PlayTimer,
+  recordProgressSample,
+  sanitizePuzzleStats,
+} from '../src/core/PuzzleStats';
+
+test('PlayTimer tracks active play time, pauses on environment change, and caps idle timeout', () => {
+  let now = 1000;
+  const timer = new PlayTimer(() => now, 60_000);
+
+  // Starts paused by environment
+  assert.equal(timer.isRunning, false);
+  assert.equal(timer.recordActivity(), 0);
+  assert.equal(timer.isRunning, false);
+
+  // Unpause waits for activity before ticking
+  assert.equal(timer.setEnvironmentPaused(false), 0);
+  assert.equal(timer.isRunning, false);
+  now = 5000;
+  assert.equal(timer.tick(), 0);
+
+  // Activity starts timer
+  assert.equal(timer.recordActivity(), 0);
+  assert.equal(timer.isRunning, true);
+
+  now = 15_000;
+  assert.equal(timer.tick(), 10_000);
+  assert.equal(timer.isRunning, true);
+
+  // Environment pause flushes remaining active delta
+  now = 22_000;
+  assert.equal(timer.setEnvironmentPaused(true), 7_000);
+  assert.equal(timer.isRunning, false);
+  now = 40_000;
+  assert.equal(timer.tick(), 0);
+
+  // Resume and trigger idle timeout (60s after last activity)
+  timer.setEnvironmentPaused(false);
+  now = 50_000;
+  assert.equal(timer.recordActivity(), 0);
+  now = 200_000; // 150s later -> capped at 60s
+  assert.equal(timer.tick(), 60_000);
+  assert.equal(timer.isRunning, false);
+  now = 250_000;
+  assert.equal(timer.tick(), 0);
+});
+
+test('PuzzleStats lifecycle, timeline compaction, pace, overview, formatting, and sanitization', () => {
+  // Initial fresh stats
+  const fresh = createInitialPuzzleStats(10, 10, 1000);
+  assert.equal(fresh.currentRun.attempt, 1);
+  assert.equal(fresh.currentRun.elapsedMs, 0);
+  assert.deepEqual(fresh.currentRun.timeline, [{ t: 0, p: 0, g: 10 }]);
+  assert.equal(isUntrackedLegacyCompletedRun(fresh.currentRun), false);
+
+  // Legacy untracked solved puzzle
+  const legacyDone = createInitialPuzzleStats(10, 1, 2000, { isLegacyUntracked: true });
+  assert.equal(isUntrackedLegacyCompletedRun(legacyDone.currentRun), true);
+  assert.equal(getBestCompletedRun(legacyDone), null);
+
+  // Legacy mid-progress puzzle
+  const legacyMid = createInitialPuzzleStats(11, 6, 3000, { isLegacyUntracked: true });
+  assert.ok(legacyMid.currentRun.trackedFromProgress !== undefined);
+  assert.ok(Math.abs(legacyMid.currentRun.trackedFromProgress! - 0.5) < 1e-6);
+
+  // Timeline compaction preserves first and last sample
+  for (let i = 1; i <= 150; i++) {
+    fresh.currentRun.elapsedMs = i * 3000;
+    const left = Math.max(1, 10 - Math.floor((i / 150) * 9));
+    recordProgressSample(fresh.currentRun, 10, left);
+  }
+  assert.ok(fresh.currentRun.timeline.length <= 120);
+  assert.equal(fresh.currentRun.timeline[0].t, 0);
+  assert.equal(fresh.currentRun.timeline[fresh.currentRun.timeline.length - 1].g, 1);
+
+  // Complete first run and compute pace
+  fresh.currentRun.merges = 9;
+  fresh.currentRun.completedAt = 500_000;
+  const pace = computePaceMetrics(fresh.currentRun, 10, 1);
+  assert.equal(pace.completedMerges, 9);
+  assert.equal(pace.totalMerges, 9);
+  assert.ok(pace.mergesPerMinute !== null && pace.mergesPerMinute > 0);
+  assert.ok(pace.avgSecondsPerMerge !== null && pace.avgSecondsPerMerge > 0);
+
+  // Archive and start attempt #2
+  const run2 = archiveAndStartNextRun(fresh, 10, 600_000);
+  assert.equal(run2.completedRuns.length, 1);
+  assert.equal(run2.currentRun.attempt, 2);
+  assert.equal(run2.currentRun.elapsedMs, 0);
+
+  // Attempt #2 finishes faster -> becomes best run
+  run2.currentRun.elapsedMs = 120_000;
+  run2.currentRun.completedAt = 720_000;
+  assert.equal(getAllCompletedRuns(run2).length, 2);
+  assert.equal(getBestCompletedRun(run2)?.attempt, 2);
+
+  // Overview stats
+  const overview = computeOverviewStats([
+    { totalTiles: 10, groupsLeft: 1, stats: run2 },
+    { totalTiles: 20, groupsLeft: 15, stats: createInitialPuzzleStats(20, 15, 800_000) },
+  ]);
+  assert.equal(overview.totalPuzzles, 2);
+  assert.equal(overview.completedPuzzles, 1);
+  assert.equal(overview.activePuzzles, 1);
+  assert.equal(overview.totalCompletedRuns, 2);
+  assert.equal(overview.totalTilesSolved, 20);
+  assert.equal(overview.totalElapsedMs, 570_000);
+
+  // Formatting
+  assert.equal(formatDuration(-5), '00:00');
+  assert.equal(formatDuration(65_000), '01:05');
+  assert.equal(formatDuration(3_725_000), '1:02:05');
+  assert.equal(formatDurationLong(42_000), '42 Sek.');
+  assert.equal(formatDurationLong(267_000), '4 Min. 27 Sek.');
+  assert.equal(formatDurationLong(3_900_000), '1 Std. 5 Min.');
+
+  // Sanitization rejects invalid input and clamps malformed numbers
+  assert.equal(sanitizePuzzleStats(null), undefined);
+  assert.equal(sanitizePuzzleStats({ currentRun: { attempt: 1 } }), undefined);
+  const sanitized = sanitizePuzzleStats({
+    currentRun: {
+      attempt: 0,
+      startedAt: 1000,
+      elapsedMs: -50,
+      sessions: 2.9,
+      merges: NaN,
+      moves: 3,
+      rotations: 1,
+      boxMoves: 2,
+      undos: 0,
+      hintsUsed: 1,
+      usedEdgeSort: true,
+      timeline: [{ t: 100, p: 2, g: 5 }, { t: 'bad', p: 0, g: 1 }],
+    },
+    completedRuns: [],
+  })!;
+  assert.equal(sanitized.currentRun.attempt, 1);
+  assert.equal(sanitized.currentRun.elapsedMs, 0);
+  assert.equal(sanitized.currentRun.sessions, 2);
+  assert.equal(sanitized.currentRun.merges, 0);
+  assert.equal(sanitized.currentRun.usedEdgeSort, true);
+  assert.deepEqual(sanitized.currentRun.timeline, [{ t: 100, p: 1, g: 5 }]);
+});
+
+test('PuzzleBundle (.jgwz) round-trips optional stats and tolerates missing stats', async () => {
+  const jgwBytes = new Uint8Array([1, 2, 3, 4]);
+  const imageBlob = new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: 'image/jpeg' });
+  const stats = createInitialPuzzleStats(16, 16, 1000);
+  stats.currentRun.elapsedMs = 45_000;
+  stats.currentRun.moves = 12;
+  stats.currentRun.completedAt = 46_000;
+  stats.currentRun.timeline.push({ t: 45_000, p: 1, g: 1 });
+
+  const withStats = await exportPuzzleBundle(
+    {
+      title: 'Stats Bundle',
+      jgwFileName: 'stats.jgw',
+      createdAt: 1000,
+      updatedAt: 46_000,
+      nx: 4,
+      ny: 4,
+      groupsLeft: 1,
+      stats,
+    },
+    jgwBytes,
+    imageBlob,
+    'stats.jpg'
+  );
+  const importedWithStats = await importPuzzleBundle(withStats.bytes);
+  assert.deepEqual(importedWithStats.manifest.stats, stats);
+
+  const withoutStats = await exportPuzzleBundle(
+    {
+      title: 'No Stats Bundle',
+      jgwFileName: 'nostats.jgw',
+      createdAt: 1000,
+      updatedAt: 2000,
+      nx: 4,
+      ny: 4,
+      groupsLeft: 16,
+    },
+    jgwBytes,
+    imageBlob,
+    'nostats.jpg'
+  );
+  const importedWithoutStats = await importPuzzleBundle(withoutStats.bytes);
+  assert.equal(importedWithoutStats.manifest.stats, undefined);
+});

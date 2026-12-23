@@ -1,3 +1,4 @@
+import { formatDuration, getAllCompletedRuns, getBestCompletedRun } from '../core/PuzzleStats';
 import { evaluateImageSuitability } from '../images/ImageSource';
 import { formatBytes, formatRelativeTime } from '../storage/ImageUtils';
 import { PuzzleRepository } from '../storage/PuzzleRepository';
@@ -10,6 +11,7 @@ type PuzzleSort = 'recent' | 'name' | 'progress';
 export interface LibraryModalCallbacks {
   onOpenPuzzle: (puzzleId: string) => Promise<void>;
   onNewPuzzleFromImage: (image: StoredImage) => Promise<void>;
+  onReplaySamePieces: (puzzleId: string) => void;
   onExportPuzzle: (puzzleId: string) => Promise<void>;
   onImportFiles: (files: FileList) => Promise<void>;
   onOpenNewDialog: () => void;
@@ -208,7 +210,16 @@ export class LibraryModal {
       const pieceLabel = item.nx * item.ny === item.totalTiles
         ? `${item.nx}×${item.ny} (${item.totalTiles} Teile)`
         : `${item.totalTiles} Teile`;
-      subEl.textContent = `${pieceLabel} · ${formatRelativeTime(item.updatedAt)}`;
+      const bestRun = getBestCompletedRun(item.stats);
+      const completedCount = item.stats ? getAllCompletedRuns(item.stats).length : (isDone ? 1 : 0);
+      const timePart = isDone
+        ? bestRun
+          ? ` · 🏆 ${formatDuration(bestRun.elapsedMs)}${completedCount > 1 ? ` (${completedCount}×)` : ''}`
+          : ''
+        : (item.stats?.currentRun.elapsedMs ?? 0) > 0
+          ? ` · ${formatDuration(item.stats!.currentRun.elapsedMs)}`
+          : '';
+      subEl.textContent = `${pieceLabel}${timePart} · ${formatRelativeTime(item.updatedAt)}`;
 
       const bar = document.createElement('div');
       bar.className = 'progress-bar';
@@ -227,6 +238,16 @@ export class LibraryModal {
       btnPlay.addEventListener('click', async () => {
         this.close();
         await this.callbacks.onOpenPuzzle(item.id);
+      });
+
+      const btnReplaySame = document.createElement('button');
+      btnReplaySame.type = 'button';
+      btnReplaySame.className = 'btn btn-xs';
+      btnReplaySame.textContent = '↻';
+      btnReplaySame.title = 'Mit exakt den gleichen Teilen noch einmal spielen';
+      btnReplaySame.addEventListener('click', () => {
+        this.close();
+        this.callbacks.onReplaySamePieces(item.id);
       });
 
       const btnRestart = document.createElement('button');
@@ -278,7 +299,7 @@ export class LibraryModal {
         await this.refreshStorageEstimate();
       });
 
-      actions.append(btnPlay, btnRestart, btnRename, btnExport, btnDelete);
+      actions.append(btnPlay, btnReplaySame, btnRestart, btnRename, btnExport, btnDelete);
       info.append(titleEl, subEl, bar, actions);
       card.append(thumbWrap, info);
       this.puzzlesGrid.appendChild(card);

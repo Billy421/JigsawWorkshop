@@ -11,6 +11,7 @@
         <div class="toolbar-group">
           <button id="btn-new" class="btn btn-primary" title="Neues Puzzle erstellen (eigenes oder lizenzfreies Bild)">Neu…</button>
           <button id="btn-library" class="btn" title="Gespeicherte Puzzles &amp; Bilder verwalten">Bibliothek</button>
+          <button id="btn-stats" class="btn" title="Spielstatistik &amp; Verlauf anzeigen">Statistik</button>
         </div>
 
         <div class="toolbar-sep"></div>
@@ -71,6 +72,7 @@
           <span id="status-title" class="status-title hidden"></span>
           <span id="status-pieces" class="status-pieces hidden"></span>
           <span id="status-progress" class="status-progress hidden"></span>
+          <span id="status-timer" class="status-timer hidden" role="button" tabindex="0" title="Aktive Spielzeit – klicken für Spielstatistik"></span>
         </div>
         <div class="toolbar-spacer"></div>
         <div id="autosave-segment" class="btn-segment autosave-segment" role="group" aria-label="Automatisches Speichern">
@@ -627,6 +629,54 @@
         <div class="modal-footer modal-footer-split">
           <button type="button" id="btn-colors-reset" class="btn">Standardfarben</button>
           <button class="btn btn-primary" data-close="modal-colors">Fertig</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Stats Modal -->
+    <div id="modal-stats" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="stats-modal-title">
+      <div class="modal-card modal-xl modal-stats-card">
+        <div class="modal-header">
+          <h2 id="stats-modal-title">Spielstatistik</h2>
+          <button type="button" class="modal-close" data-close="modal-stats" aria-label="Schließen">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="tab-bar">
+            <button type="button" class="tab-btn active" data-tab="current">Aktuelles Puzzle</button>
+            <button type="button" class="tab-btn" data-tab="overview">Gesamtübersicht</button>
+          </div>
+          <div id="stats-tab-current" class="tab-panel"></div>
+          <div id="stats-tab-overview" class="tab-panel hidden"></div>
+        </div>
+        <div class="modal-footer modal-footer-split">
+          <div class="modal-footer-left">
+            <button type="button" id="btn-stats-replay" class="btn">↻ Nochmal spielen (gleiche Teile)</button>
+            <button type="button" id="btn-stats-new" class="btn">Neues Puzzle…</button>
+          </div>
+          <button type="button" class="btn btn-primary" data-close="modal-stats">Schließen</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Replay Same Pieces Modal -->
+    <div id="modal-replay" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="replay-modal-title">
+      <div class="modal-card modal-replay-card">
+        <div class="modal-header">
+          <h2 id="replay-modal-title">Mit gleichen Teilen neu starten</h2>
+          <button type="button" class="modal-close" data-close="modal-replay" aria-label="Schließen">×</button>
+        </div>
+        <div class="modal-body replay-body">
+          <div id="replay-summary" class="replay-summary"></div>
+          <div id="replay-notice" class="replay-notice"></div>
+          <div class="replay-options">
+            <label class="check-field"><input type="checkbox" id="replay-grid" checked /> Teile im Raster anordnen</label>
+            <label class="check-field"><input type="checkbox" id="replay-rotate" checked /> Teile zufällig drehen</label>
+            <label class="check-field"><input type="checkbox" id="replay-copy" /> Als neue Kopie in Bibliothek speichern</label>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn" data-close="modal-replay">Abbrechen</button>
+          <button type="button" id="btn-replay-confirm" class="btn btn-primary">↻ Neu mischen &amp; starten</button>
         </div>
       </div>
     </div>
