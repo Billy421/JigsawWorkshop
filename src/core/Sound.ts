@@ -181,4 +181,127 @@ export class Sound {
       // audio blocked before user gesture
     }
   }
+
+  private static playCompleteOnContext(ctx: AudioContext, volume: number, style: ClickSoundStyle): void {
+    try {
+      const t0 = ctx.currentTime + 0.12;
+      const minGain = Math.max(0.0001, 0.0008 * volume);
+
+      if (style === 'wood') {
+        let dest: AudioNode = ctx.destination;
+        if (typeof ctx.createBiquadFilter === 'function') {
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(1900, t0);
+          filter.Q.setValueAtTime(0.7, t0);
+          filter.connect(ctx.destination);
+          dest = filter;
+        }
+
+        const freqs = [349.23, 440.0, 523.25, 698.46];
+        const durations = [0.85, 0.92, 1.0, 1.25];
+        for (let i = 0; i < freqs.length; i++) {
+          const freq = freqs[i];
+          const dur = durations[i];
+          const noteT = t0 + i * 0.095;
+
+          const bodyOsc = ctx.createOscillator();
+          const bodyGain = ctx.createGain();
+          bodyOsc.type = 'triangle';
+          bodyOsc.frequency.setValueAtTime(freq, noteT);
+          bodyGain.gain.setValueAtTime(0.0001, noteT);
+          bodyGain.gain.linearRampToValueAtTime(0.19 * volume, noteT + 0.008);
+          bodyGain.gain.exponentialRampToValueAtTime(minGain, noteT + dur);
+          bodyOsc.connect(bodyGain);
+          bodyGain.connect(dest);
+          bodyOsc.start(noteT);
+          bodyOsc.stop(noteT + dur + 0.04);
+
+          const malletOsc = ctx.createOscillator();
+          const malletGain = ctx.createGain();
+          malletOsc.type = 'sine';
+          malletOsc.frequency.setValueAtTime(freq * 3.98, noteT);
+          malletGain.gain.setValueAtTime(0.0001, noteT);
+          malletGain.gain.linearRampToValueAtTime(0.055 * volume, noteT + 0.003);
+          malletGain.gain.exponentialRampToValueAtTime(minGain, noteT + 0.055);
+          malletOsc.connect(malletGain);
+          malletGain.connect(dest);
+          malletOsc.start(noteT);
+          malletOsc.stop(noteT + 0.07);
+        }
+        return;
+      }
+
+      // Cardboard completion: warm C-major celesta/chime arpeggio
+      const rootOsc = ctx.createOscillator();
+      const rootGain = ctx.createGain();
+      rootOsc.type = 'sine';
+      rootOsc.frequency.setValueAtTime(261.63, t0);
+      rootGain.gain.setValueAtTime(0.0001, t0);
+      rootGain.gain.linearRampToValueAtTime(0.085 * volume, t0 + 0.025);
+      rootGain.gain.exponentialRampToValueAtTime(minGain, t0 + 1.45);
+      rootOsc.connect(rootGain);
+      rootGain.connect(ctx.destination);
+      rootOsc.start(t0);
+      rootOsc.stop(t0 + 1.5);
+
+      const freqs = [523.25, 659.25, 783.99, 1046.5];
+      const durations = [0.95, 1.05, 1.15, 1.45];
+      for (let i = 0; i < freqs.length; i++) {
+        const freq = freqs[i];
+        const dur = durations[i];
+        const noteT = t0 + i * 0.09;
+
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, noteT);
+        gain.gain.setValueAtTime(0.0001, noteT);
+        gain.gain.linearRampToValueAtTime(0.145 * volume, noteT + 0.012);
+        gain.gain.exponentialRampToValueAtTime(minGain, noteT + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(noteT);
+        osc.stop(noteT + dur + 0.04);
+
+        const overOsc = ctx.createOscillator();
+        const overGain = ctx.createGain();
+        overOsc.type = 'sine';
+        overOsc.frequency.setValueAtTime(freq * 2, noteT);
+        overGain.gain.setValueAtTime(0.0001, noteT);
+        overGain.gain.linearRampToValueAtTime(0.03 * volume, noteT + 0.01);
+        overGain.gain.exponentialRampToValueAtTime(minGain, noteT + dur * 0.45);
+        overOsc.connect(overGain);
+        overGain.connect(ctx.destination);
+        overOsc.start(noteT);
+        overOsc.stop(noteT + dur * 0.45 + 0.04);
+      }
+    } catch {
+      // audio blocked before user gesture
+    }
+  }
+
+  public static complete(volumeOverride?: number, style: ClickSoundStyle = 'cardboard'): void {
+    const rawVolume = volumeOverride !== undefined ? volumeOverride : Settings.instance.effectiveClickVolume;
+    const volume = Number.isFinite(rawVolume) ? Math.max(0, Math.min(1, rawVolume)) : 0;
+    if (volume <= 0) return;
+
+    try {
+      const ctx = this.getContext();
+      if (ctx.state === 'suspended') {
+        ctx.resume()
+          .then(() => {
+            if (this._ctx?.state === 'running') {
+              this.removeUnlockListeners();
+            }
+            this.playCompleteOnContext(ctx, volume, style);
+          })
+          .catch(() => {});
+        return;
+      }
+      this.playCompleteOnContext(ctx, volume, style);
+    } catch {
+      // audio blocked before user gesture
+    }
+  }
 }

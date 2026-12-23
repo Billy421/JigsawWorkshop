@@ -1,4 +1,5 @@
 import { Box } from '../core/Box';
+import type { LightSweepState } from '../core/CompletionCelebration';
 import { Jigsaw } from '../core/Jigsaw';
 import { Settings } from '../core/Settings';
 import { Tile } from '../core/Tile';
@@ -281,7 +282,9 @@ export class JigsawRenderer {
     liftedGroups: Set<TileGroup>,
     clearTransparent = false,
     liftedBox: Box | null = null,
-    targetFbo: WebGLFramebuffer | null = null
+    targetFbo: WebGLFramebuffer | null = null,
+    cutLineOpacity = 1.0,
+    lightSweep: LightSweepState | null = null
   ): void {
     const gl = context.gl;
     if (clearTransparent) {
@@ -321,7 +324,18 @@ export class JigsawRenderer {
     looseBatch.length = 0;
     const flushLooseBatch = (): void => {
       if (looseBatch.length === 0) return;
-      this.drawGroupsDepthBatched(context, looseBatch, liftedGroups, texture, drawCutLines, true, false, targetFbo);
+      this.drawGroupsDepthBatched(
+        context,
+        looseBatch,
+        liftedGroups,
+        texture,
+        drawCutLines,
+        true,
+        false,
+        targetFbo,
+        cutLineOpacity,
+        lightSweep
+      );
       looseBatch.length = 0;
     };
 
@@ -333,7 +347,18 @@ export class JigsawRenderer {
         flushLooseBatch();
         layer.recalculateBounds();
         layer.drawBorder(context, layer === this.jigsaw.selectedBox, layer.index === this.jigsaw.dropTargetBoxId);
-        this.drawGroupsDepthBatched(context, layer.tileGroups, liftedGroups, texture, drawCutLines, false, false, targetFbo);
+        this.drawGroupsDepthBatched(
+          context,
+          layer.tileGroups,
+          liftedGroups,
+          texture,
+          drawCutLines,
+          false,
+          false,
+          targetFbo,
+          cutLineOpacity,
+          lightSweep
+        );
       } else {
         if (layer.box || liftedGroups.has(layer)) continue;
         looseBatch.push(layer);
@@ -520,7 +545,9 @@ export class JigsawRenderer {
     drawCutLines: boolean,
     excludeBoxed: boolean,
     drawContactShadow = true,
-    targetFbo: WebGLFramebuffer | null = null
+    targetFbo: WebGLFramebuffer | null = null,
+    cutLineOpacity = 1.0,
+    lightSweep: LightSweepState | null = null
   ): void {
     const tiles = this._batchTiles;
     const depths = this._batchDepths;
@@ -572,7 +599,7 @@ export class JigsawRenderer {
     gl.depthMask(true);
 
     // Pass 1: Opaque tile textures (front-to-back for Early-Z)
-    Tile.beginTextureBatch(gl, texture);
+    Tile.beginTextureBatch(gl, texture, lightSweep);
     for (let i = count - 1; i >= 0; i--) {
       tiles[i].drawTextureOnly(context, texture, depths[i]);
     }
@@ -585,9 +612,15 @@ export class JigsawRenderer {
     }
 
     // Pass 2: Semi-transparent die-cut bevels clipped by upper tiles' depth
-    if (drawCutLines) {
+    if (drawCutLines && cutLineOpacity > 0.005) {
       gl.depthMask(false);
-      PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071, tiles[0]?.isWoodFinish ?? false);
+      PrimitiveRenderer.beginDieCutBatch(
+        gl,
+        -0.7071,
+        -0.7071,
+        tiles[0]?.isWoodFinish ?? false,
+        cutLineOpacity
+      );
       for (let i = 0; i < count; i++) {
         tiles[i].drawDieCutOnly(context, depths[i]);
       }

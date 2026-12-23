@@ -260,6 +260,21 @@ export class TileGroup {
     return this._puzzleMatrix;
   }
 
+  public setPuzzleMatrix(matrix: Matrix2D): void {
+    if (this.tiles.length === 0) return;
+    this._puzzleMatrix.m11 = matrix.m11;
+    this._puzzleMatrix.m12 = matrix.m12;
+    this._puzzleMatrix.m21 = matrix.m21;
+    this._puzzleMatrix.m22 = matrix.m22;
+    this._puzzleMatrix.dx = matrix.dx;
+    this._puzzleMatrix.dy = matrix.dy;
+    this._puzzleMatrixDirty = false;
+    this.applyPuzzleMatrixToTiles();
+    if (this.box) {
+      this.box.recalculateBounds();
+    }
+  }
+
   /** Re-derives every tile's local-to-world matrix from the shared group transform to prevent drift. */
   public syncTileMatrices(): void {
     if (this.tiles.length <= 1) {

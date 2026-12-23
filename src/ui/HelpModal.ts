@@ -56,7 +56,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
       {
         heading: 'Teile zusammensetzen',
         paragraphs: [
-          'Ziehe Teile mit gedrückter linker Maustaste aneinander. Passen zwei benachbarte Teile in Position und Drehung zusammen, rasten sie beim Loslassen mit einem Klick-Geräusch automatisch zu einer Gruppe zusammen.',
+          'Ziehe Teile mit gedrückter linker Maustaste aneinander. Passen zwei benachbarte Teile in Position und Drehung zusammen, rasten sie beim Loslassen mit einem Klick-Geräusch automatisch zu einer Gruppe zusammen. Wird das letzte Teil eingefügt, richtet sich das fertige Puzzle sanft auf, fährt mittig ins Bild, lässt kurz einen dezenten Lichtschimmer ohne Schnittlinien über das Motiv gleiten und spielt einen warmen Abschluss-Akkord.',
         ],
         tip: 'Ziehst du ein Teil oder eine Box an den Rand des Browserfensters, scrollt die Spielfläche automatisch in diese Richtung mit.',
       },

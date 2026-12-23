@@ -89,6 +89,7 @@ export class PrimitiveRenderer {
   private static _dcModelLoc: WebGLUniformLocation | null = null;
   private static _dcLightDirLoc: WebGLUniformLocation | null = null;
   private static _dcWoodFinishLoc: WebGLUniformLocation | null = null;
+  private static _dcOpacityLoc: WebGLUniformLocation | null = null;
   private static _dcVao: WebGLVertexArrayObject = null!;
   private static _dcVbo: WebGLBuffer = null!;
 
@@ -149,6 +150,7 @@ export class PrimitiveRenderer {
     this._vcVao = null!;
     this._vcVbo = null!;
     this._dcProgram = null!;
+    this._dcOpacityLoc = null;
     this._dcVao = null!;
     this._dcVbo = null!;
     this._ceProgram = null!;
@@ -352,12 +354,14 @@ in float vAlphaScale;
 
 uniform vec2 uLightDir;
 uniform float uWoodFinish;
+uniform float uOpacity;
 out vec4 FragColor;
 
 void main() {
   float u = clamp(vIsInner, 0.0, 1.0);
   float d = clamp(dot(vWorldNormal, uLightDir), -1.0, 1.0);
   float innerFade = 1.0 - u;
+  float op = clamp(uOpacity, 0.0, 1.0);
 
   if (uWoodFinish >= 0.5) {
     float seamFactor = clamp(1.0 - u / 0.36, 0.0, 1.0);
@@ -370,9 +374,9 @@ void main() {
     float darkAlpha = clamp(seamAlpha + shadowAlpha + ambientAlpha, 0.0, 0.84);
     float net = highlightAlpha - darkAlpha;
     if (net > 0.0) {
-      FragColor = vec4(vec3(1.0, 0.95, 0.85), net);
+      FragColor = vec4(vec3(1.0, 0.95, 0.85), net * op);
     } else {
-      FragColor = vec4(vec3(0.16, 0.09, 0.04), -net);
+      FragColor = vec4(vec3(0.16, 0.09, 0.04), -net * op);
     }
     return;
   }
@@ -390,9 +394,9 @@ void main() {
   float darkAlpha = clamp(seamAlpha + shadowAlpha + ambientAlpha, 0.0, 0.75);
   float net = highlightAlpha - darkAlpha;
   if (net > 0.0) {
-    FragColor = vec4(vec3(1.0), net);
+    FragColor = vec4(vec3(1.0), net * op);
   } else {
-    FragColor = vec4(vec3(0.0), -net);
+    FragColor = vec4(vec3(0.0), -net * op);
   }
 }`;
     this._dcProgram = createShaderProgram(gl, vs, fs);
@@ -401,6 +405,7 @@ void main() {
     this._dcModelLoc = gl.getUniformLocation(this._dcProgram, 'uModelRot');
     this._dcLightDirLoc = gl.getUniformLocation(this._dcProgram, 'uLightDir');
     this._dcWoodFinishLoc = gl.getUniformLocation(this._dcProgram, 'uWoodFinish');
+    this._dcOpacityLoc = gl.getUniformLocation(this._dcProgram, 'uOpacity');
     this._dcVao = gl.createVertexArray()!;
     this._dcVbo = gl.createBuffer()!;
 
@@ -942,7 +947,8 @@ void main() {
     vertexCount: number,
     lightDirX: number,
     lightDirY: number,
-    woodFinish = false
+    woodFinish = false,
+    opacity = 1.0
   ): void {
     if (vertexCount < 3) return;
     this.ensureInitialized(gl);
@@ -955,6 +961,7 @@ void main() {
     gl.uniform4f(this._dcModelLoc, modelMatrix[0], modelMatrix[1], modelMatrix[4], modelMatrix[5]);
     gl.uniform2f(this._dcLightDirLoc, lightDirX, lightDirY);
     gl.uniform1f(this._dcWoodFinishLoc, woodFinish ? 1.0 : 0.0);
+    gl.uniform1f(this._dcOpacityLoc, Math.max(0, Math.min(1, opacity)));
 
     gl.bindVertexArray(this._dcVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this._dcVbo);
@@ -968,12 +975,14 @@ void main() {
     gl: WebGL2RenderingContext,
     lightDirX: number,
     lightDirY: number,
-    woodFinish = false
+    woodFinish = false,
+    opacity = 1.0
   ): void {
     this.ensureInitialized(gl);
     gl.useProgram(this._dcProgram);
     gl.uniform2f(this._dcLightDirLoc, lightDirX, lightDirY);
     gl.uniform1f(this._dcWoodFinishLoc, woodFinish ? 1.0 : 0.0);
+    gl.uniform1f(this._dcOpacityLoc, Math.max(0, Math.min(1, opacity)));
   }
 
   public static createTriangleVao(gl: WebGL2RenderingContext, vbo: WebGLBuffer): WebGLVertexArrayObject {
@@ -1028,10 +1037,11 @@ void main() {
     vertexCount: number,
     lightDirX: number,
     lightDirY: number,
-    woodFinish = false
+    woodFinish = false,
+    opacity = 1.0
   ): void {
     if (vertexCount < 2) return;
-    this.beginDieCutBatch(gl, lightDirX, lightDirY, woodFinish);
+    this.beginDieCutBatch(gl, lightDirX, lightDirY, woodFinish, opacity);
     this.drawDieCutBevelVaoBatched(gl, mvp, modelMatrix, vao, vertexCount);
   }
 

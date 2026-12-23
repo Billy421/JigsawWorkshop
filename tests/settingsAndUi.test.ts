@@ -10,6 +10,12 @@ import {
   recommendBackgroundPreset,
 } from '../src/core/Background';
 import { Bounds } from '../src/core/Bounds';
+import {
+  COMPLETION_TOTAL_MS,
+  CompletionCelebration,
+  evaluateCompletionTimeline,
+} from '../src/core/CompletionCelebration';
+import { Jigsaw } from '../src/core/Jigsaw';
 import { Settings } from '../src/core/Settings';
 import { Sound } from '../src/core/Sound';
 import { hasUrlOption } from '../src/core/UrlOptions';
@@ -981,5 +987,171 @@ test('JigsawRenderer skips lifted shadow drawing when Settings.liftedShadows is 
     s.liftedShadows = origLiftedShadows;
     PrimitiveRenderer.beginSoftShadowPass = origBeginSoftShadowPass;
   }
+});
+
+test('Sound.complete plays material-specific chords, respects mute/volume, and resumes suspended context', async () => {
+  const s = Settings.instance;
+  const origVol = s.clickVolume;
+  const origMuted = s.clickMuted;
+  const soundInternals = Sound as unknown as {
+    _ctx: unknown;
+    _noiseBuffer: unknown;
+    _noiseBufferCtx: unknown;
+  };
+  const origCtx = soundInternals._ctx;
+  const origNoiseBuf = soundInternals._noiseBuffer;
+  const origNoiseBufCtx = soundInternals._noiseBufferCtx;
+
+  try {
+    s.clickVolume = 0.5;
+    s.clickMuted = true;
+    const fake = createFakeAudioContext('running');
+    soundInternals._ctx = fake.ctx;
+    soundInternals._noiseBuffer = null;
+    soundInternals._noiseBufferCtx = null;
+
+    // Muted -> silent
+    Sound.complete(undefined, 'cardboard');
+    Sound.complete(undefined, 'wood');
+    assert.equal(fake.oscStarts, 0);
+
+    // Zero volume -> silent
+    s.clickMuted = false;
+    s.clickVolume = 0;
+    Sound.complete(undefined, 'cardboard');
+    assert.equal(fake.oscStarts, 0);
+
+    // Cardboard: 1 root + 4 notes * (fundamental + overtone) = 9 sine oscillators
+    s.clickVolume = 0.5;
+    Sound.complete(undefined, 'cardboard');
+    assert.equal(fake.oscStarts, 9);
+    assert.equal(fake.oscTypes.filter((t) => t !== 'sine').length, 0);
+
+    // Wood: 4 notes * (triangle fundamental + sine mallet overtone) = 8 oscillators
+    const beforeWood = fake.oscStarts;
+    Sound.complete(undefined, 'wood');
+    assert.equal(fake.oscStarts - beforeWood, 8);
+    assert.ok(fake.oscTypes.slice(beforeWood).includes('triangle'));
+    assert.ok(fake.oscTypes.slice(beforeWood).includes('sine'));
+
+    // Suspended context -> resumes before playing
+    const suspendedFake = createFakeAudioContext('suspended');
+    soundInternals._ctx = suspendedFake.ctx;
+    Sound.complete(0.4, 'cardboard');
+    assert.equal(suspendedFake.resumeCalls, 1);
+    assert.equal(suspendedFake.oscStarts, 0);
+    suspendedFake.resolveResume();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(suspendedFake.oscStarts, 9);
+  } finally {
+    soundInternals._ctx = origCtx;
+    soundInternals._noiseBuffer = origNoiseBuf;
+    soundInternals._noiseBufferCtx = origNoiseBufCtx;
+    s.clickVolume = origVol;
+    s.clickMuted = origMuted;
+  }
+});
+
+test('CompletionCelebration timeline evaluates phases accurately and honors reducedMotion', () => {
+  const s0 = evaluateCompletionTimeline(0);
+  assert.equal(s0.cameraT, 0);
+  assert.equal(s0.cutLineOpacity, 1);
+  assert.equal(s0.sweepIntensity, 0);
+  assert.equal(s0.done, false);
+
+  const sMidCam = evaluateCompletionTimeline(425);
+  assert.ok(sMidCam.cameraT > 0.4 && sMidCam.cameraT < 0.6);
+  assert.equal(sMidCam.cutLineOpacity, 1);
+
+  const sSweep1 = evaluateCompletionTimeline(1180);
+  assert.equal(sSweep1.cameraT, 1);
+  assert.equal(sSweep1.cutLineOpacity, 0);
+  assert.ok(sSweep1.sweepIntensity > 0.3);
+  assert.ok(sSweep1.sweepProgress > 0.4 && sSweep1.sweepProgress < 0.6);
+
+  const sSweep2 = evaluateCompletionTimeline(2200);
+  assert.equal(sSweep2.cutLineOpacity, 0);
+  assert.ok(sSweep2.sweepIntensity > 0.12 && sSweep2.sweepIntensity <= 0.17);
+
+  const sFadeIn = evaluateCompletionTimeline(3000);
+  assert.ok(sFadeIn.cutLineOpacity > 0.4 && sFadeIn.cutLineOpacity < 0.6);
+  assert.equal(sFadeIn.sweepIntensity, 0);
+  assert.equal(sFadeIn.done, false);
+
+  const sDone = evaluateCompletionTimeline(COMPLETION_TOTAL_MS);
+  assert.equal(sDone.cameraT, 1);
+  assert.equal(sDone.cutLineOpacity, 1);
+  assert.equal(sDone.sweepIntensity, 0);
+  assert.equal(sDone.done, true);
+
+  const sReduced = evaluateCompletionTimeline(100, true);
+  assert.deepEqual(sReduced, {
+    cameraT: 1,
+    cutLineOpacity: 1,
+    sweepProgress: 0,
+    sweepIntensity: 0,
+    done: true,
+  });
+});
+
+test('CompletionCelebration smoothly uprights a rotated single completed group and centers camera', () => {
+  const fakeCanvas = { width: 400, height: 200 } as unknown as HTMLCanvasElement;
+  const jigsaw = Jigsaw.createNew('celebrate-test.jpg', fakeCanvas, 2, 1, true, false, false);
+  assert.equal(jigsaw.getSingleCompletedGroup(), null);
+
+  // Merge the two groups into one completed group
+  const groups = [...jigsaw.tileGroups];
+  assert.equal(groups.length, 2);
+  const [g0, g1] = groups;
+  const g0Pos = g0.tiles[0].matrix;
+  const g1Pos = g1.tiles[0].matrix;
+  g1.move(g0Pos.dx + jigsaw.width - g1Pos.dx, g0Pos.dy - g1Pos.dy);
+  assert.equal(g1.checkMatch(jigsaw, false), true);
+  assert.equal(jigsaw.getTileGroupsLeft(), 1);
+
+  const completed = jigsaw.getSingleCompletedGroup();
+  assert.ok(completed !== null);
+
+  // Rotate the completed group by 45 degrees around its center
+  const boundsBefore = completed.calculateBounds()!;
+  completed.rotate(
+    (boundsBefore.xMin + boundsBefore.xMax) * 0.5,
+    (boundsBefore.yMin + boundsBefore.yMax) * 0.5,
+    45
+  );
+  const startMat = completed.getPuzzleMatrix();
+  assert.ok(Math.abs(Math.atan2(startMat.m12, startMat.m11)) > 0.7);
+
+  const viewMatrix = new Matrix2D(0.5, 0, 0, 0.5, 10, 20);
+  const celebration = CompletionCelebration.create(jigsaw, completed, viewMatrix, 800, 600, 1000, false);
+  assert.ok(celebration !== null);
+
+  // Intermediate frame rotates partway and is active
+  const mid = celebration.update(1425, viewMatrix, 800, 600);
+  assert.equal(mid.active, true);
+  assert.equal(mid.finishedNow, false);
+  assert.equal(celebration.didMutatePuzzle, true);
+  const midAngle = Math.abs(Math.atan2(completed.getPuzzleMatrix().m12, completed.getPuzzleMatrix().m11));
+  assert.ok(midAngle > 0.1 && midAngle < 0.7, `expected intermediate angle, got ${midAngle}`);
+
+  // Final frame uprights to ~0 deg and centers the camera on the upright bounds
+  const fin = celebration.update(1000 + COMPLETION_TOTAL_MS, viewMatrix, 800, 600);
+  assert.equal(fin.active, false);
+  assert.equal(fin.finishedNow, true);
+  assert.equal(fin.cutLineOpacity, 1);
+  assert.equal(fin.sweep, null);
+
+  const finalAngle = Math.abs(Math.atan2(completed.getPuzzleMatrix().m12, completed.getPuzzleMatrix().m11));
+  assert.ok(finalAngle < 1e-4, `expected upright angle ~0, got ${finalAngle}`);
+
+  const uprightBounds = completed.calculateBounds()!;
+  const worldCenter = {
+    x: (uprightBounds.xMin + uprightBounds.xMax) * 0.5,
+    y: (uprightBounds.yMin + uprightBounds.yMax) * 0.5,
+  };
+  const screenCenter = viewMatrix.transformPoint(worldCenter);
+  assert.ok(Math.abs(screenCenter.x - 400) < 1e-3, `expected screenCenter.x ~400, got ${screenCenter.x}`);
+  assert.ok(Math.abs(screenCenter.y - 300) < 1e-3, `expected screenCenter.y ~300, got ${screenCenter.y}`);
 });
 

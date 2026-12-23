@@ -6,6 +6,7 @@ import {
 } from './core/Background';
 import { Bounds } from './core/Bounds';
 import { Box, DEFAULT_BOX_COUNT, getBoxLabel, MAX_BOX_COUNT, parseBoxKey } from './core/Box';
+import { CompletionCelebration, LightSweepState } from './core/CompletionCelebration';
 import { Jigsaw, JigsawStateSnapshot, PuzzleImageSource, resizeImageIfTooBig } from './core/Jigsaw';
 import { Settings } from './core/Settings';
 import { Sound } from './core/Sound';
@@ -131,6 +132,7 @@ class JigsawApp {
   private liftTargetValue = 0;
   private liftCurrentValue = 0;
   private liftPivotWorld: Point | null = null;
+  private completionCelebration: CompletionCelebration | null = null;
 
   // Frame scheduling (coalesces multiple input events into one draw per display frame)
   private drawRafId: number | null = null;
@@ -295,6 +297,7 @@ class JigsawApp {
     this.stopAutoScroll();
     this.clearLiftAnimation();
     this.disposeSceneCache();
+    this.cancelCompletionCelebration(false);
     this.jigsawRenderer?.dispose();
     this.jigsaw?.dispose();
     if (!this.gl.isContextLost()) {
@@ -352,6 +355,7 @@ class JigsawApp {
     this.stopAutoScroll();
     this.clearLiftAnimation();
     this.disposeSceneCache();
+    this.cancelCompletionCelebration(false);
     this.jigsawRenderer?.dispose();
     this.jigsaw?.dispose();
     PrimitiveRenderer.resetContext();
@@ -388,7 +392,8 @@ class JigsawApp {
         if (this.jigsaw !== targetJigsaw || this.contextLost || this.gl.isContextLost()) return;
         const src = resizeImageIfTooBig(img, this.maxTextureSize);
         targetJigsaw.restoreFullImage(src);
-        this.jigsawRenderer?.dispose();
+        this.cancelCompletionCelebration(false);
+    this.jigsawRenderer?.dispose();
         this.invalidateSceneCache();
         this.draw();
       }).catch(() => {});
@@ -437,15 +442,25 @@ class JigsawApp {
     this.btnUndo.addEventListener('click', () => this.performUndo());
     this.btnRedo.addEventListener('click', () => this.performRedo());
 
-    document.getElementById('btn-view-all')!.addEventListener('click', () => { this.viewAll(); this.draw(); });
-    document.getElementById('btn-view-1to1')!.addEventListener('click', () => { this.view1To1(); this.draw(); });
+    document.getElementById('btn-view-all')!.addEventListener('click', () => {
+      this.cancelCompletionCelebration(true);
+      this.viewAll();
+      this.draw();
+    });
+    document.getElementById('btn-view-1to1')!.addEventListener('click', () => {
+      this.cancelCompletionCelebration(true);
+      this.view1To1();
+      this.draw();
+    });
 
     document.getElementById('btn-hint')!.addEventListener('click', () => {
+      this.cancelCompletionCelebration(true);
       this.jigsaw?.hint();
       this.draw();
     });
     document.getElementById('btn-edges')!.addEventListener('click', () => {
       if (!this.jigsaw) return;
+      this.cancelCompletionCelebration(true);
       this.clearWheelUndoCoalescing();
       const before = this.jigsaw.captureState();
       if (this.jigsaw.moveEdgeTilesToBox(9)) {
@@ -457,6 +472,7 @@ class JigsawApp {
     });
     document.getElementById('btn-unrotate')!.addEventListener('click', () => {
       if (!this.jigsaw) return;
+      this.cancelCompletionCelebration(true);
       this.clearWheelUndoCoalescing();
       const before = this.jigsaw.captureState();
       if (this.jigsaw.unrotateTiles()) {
@@ -1031,11 +1047,13 @@ class JigsawApp {
       const stillExists = await this.repo.loadPuzzle(puzzleId);
       if (!stillExists) {
         if (this.jigsaw) {
-          this.jigsawRenderer?.dispose();
+          this.cancelCompletionCelebration(false);
+    this.jigsawRenderer?.dispose();
           this.jigsawRenderer = null;
           this.jigsaw.dispose();
           this.jigsaw = null;
         }
+        this.cancelCompletionCelebration(false);
         this.disposeSceneCache();
         this.dropTargetBoxId = null;
         this.currentPuzzleId = null;
@@ -1108,6 +1126,7 @@ class JigsawApp {
   }
 
   private setJigsaw(jigsaw: Jigsaw, savedViewMatrix?: ViewMatrixTuple): void {
+    this.cancelCompletionCelebration(false);
     this.jigsawRenderer?.dispose();
     if (this.jigsaw) this.jigsaw.dispose();
     this.disposeSceneCache();
@@ -1179,6 +1198,7 @@ class JigsawApp {
     this.clearWheelUndoCoalescing();
     const prev = this.undoHistory.undo(this.jigsaw.captureState());
     if (!prev) return;
+    this.cancelCompletionCelebration(false);
     this.clearLiftAnimation();
     this.jigsaw.restoreState(prev);
     this.updateUndoRedoButtons();
@@ -1194,6 +1214,7 @@ class JigsawApp {
     this.clearWheelUndoCoalescing();
     const next = this.undoHistory.redo(this.jigsaw.captureState());
     if (!next) return;
+    this.cancelCompletionCelebration(false);
     this.clearLiftAnimation();
     this.jigsaw.restoreState(next);
     this.updateUndoRedoButtons();
@@ -1362,6 +1383,7 @@ class JigsawApp {
           backColor,
           () => {
             if (this.jigsaw && this.jigsaw.getTileGroupsCount() > 0) {
+              this.cancelCompletionCelebration(true);
               this.viewTileGroups();
               this.draw();
             }
@@ -1391,6 +1413,7 @@ class JigsawApp {
           c,
           () => {
             if (this.jigsaw && this.jigsaw.getBoxCounts()[i] > 0) {
+              this.cancelCompletionCelebration(true);
               this.viewBox(boxId);
               this.draw();
             }
@@ -1638,6 +1661,7 @@ class JigsawApp {
   private onMouseDown(e: MouseEvent): void {
     this.boxPreviewPopover.hide();
     if (!this.jigsaw) return;
+    this.cancelCompletionCelebration(true);
     this.invalidateSceneCache();
     const posDev = this.getDevicePos(e);
     const posWorld = this.deviceToWorld(posDev);
@@ -1846,11 +1870,15 @@ class JigsawApp {
     this.middleDown = false;
 
     const hadActiveEdit = Boolean(this.jigsaw.selected || this.jigsaw.selectedBox);
+    const groupsBefore = this.jigsaw.getTileGroupsLeft();
+    let matched = false;
     if (this.jigsaw.selected) {
       const droppedGroups = [...this.jigsaw.getLiftedGroups()];
-      const { matched, movedToDropBox } = this.jigsaw.releaseSelected(
+      const result = this.jigsaw.releaseSelected(
         e.ctrlKey ? null : this.dropTargetBoxId
       );
+      matched = result.matched;
+      const movedToDropBox = result.movedToDropBox;
       if (movedToDropBox || matched) {
         this.dragDidMutate = true;
       }
@@ -1873,12 +1901,16 @@ class JigsawApp {
     if (hadActiveEdit) {
       this.markDirty();
     }
+    if (matched && groupsBefore > 1 && this.jigsaw.getTileGroupsLeft() === 1) {
+      this.startCompletionCelebration();
+    }
     this.draw();
   }
 
   private onWheel(e: WheelEvent): void {
     if (!this.jigsaw) return;
     e.preventDefault();
+    this.cancelCompletionCelebration(true);
 
     const posDev = this.getDevicePos(e);
     const posWorld = this.deviceToWorld(posDev);
@@ -2140,6 +2172,46 @@ class JigsawApp {
     this.liftPivotWorld = null;
   }
 
+  private cancelCompletionCelebration(markDirtyIfMutated = false): void {
+    if (!this.completionCelebration) return;
+    if (markDirtyIfMutated && this.completionCelebration.didMutatePuzzle) {
+      this.markDirty();
+    }
+    this.completionCelebration = null;
+    this.invalidateSceneCache();
+  }
+
+  private startCompletionCelebration(): void {
+    if (!this.jigsaw) return;
+    const group = this.jigsaw.getSingleCompletedGroup();
+    if (!group) return;
+    Sound.complete(undefined, this.jigsaw.isWoodFinish ? 'wood' : 'cardboard');
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const celebration = CompletionCelebration.create(
+      this.jigsaw,
+      group,
+      this.viewMatrix,
+      this.canvasCssWidth,
+      this.canvasCssHeight,
+      performance.now(),
+      reducedMotion
+    );
+    if (!celebration) return;
+    if (reducedMotion) {
+      celebration.update(performance.now(), this.viewMatrix, this.canvasCssWidth, this.canvasCssHeight);
+      this.invalidateSceneCache();
+      this.markDirty();
+      this.draw();
+      return;
+    }
+    this.completionCelebration = celebration;
+    this.invalidateSceneCache();
+    this.draw();
+  }
+
   private startLiftUp(pivot: Point): void {
     if (!Settings.instance.liftAnimation) {
       this.clearLiftAnimation();
@@ -2249,7 +2321,21 @@ class JigsawApp {
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
 
     let liftAnimating = false;
+    let celebrationAnimating = false;
+    let celebrationCutLineOpacity = 1.0;
+    let celebrationSweep: LightSweepState | null = null;
     if (this.jigsaw && this.jigsawRenderer) {
+      if (this.completionCelebration) {
+        const res = this.completionCelebration.update(performance.now(), this.viewMatrix, width, height);
+        celebrationCutLineOpacity = res.cutLineOpacity;
+        celebrationSweep = res.sweep;
+        celebrationAnimating = res.active;
+        if (res.finishedNow) {
+          this.completionCelebration = null;
+          this.invalidateSceneCache();
+          this.markDirty();
+        }
+      }
       const renderer = this.jigsawRenderer;
       const proj = mat4OrthoOffCenter(0, width, height, 0, -1, 1);
       const view = mat4Multiply(this.viewMatrix.toMat4(), mat4Translation(0.375, 0.375, 0));
@@ -2302,7 +2388,13 @@ class JigsawApp {
       }
 
       const isAutoScrolling = Math.abs(this.tdx) >= 1e-6 || Math.abs(this.tdy) >= 1e-6;
-      const canUseCache = (liftedGroups.size > 0 || liftedBox !== null) && !this.rightDown && !isAutoScrolling;
+      const canUseCache =
+        (liftedGroups.size > 0 || liftedBox !== null) &&
+        !this.rightDown &&
+        !isAutoScrolling &&
+        !this.completionCelebration &&
+        celebrationCutLineOpacity >= 0.999 &&
+        !celebrationSweep;
 
       if (canUseCache && this.sceneCache.ensure(gl, this.canvas.width, this.canvas.height)) {
         this.cancelSceneCacheHiddenDispose();
@@ -2344,7 +2436,16 @@ class JigsawApp {
       } else {
         this.sceneCache.invalidate();
         renderer.drawBackgroundLayer(context, this.showImage, this.showBoxBackground, liftedBox);
-        renderer.drawStaticForeground(context, this.showCutLines, liftedGroups, false, liftedBox, null);
+        renderer.drawStaticForeground(
+          context,
+          this.showCutLines,
+          liftedGroups,
+          false,
+          liftedBox,
+          null,
+          celebrationCutLineOpacity,
+          celebrationSweep
+        );
         renderer.drawDynamicOverlay(
           context,
           this.showCutLines,
@@ -2378,7 +2479,7 @@ class JigsawApp {
       PrimitiveRenderer.drawRectangle(gl, screenMVP, c2, x - 1, y - 1, w + 2, h + 2);
     }
 
-    if (liftAnimating) {
+    if (liftAnimating || celebrationAnimating) {
       this.draw();
     }
   }

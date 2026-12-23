@@ -853,6 +853,15 @@ export class Jigsaw {
     this.onTileGroupsLeftChanged?.(this._tileGroupsLeft);
   }
 
+  public getSingleCompletedGroup(): TileGroup | null {
+    let single: TileGroup | null = null;
+    for (const tg of this.allTileGroups()) {
+      if (single) return null;
+      single = tg;
+    }
+    return single;
+  }
+
   public serialize(): Uint8Array {
     return serializeJgw(this);
   }

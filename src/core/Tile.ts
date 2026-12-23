@@ -5,6 +5,7 @@ import { buildDieCutBevelMesh } from './DieCutBevel';
 import { Settings } from './Settings';
 import { triangulatePolygon } from './Triangulate';
 import { Circle, Matrix2D, Point, Rect, Triangle, rgba } from './types';
+import type { LightSweepState } from './CompletionCelebration';
 import { PrimitiveRenderer, createShaderProgram } from '../gl/PrimitiveRenderer';
 import { RenderContext } from '../gl/RenderContext';
 import { Texture } from '../gl/Texture';
@@ -102,6 +103,9 @@ export class Tile {
   private static _texDepthLoc: WebGLUniformLocation | null = null;
   private static _texSizeLoc: WebGLUniformLocation | null = null;
   private static _texSamplerLoc: WebGLUniformLocation | null = null;
+  private static _texSweepParamsLoc: WebGLUniformLocation | null = null;
+  private static _texSweepBoundsLoc: WebGLUniformLocation | null = null;
+  private static _texSweepTintLoc: WebGLUniformLocation | null = null;
   private static readonly _fallbackPuzzleMat = new Matrix2D();
 
   public static resetContext(): void {
@@ -131,11 +135,23 @@ void main(void) {
     const fs = `#version 300 es
 precision highp float;
 uniform sampler2D textureName;
+uniform vec2 uSweepParams;
+uniform vec4 uSweepBounds;
+uniform vec3 uSweepTint;
 in vec2 texcoord;
 out vec4 FragColor;
 void main(void) {
   vec4 c = texture(textureName, texcoord);
   if (c.a < 0.02) discard;
+  if (uSweepParams.y > 0.001) {
+    vec2 puv = (texcoord - uSweepBounds.xy) * uSweepBounds.zw;
+    float diag = puv.x * 0.62 + puv.y * 0.38;
+    float dist = diag - uSweepParams.x;
+    float broad = exp(-(dist * dist) / (2.0 * 0.095 * 0.095));
+    float core = exp(-(dist * dist) / (2.0 * 0.028 * 0.028));
+    float sheen = (broad * 0.32 + core * 0.55) * uSweepParams.y;
+    c.rgb = clamp(c.rgb + (1.0 - c.rgb * 0.65) * uSweepTint * sheen, 0.0, 1.0);
+  }
   FragColor = c;
 }`;
     Tile._texProgram = createShaderProgram(gl, vs, fs);
@@ -143,6 +159,9 @@ void main(void) {
     Tile._texDepthLoc = gl.getUniformLocation(Tile._texProgram, 'uDepth');
     Tile._texSizeLoc = gl.getUniformLocation(Tile._texProgram, 'uTexSize');
     Tile._texSamplerLoc = gl.getUniformLocation(Tile._texProgram, 'textureName');
+    Tile._texSweepParamsLoc = gl.getUniformLocation(Tile._texProgram, 'uSweepParams');
+    Tile._texSweepBoundsLoc = gl.getUniformLocation(Tile._texProgram, 'uSweepBounds');
+    Tile._texSweepTintLoc = gl.getUniformLocation(Tile._texProgram, 'uSweepTint');
   }
 
   public get boundingCircle(): Circle | null {
@@ -573,12 +592,33 @@ void main(void) {
     return Bounds.fromPoints(this.getCornerPoints());
   }
 
-  public static beginTextureBatch(gl: WebGL2RenderingContext, texture: Texture): void {
+  public static beginTextureBatch(
+    gl: WebGL2RenderingContext,
+    texture: Texture,
+    lightSweep: LightSweepState | null = null
+  ): void {
     Tile.ensureTextureShader(gl);
     gl.useProgram(Tile._texProgram);
     texture.bind();
     gl.uniform1i(Tile._texSamplerLoc, 0);
     gl.uniform2f(Tile._texSizeLoc, texture.width, texture.height);
+    if (lightSweep && lightSweep.intensity > 0.001) {
+      gl.uniform2f(Tile._texSweepParamsLoc, lightSweep.progress, lightSweep.intensity);
+      gl.uniform4f(
+        Tile._texSweepBoundsLoc,
+        lightSweep.uvBounds[0],
+        lightSweep.uvBounds[1],
+        lightSweep.uvBounds[2],
+        lightSweep.uvBounds[3]
+      );
+      if (lightSweep.woodFinish) {
+        gl.uniform3f(Tile._texSweepTintLoc, 1.0, 0.95, 0.84);
+      } else {
+        gl.uniform3f(Tile._texSweepTintLoc, 1.0, 0.985, 0.95);
+      }
+    } else {
+      gl.uniform2f(Tile._texSweepParamsLoc, 0.0, 0.0);
+    }
   }
 
   public drawTextureOnly(context: RenderContext, _texture: Texture, depth = 0): void {
