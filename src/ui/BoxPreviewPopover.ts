@@ -234,18 +234,18 @@ export class BoxPreviewPopover {
 
     if (isDropTarget) {
       this.hintEl.textContent = isEmpty
-        ? 'Mittelklick / Esc: Zielbox beenden'
-        : 'Klick: Anzeigen · Mittelklick / Esc: Zielbox beenden';
+        ? 'Rechts-/Mittelklick / Esc: Zielbox beenden'
+        : 'Klick: Anzeigen · Rechts-/Mittelklick / Esc: Zielbox beenden';
     } else if (isEmpty) {
       this.hintEl.textContent =
         boxId === 0
-          ? 'Mittelklick: Teile aus Boxen lösen · Taste 0'
-          : `Mittelklick: Als Zielbox aktivieren · Taste ${label}`;
+          ? 'Rechts-/Mittelklick: Teile aus Boxen lösen · Taste 0'
+          : `Rechts-/Mittelklick: Als Zielbox aktivieren · Taste ${label}`;
     } else {
       this.hintEl.textContent =
         boxId === 0
-          ? 'Klick: Anzeigen · Mittelklick: Aus Box lösen · Taste 0'
-          : `Klick: Anzeigen · Mittelklick: Zielbox · Taste ${label}`;
+          ? 'Klick: Anzeigen · Rechts-/Mittelklick: Aus Box lösen · Taste 0'
+          : `Klick: Anzeigen · Rechts-/Mittelklick: Zielbox · Taste ${label}`;
     }
 
     this.popover.classList.toggle('is-empty', isEmpty);

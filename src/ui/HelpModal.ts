@@ -67,7 +67,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     icon: '🖱️',
     title: 'Maus & Tastatur',
     subtitle: 'Alle Gesten, Ansichtsfunktionen und Tastenkürzel',
-    keywords: ['maus', 'tastatur', 'kürzel', 'shortcut', 'zoom', 'drehen', 'verschieben', 'auswahl', 'shift', 'strg', 'alt', 'scroll', 'vorlage', 'referenzbild', 'leertaste', 'darstellung', 'stanzkanten', 'schatten', 'kontaktschatten', 'greifen', 'boxen', 'klickton', 'lautstärke', 'sound', 'ton', 'stumm', 'rückgängig', 'wiederholen', 'undo', 'redo', 'verlauf'],
+    keywords: ['maus', 'tastatur', 'kürzel', 'shortcut', 'zoom', 'drehen', 'verschieben', 'auswahl', 'shift', 'strg', 'alt', 'scroll', 'trackpad', 'touchpad', 'mauspad', 'pinch', 'pfeiltasten', 'vorlage', 'referenzbild', 'leertaste', 'darstellung', 'stanzkanten', 'schatten', 'kontaktschatten', 'greifen', 'boxen', 'klickton', 'lautstärke', 'sound', 'ton', 'stumm', 'rückgängig', 'wiederholen', 'undo', 'redo', 'verlauf'],
     blocks: [
       {
         heading: 'Maussteuerung',
@@ -80,12 +80,12 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
           {
             keys: ['Mausrad'],
             action: 'Teil drehen / Zoomen',
-            details: 'Über einem Teil (oder beim Ziehen) dreht das Mausrad in 32 Schritten (11,25°). Über freier Fläche zoomt es auf den Mauszeiger.',
+            details: 'Über einem Teil (oder beim Ziehen) dreht das Mausrad in 32 Schritten (11,25°); auf Touchpads weich gesammelt. Über freier Fläche zoomt es auf den Mauszeiger.',
           },
           {
             keys: ['Strg', 'Mausrad'],
             action: 'Immer zoomen',
-            details: 'Zoomt auch dann, wenn der Mauszeiger direkt über einem Puzzleteil liegt.',
+            details: 'Zoomt auch direkt über einem Puzzleteil – unterstützt auf Touchpads auch Zwei-Finger-Pinch-to-Zoom.',
           },
           {
             keys: ['Alt', 'Mausrad'],
@@ -153,6 +153,16 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
             details: 'Alternativ öffnet auch die Taste „?“ diese Hilfe.',
           },
           {
+            keys: ['←', '→'],
+            action: 'Teil drehen (11,25°)',
+            details: 'Dreht das Teil unter dem Mauszeiger oder beim Ziehen (mit Shift: 90°-Schritte) – ideal fürs Touchpad.',
+          },
+          {
+            keys: ['+', '−'],
+            action: 'Hinein- / Herauszoomen',
+            details: 'Zoomt auf den Mauszeiger bzw. die Bildmitte.',
+          },
+          {
             keys: ['Leertaste'],
             action: 'Vorlagebild ein-/ausblenden',
             details: 'Öffnet oder schließt das schwebende Vorlagebild auf der Spielfläche.',
@@ -207,10 +217,10 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
           'Wenn du viele Teile hintereinander in dieselbe Box sortieren möchtest, aktiviere den Ablegemodus:',
         ],
         bullets: [
-          'Aktivieren: Klicke mit der mittleren Maustaste auf einen Box-Button (0–9 oder A–Z, auch auf leere Boxen) in der Werkzeugleiste oder direkt auf das farbige Nummern-/Buchstaben-Badge einer Box auf der Spielfläche.',
+          'Aktivieren: Rechtsklick, Alt+Linksklick oder Mittelklick auf einen Box-Button (0–9 oder A–Z, auch auf leere Boxen) in der Werkzeugleiste oder direkt auf das farbige Nummern-/Buchstaben-Badge einer Box auf der Spielfläche.',
           'Anwenden: Der aktive Button und die Zielbox leuchten mit gelbem Rahmen, und der Mauszeiger auf der Spielfläche zeigt ein farbiges Badge der Zielbox. Jedes Teil, das du jetzt anklickst oder verschiebst, landet beim Loslassen automatisch in dieser Box (bei „0“ wird es aus seiner Box gelöst) – passt es jedoch an ein anderes Teil, rastet es zuerst dort ein und wird nicht in die Box verschoben.',
           'Einmal überspringen: Halte beim Loslassen Strg gedrückt, um ein Teil normal abzulegen, ohne den Modus zu verlassen.',
-          'Beenden: Erneuter Mittelklick auf den aktiven Button/das Badge oder Drücken von Esc beendet den Modus.',
+          'Beenden: Erneuter Rechtsklick, Alt+Linksklick oder Mittelklick auf den aktiven Button/das Badge oder Drücken von Esc beendet den Modus.',
         ],
         tip: 'Kombiniere Mehrfachauswahl (Shift + Ziehen) mit den Tasten 1–9 und A–Z, um ganze Bereiche in einem Schritt zu sortieren.',
       },

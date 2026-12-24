@@ -27,6 +27,7 @@ import { UndoHistory } from './core/UndoHistory';
 import { fillBirchWoodBackground } from './core/ForegroundSegmenter';
 import { computeCropSourceRect, scaleNormalizedOutline } from './core/PuzzleShapes';
 import { hasUrlOption } from './core/UrlOptions';
+import { computeWheelZoomScale, WheelRotationAccumulator } from './core/WheelInput';
 import { TilePathMethod } from './core/TilePathMethod';
 import {
   Color,
@@ -113,6 +114,7 @@ class JigsawApp {
   private dragDidRotate = false;
   private wheelUndoGroup: TileGroup | null = null;
   private wheelUndoTimer: number | undefined;
+  private readonly wheelRotation = new WheelRotationAccumulator();
   private btnUndo = document.getElementById('btn-undo') as HTMLButtonElement;
   private btnRedo = document.getElementById('btn-redo') as HTMLButtonElement;
 
@@ -128,6 +130,9 @@ class JigsawApp {
   private rightDown = false;
   private middleDown = false;
   private suppressNextContextMenu = false;
+  private rightDownPos: Point = { x: 0, y: 0 };
+  private rightDownBadgeBoxId: number | null = null;
+  private rightDidPan = false;
   private dragAnchorTile: Tile | null = null;
   private dragAnchorLocal: Point | null = null;
   private dragBoxGrabOffset: Point | null = null;
@@ -1547,6 +1552,9 @@ class JigsawApp {
     this.rightDown = false;
     this.middleDown = false;
     this.suppressNextContextMenu = false;
+    this.rightDownBadgeBoxId = null;
+    this.rightDidPan = false;
+    this.wheelRotation.reset();
     this.clearDragAnchor();
     this.tdx = 0;
     this.tdy = 0;
@@ -1734,7 +1742,7 @@ class JigsawApp {
     title: string,
     color: Color,
     onClick: () => void,
-    onMiddleClick: () => void,
+    onToggleDropTarget: () => void,
     isDropTarget: boolean,
     isEmpty: boolean,
     id?: string
@@ -1759,9 +1767,19 @@ class JigsawApp {
       btn.style.color = light ? '#181c24' : '#ffffff';
       btn.style.borderColor = light ? 'rgba(24, 28, 36, 0.28)' : 'rgba(255, 255, 255, 0.4)';
     }
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (e) => {
       this.boxPreviewPopover.hide();
+      if (e.altKey) {
+        e.preventDefault();
+        onToggleDropTarget();
+        return;
+      }
       onClick();
+    });
+    btn.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      this.boxPreviewPopover.hide();
+      onToggleDropTarget();
     });
     btn.addEventListener('mouseenter', () => {
       this.boxPreviewPopover.scheduleShow(boxId, btn);
@@ -1775,7 +1793,7 @@ class JigsawApp {
     btn.addEventListener('auxclick', (e) => {
       if (e.button !== 1) return;
       e.preventDefault();
-      onMiddleClick();
+      onToggleDropTarget();
     });
     return btn;
   }
@@ -1809,8 +1827,8 @@ class JigsawApp {
       const countLabel = isEmpty ? 'leer' : `${looseCount} ${looseCount === 1 ? 'Gruppe' : 'Gruppen'}`;
       const isDropTarget = this.dropTargetBoxId === 0;
       const title = isDropTarget
-        ? `Freie Teile (${countLabel}) · Aktiv: angeklickte/verschobene Teile werden aus Boxen gelöst (Mittelklick zum Beenden)`
-        : `Freie Teile (${countLabel}) · Mittelklick: angeklickte/verschobene Teile aus Boxen lösen`;
+        ? `Freie Teile (${countLabel}) · Aktiv: angeklickte/verschobene Teile werden aus Boxen gelöst (Rechts-/Mittelklick zum Beenden)`
+        : `Freie Teile (${countLabel}) · Rechts-/Mittelklick: angeklickte/verschobene Teile aus Boxen lösen`;
       this.boxButtonsContainer.appendChild(
         this.createBoxButton(
           0,
@@ -1839,8 +1857,8 @@ class JigsawApp {
       const countLabel = isEmpty ? 'leer' : `${counts[i]} ${counts[i] === 1 ? 'Gruppe' : 'Gruppen'}`;
       const isDropTarget = this.dropTargetBoxId === boxId;
       const title = isDropTarget
-        ? `Box ${label} (${countLabel}) · Aktiv: angeklickte/verschobene Teile landen hier (Mittelklick zum Beenden)`
-        : `Box ${label} (${countLabel}) · Mittelklick: angeklickte/verschobene Teile hier ablegen`;
+        ? `Box ${label} (${countLabel}) · Aktiv: angeklickte/verschobene Teile landen hier (Rechts-/Mittelklick zum Beenden)`
+        : `Box ${label} (${countLabel}) · Rechts-/Mittelklick: angeklickte/verschobene Teile hier ablegen`;
       this.boxButtonsContainer.appendChild(
         this.createBoxButton(
           boxId,
@@ -1918,6 +1936,9 @@ class JigsawApp {
       this.stopAutoScroll();
       this.rightDown = false;
       this.suppressNextContextMenu = false;
+      this.rightDownBadgeBoxId = null;
+      this.rightDidPan = false;
+      this.wheelRotation.reset();
       this.dragCounter = 0;
       this.dropOverlay.classList.add('hidden');
       this.boxPreviewPopover.hide();
@@ -2120,6 +2141,15 @@ class JigsawApp {
     const posWorld = this.deviceToWorld(posDev);
 
     if (e.button === 0) {
+      if (e.altKey) {
+        const hitBadgeBoxId = this.jigsaw.hitBoxBadge(posWorld);
+        if (hitBadgeBoxId !== null) {
+          e.preventDefault();
+          this.toggleDropTargetBox(hitBadgeBoxId);
+          this.lastPosDevice = posDev;
+          return;
+        }
+      }
       this.leftDown = true;
       this.jigsaw.unselectBox();
       this.clearDragAnchor();
@@ -2153,6 +2183,9 @@ class JigsawApp {
     } else if (e.button === 2) {
       this.rightDown = true;
       this.suppressNextContextMenu = true;
+      this.rightDownPos = { ...posDev };
+      this.rightDidPan = false;
+      this.rightDownBadgeBoxId = !this.leftDown ? this.jigsaw.hitBoxBadge(posWorld) : null;
       if (this.jigsaw.selected || this.jigsaw.selectedBox) {
         this.moveDraggedToWorld(posWorld, 0, 0);
       }
@@ -2189,6 +2222,9 @@ class JigsawApp {
     if (this.rightDown && (e.buttons & 2) === 0) {
       this.rightDown = false;
       this.suppressNextContextMenu = false;
+      this.rightDownBadgeBoxId = null;
+      this.rightDidPan = false;
+      this.wheelRotation.reset();
     }
     if ((this.leftDown && (e.buttons & 1) === 0) || (this.middleDown && (e.buttons & 4) === 0)) {
       this.finishPointerDrag(e);
@@ -2207,6 +2243,9 @@ class JigsawApp {
       this.tdx = 0;
       this.tdy = 0;
       this.stopAutoScroll();
+      if (!this.rightDidPan && Math.hypot(posDev.x - this.rightDownPos.x, posDev.y - this.rightDownPos.y) > 4) {
+        this.rightDidPan = true;
+      }
       const panDx = posDev.x - this.lastPosDevice.x;
       const panDy = posDev.y - this.lastPosDevice.y;
       if (panDx !== 0 || panDy !== 0) {
@@ -2286,7 +2325,13 @@ class JigsawApp {
 
   private onMouseUp(e: MouseEvent): void {
     if (e.button === 2) {
+      const toggleBadgeBoxId = !this.rightDidPan && !this.leftDown ? this.rightDownBadgeBoxId : null;
       this.rightDown = false;
+      this.rightDownBadgeBoxId = null;
+      this.rightDidPan = false;
+      if (toggleBadgeBoxId !== null) {
+        this.toggleDropTargetBox(toggleBadgeBoxId);
+      }
       window.setTimeout(() => {
         this.suppressNextContextMenu = false;
       }, 0);
@@ -2327,6 +2372,7 @@ class JigsawApp {
 
     this.leftDown = false;
     this.middleDown = false;
+    this.wheelRotation.reset();
 
     const hadActiveEdit = Boolean(this.jigsaw.selected || this.jigsaw.selectedBox);
     const draggedTileGroup = Boolean(this.jigsaw.selected);
@@ -2386,43 +2432,20 @@ class JigsawApp {
     this.draw();
   }
 
-  private onWheel(e: WheelEvent): void {
-    if (!this.jigsaw) return;
-    e.preventDefault();
-    this.cancelCompletionCelebration(true);
-    this.recordPlayActivity();
+  private zoomAtWorldPoint(posWorld: Point, scale: number): void {
+    const curScale = Math.hypot(this.viewMatrix.m11, this.viewMatrix.m12) || 1;
+    const targetScale = Math.max(0.02, Math.min(20, curScale * scale));
+    const effectiveScale = targetScale / curScale;
+    this.viewMatrix.translate(posWorld.x, posWorld.y);
+    this.viewMatrix.scale(effectiveScale, effectiveScale);
+    this.viewMatrix.translate(-posWorld.x, -posWorld.y);
+    this.draw();
+  }
 
-    const posDev = this.getDevicePos(e);
-    const posWorld = this.deviceToWorld(posDev);
+  private rotateGroupSteps(group: TileGroup, pivotWorld: Point, steps: number): void {
+    if (steps === 0 || !this.jigsaw) return;
 
-    let selected = null;
-    if (!e.ctrlKey) {
-      if (this.jigsaw.selected) {
-        selected = this.jigsaw.selected;
-      } else {
-        const hitTile = this.jigsaw.hit(posWorld);
-        if (hitTile) selected = hitTile.tileGroup;
-      }
-    }
-
-    // Normalize wheel delta (browser deltaY is positive when scrolling down, opposite of WinForms e.Delta)
-    if (e.deltaY === 0) return;
-    const delta = -Math.sign(e.deltaY) * 120;
-
-    if (!selected) {
-      const b = e.altKey ? 0.9999 : 0.9995;
-      const scale = delta < 0 ? 1 / Math.pow(b, delta) : Math.pow(b, -delta);
-      const curScale = Math.hypot(this.viewMatrix.m11, this.viewMatrix.m12) || 1;
-      const targetScale = Math.max(0.02, Math.min(20, curScale * scale));
-      const effectiveScale = targetScale / curScale;
-      this.viewMatrix.translate(posWorld.x, posWorld.y);
-      this.viewMatrix.scale(effectiveScale, effectiveScale);
-      this.viewMatrix.translate(-posWorld.x, -posWorld.y);
-      this.draw();
-      return;
-    }
-
-    if (this.jigsaw.selected && this.pendingDragSnapshot) {
+    if (this.jigsaw.selected === group && this.pendingDragSnapshot) {
       this.dragDidMutate = true;
       if (!this.dragDidRotate) {
         this.dragDidRotate = true;
@@ -2432,9 +2455,9 @@ class JigsawApp {
         }
       }
     } else {
-      if (this.wheelUndoGroup !== selected) {
+      if (this.wheelUndoGroup !== group) {
         this.pushUndoSnapshot(this.jigsaw.captureState());
-        this.wheelUndoGroup = selected;
+        this.wheelUndoGroup = group;
         const stats = this.ensureCurrentStats();
         if (stats && stats.currentRun.completedAt === undefined) {
           stats.currentRun.rotations++;
@@ -2447,13 +2470,46 @@ class JigsawApp {
       }, 500);
     }
 
-    selected.rotate(posWorld.x, posWorld.y, (delta / -120) * (360 / 32));
-    if (selected.box) {
-      selected.box.recalculateBounds();
+    group.rotate(pivotWorld.x, pivotWorld.y, steps * (360 / 32));
+    if (group.box) {
+      group.box.recalculateBounds();
     }
     if (!this.jigsaw.selected) this.invalidateSceneCache();
     this.markDirty();
     this.draw();
+  }
+
+  private onWheel(e: WheelEvent): void {
+    if (!this.jigsaw) return;
+    e.preventDefault();
+    this.cancelCompletionCelebration(true);
+    this.recordPlayActivity();
+
+    const posDev = this.getDevicePos(e);
+    const posWorld = this.deviceToWorld(posDev);
+
+    let selected: TileGroup | null = null;
+    if (!e.ctrlKey) {
+      if (this.jigsaw.selected) {
+        selected = this.jigsaw.selected;
+      } else {
+        const hitTile = this.jigsaw.hit(posWorld);
+        if (hitTile) selected = hitTile.tileGroup;
+      }
+    }
+
+    if (e.deltaY === 0) return;
+
+    if (!selected) {
+      const scale = computeWheelZoomScale(e.deltaY, e.deltaMode, e.ctrlKey, e.altKey);
+      this.zoomAtWorldPoint(posWorld, scale);
+      return;
+    }
+
+    const steps = this.wheelRotation.consume(e.deltaY, e.deltaMode, selected);
+    if (steps !== 0) {
+      this.rotateGroupSteps(selected, posWorld, steps);
+    }
   }
 
   private onKeyDown(e: KeyboardEvent): void {
@@ -2564,9 +2620,46 @@ class JigsawApp {
     }
 
     if (!this.jigsaw) return;
-    if (this.leftDown || this.middleDown) return;
     if (e.ctrlKey || e.metaKey || e.altKey || this.isAnyModalOpen()) return;
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
+    if (this.middleDown) return;
+
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const posWorld = this.deviceToWorld(this.lastPosDevice);
+      const targetGroup = this.jigsaw.selected ?? this.jigsaw.hit(posWorld)?.tileGroup ?? null;
+      if (targetGroup) {
+        e.preventDefault();
+        this.cancelCompletionCelebration(true);
+        this.recordPlayActivity();
+        const magnitude = e.shiftKey ? 8 : 1;
+        const steps = e.key === 'ArrowLeft' ? -magnitude : magnitude;
+        this.rotateGroupSteps(targetGroup, posWorld, steps);
+        return;
+      }
+    }
+
+    if (!this.leftDown && (!e.shiftKey || e.key === '+')) {
+      const isZoomIn = e.key === '+' || e.code === 'NumpadAdd';
+      const isZoomOut = e.key === '-' || e.code === 'NumpadSubtract';
+      if (isZoomIn || isZoomOut) {
+        e.preventDefault();
+        this.cancelCompletionCelebration(true);
+        this.recordPlayActivity();
+        const insideCanvas =
+          this.lastPosDevice.x >= 0 &&
+          this.lastPosDevice.x <= this.canvasCssWidth &&
+          this.lastPosDevice.y >= 0 &&
+          this.lastPosDevice.y <= this.canvasCssHeight;
+        const anchorDev = insideCanvas
+          ? this.lastPosDevice
+          : { x: this.canvasCssWidth * 0.5, y: this.canvasCssHeight * 0.5 };
+        const scale = Math.pow(0.9995, isZoomIn ? -240 : 240);
+        this.zoomAtWorldPoint(this.deviceToWorld(anchorDev), scale);
+        return;
+      }
+    }
+
+    if (this.leftDown) return;
     const box = parseBoxKey(e.key);
     if (box !== null) {
       this.recordPlayActivity();

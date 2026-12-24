@@ -1,4 +1,5 @@
 import { Jigsaw } from '../core/Jigsaw';
+import { computeWheelZoomScale } from '../core/WheelInput';
 
 export interface ReferencePanelRect {
   x: number;
@@ -525,7 +526,7 @@ export class ReferenceImagePanel {
         const rect = this.canvas.getBoundingClientRect();
         const localX = e.clientX - rect.left;
         const localY = e.clientY - rect.top;
-        const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+        const factor = computeWheelZoomScale(e.deltaY, e.deltaMode, e.ctrlKey, e.altKey, 0.9988, 0.9996);
         this.zoomAtPoint(this.zoom * factor, localX, localY);
       },
       { passive: false }

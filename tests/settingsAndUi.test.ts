@@ -20,6 +20,11 @@ import { Settings } from '../src/core/Settings';
 import { Sound } from '../src/core/Sound';
 import { hasUrlOption } from '../src/core/UrlOptions';
 import {
+  computeWheelZoomScale,
+  normalizeWheelPixels,
+  WheelRotationAccumulator,
+} from '../src/core/WheelInput';
+import {
   computeBoxPreviewPosition,
   computeBoxPreviewViewport,
   formatBoxPreviewCount,
@@ -1270,5 +1275,60 @@ test('ReferenceImagePanel geometry helpers compute aspect-aware rect, clamp boun
   const rFree = computeResizedReferencePanelRect(start, 120, 10, 1600, 800, 1280, 720, false, headerH, 12);
   assert.equal(rFree.width, 432);
   assert.equal(rFree.height, 204);
+});
+
+test('WheelInput normalizes wheel modes, smooths trackpad zoom/pinch, and accumulates rotation', () => {
+  // normalizeWheelPixels handles pixel, line, and page modes and clamps spikes
+  assert.equal(normalizeWheelPixels(0, 0), 0);
+  assert.equal(normalizeWheelPixels(12, 0), 12);
+  assert.equal(normalizeWheelPixels(3, 1), 120);
+  assert.equal(normalizeWheelPixels(-1, 2), -120);
+  assert.equal(normalizeWheelPixels(999, 0), 240);
+  assert.equal(normalizeWheelPixels(-999, 0), -240);
+
+  // Zoom direction: negative deltaY zooms in (>1), positive zooms out (<1)
+  const zoomIn = computeWheelZoomScale(-120, 0, false, false);
+  const zoomOut = computeWheelZoomScale(120, 0, false, false);
+  assert.ok(zoomIn > 1);
+  assert.ok(zoomOut < 1);
+  assert.ok(Math.abs(zoomIn * zoomOut - 1) < 1e-9);
+
+  // Small trackpad delta zooms smoothly (smaller step than classic notch)
+  const smallZoomIn = computeWheelZoomScale(-8, 0, false, false);
+  assert.ok(smallZoomIn > 1 && smallZoomIn < zoomIn);
+
+  // Trackpad pinch (ctrlKey + small pixel delta) is amplified vs normal small delta
+  const pinchZoomIn = computeWheelZoomScale(-8, 0, true, false);
+  assert.ok(pinchZoomIn > smallZoomIn);
+
+  // Alt fine zoom is gentler than normal zoom
+  const fineZoomIn = computeWheelZoomScale(-120, 0, false, true);
+  assert.ok(fineZoomIn > 1 && fineZoomIn < zoomIn);
+
+  // WheelRotationAccumulator: discrete notches emit 1 immediate step
+  const acc = new WheelRotationAccumulator(45, 250);
+  const g1 = { id: 1 };
+  const g2 = { id: 2 };
+  assert.equal(acc.consume(120, 0, g1, 1000), 1);
+  assert.equal(acc.consume(-120, 0, g1, 1010), -1);
+  assert.equal(acc.consume(1, 1, g1, 1020), 1);
+
+  // Small trackpad deltas accumulate until threshold (45px)
+  assert.equal(acc.consume(20, 0, g1, 2000), 0);
+  assert.equal(acc.consume(20, 0, g1, 2010), 0);
+  assert.equal(acc.consume(10, 0, g1, 2020), 1); // total 50 -> 1 step, remainder 5
+
+  // Direction reversal resets accumulator
+  assert.equal(acc.consume(-30, 0, g1, 2030), 0);
+  assert.equal(acc.consume(-20, 0, g1, 2040), -1); // -50 -> -1 step
+
+  // Target change resets accumulator
+  assert.equal(acc.consume(35, 0, g1, 3000), 0);
+  assert.equal(acc.consume(35, 0, g2, 3010), 0);
+  assert.equal(acc.consume(15, 0, g2, 3020), 1);
+
+  // Timeout resets accumulator
+  assert.equal(acc.consume(40, 0, g2, 4000), 0);
+  assert.equal(acc.consume(10, 0, g2, 4500), 0);
 });
 
