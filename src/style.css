@@ -140,8 +140,13 @@ html, body, #app {
 }
 
 .btn.btn-xs {
-  padding: 3px 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 7px;
   font-size: 11px;
+  line-height: 1;
 }
 
 .btn:disabled {
@@ -1394,7 +1399,7 @@ html, body, #app {
 
 .puzzle-card-actions {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 4px;
   margin-top: 2px;
 }
@@ -3232,15 +3237,17 @@ kbd {
 }
 
 .reference-zoom-btn {
+  height: 20px;
   font-variant-numeric: tabular-nums;
-  padding: 1px 6px;
+  padding: 0 6px;
 }
 
 .reference-aspect-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 2px 5px;
+  height: 20px;
+  padding: 0 5px;
   color: var(--muted);
 }
 
