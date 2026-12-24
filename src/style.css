@@ -102,8 +102,32 @@ html, body, #app {
   margin: 0 4px;
 }
 
-.toolbar-spacer {
-  flex: 1;
+.toolbar-break {
+  display: none;
+}
+
+.toolbar-group-utils {
+  margin-left: auto;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.toolbar .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 9px;
+  white-space: nowrap;
+}
+
+.toolbar .btn-segment {
+  height: 26px;
+}
+
+.toolbar .btn-segment .btn {
+  height: 100%;
+  padding: 0 9px;
 }
 
 .btn {
@@ -208,16 +232,16 @@ html, body, #app {
 }
 
 .btn-segment .btn-view-all {
-  padding: 4px 10px 4px 9px;
+  padding: 0 10px 0 9px;
 }
 
 .btn-segment .btn-view-1to1 {
-  padding: 4px 9px;
+  padding: 0 9px;
   font-variant-numeric: tabular-nums;
 }
 
 .btn-segment .btn-history {
-  padding: 4px 8px;
+  padding: 0 8px;
   gap: 0;
 }
 
@@ -268,7 +292,7 @@ html, body, #app {
 }
 
 .btn-segment .btn-reference {
-  padding: 4px 10px 4px 9px;
+  padding: 0 10px 0 9px;
 }
 
 .btn-reference:hover:not(:disabled) .btn-icon {
@@ -295,6 +319,10 @@ html, body, #app {
   align-items: center;
   gap: 5px;
   margin-left: 4px;
+}
+
+.box-buttons:empty {
+  display: none;
 }
 
 .box-btn {
@@ -389,6 +417,21 @@ html, body, #app {
   gap: 6px;
 }
 
+.btn-display:hover:not(:disabled) .btn-icon,
+.btn-background:hover:not(:disabled) .btn-icon {
+  color: #b7d2ff;
+  transform: scale(1.08);
+}
+
+.btn-display:active:not(:disabled) .btn-icon,
+.btn-background:active:not(:disabled) .btn-icon {
+  transform: scale(0.95);
+}
+
+.btn-background {
+  gap: 5px;
+}
+
 .btn[aria-expanded="true"] {
   border-color: var(--accent);
   background: rgba(76, 139, 245, 0.16);
@@ -396,11 +439,11 @@ html, body, #app {
 
 /* Auto-Save Segment Control (matches Sound Control) */
 .btn-segment .btn-autosave-toggle {
-  padding: 4px 7px;
+  padding: 0 7px;
 }
 
 .btn-segment .btn-autosave-save {
-  padding: 4px 8px;
+  padding: 0 8px;
   min-width: 58px;
   justify-content: center;
   font-variant-numeric: tabular-nums;
@@ -453,11 +496,14 @@ html, body, #app {
 .status-text {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  flex: 1 1 120px;
   gap: 6px;
   color: var(--muted);
   font-size: 12px;
   white-space: nowrap;
   min-width: 0;
+  overflow: hidden;
 }
 
 .status-title {
@@ -1964,6 +2010,16 @@ html, body, #app {
 /* Online Help Modal */
 .btn-help {
   font-weight: 600;
+  gap: 5px;
+}
+
+.btn-help:hover:not(:disabled) .btn-icon {
+  color: #b7d2ff;
+  transform: scale(1.08);
+}
+
+.btn-help:active:not(:disabled) .btn-icon {
+  transform: scale(0.95);
 }
 
 /* Background Surface Popover */
@@ -2208,11 +2264,11 @@ html, body, #app {
 
 /* Sound Control & Volume Popover */
 .btn-segment .btn-sound-mute {
-  padding: 4px 7px;
+  padding: 0 7px;
 }
 
 .btn-segment .btn-sound-volume {
-  padding: 4px 8px;
+  padding: 0 8px;
   min-width: 46px;
   justify-content: center;
   font-variant-numeric: tabular-nums;
@@ -3340,4 +3396,125 @@ kbd {
 .app-dialog-input {
   width: 100%;
   font-size: 13px;
+}
+
+/* Responsive Toolbar Layout */
+@media (max-width: 1480px) {
+  .toolbar {
+    padding: 5px 8px;
+    gap: 5px 6px;
+  }
+
+  .toolbar-sep {
+    margin: 0 2px;
+  }
+
+  .toolbar-group-file {
+    order: 1;
+  }
+
+  .toolbar-group-history {
+    order: 2;
+  }
+
+  .toolbar-group-view {
+    order: 3;
+  }
+
+  .toolbar-group-utils {
+    order: 4;
+    margin-left: auto;
+  }
+
+  .toolbar:not(:has(#status-empty:not(.hidden))) .toolbar-break {
+    display: block;
+    order: 9;
+    flex-basis: 100%;
+    height: 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    margin: 1px 0;
+  }
+
+  .toolbar-boxes {
+    order: 10;
+    margin-left: 0;
+  }
+
+  .toolbar-group-cheat {
+    order: 11;
+  }
+
+  .toolbar .cheat-only.toolbar-sep {
+    display: none;
+  }
+
+  .status-text {
+    order: 12;
+    flex: 1 1 auto;
+    justify-content: flex-end;
+  }
+
+  .toolbar:has(#status-empty:not(.hidden)) .status-text {
+    order: 3;
+    justify-content: center;
+  }
+
+  .status-title {
+    max-width: 240px;
+  }
+}
+
+@media (max-width: 960px) {
+  .toolbar-sep {
+    display: none;
+  }
+
+  .btn-view-all span,
+  .btn-reference span,
+  .btn-display span,
+  .btn-background span,
+  .btn-help span {
+    display: none;
+  }
+
+  .toolbar .btn-segment .btn-view-all,
+  .toolbar .btn-segment .btn-reference,
+  .toolbar .btn-display,
+  .toolbar .btn-background,
+  .toolbar .btn-help {
+    padding: 0 7px;
+    gap: 0;
+  }
+
+  .box-btn {
+    width: 22px;
+    height: 22px;
+    font-size: 10.5px;
+  }
+
+  .status-pieces {
+    display: none;
+  }
+
+  .status-title {
+    max-width: 160px;
+  }
+}
+
+@media (max-width: 720px) {
+  .toolbar-group-utils {
+    margin-left: 0;
+  }
+
+  .toolbar:has(#status-empty:not(.hidden)) .status-text {
+    display: none;
+  }
+
+  .status-text {
+    justify-content: flex-start;
+  }
+
+  .status-title {
+    max-width: 140px;
+  }
 }

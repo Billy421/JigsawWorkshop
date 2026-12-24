@@ -8,7 +8,7 @@
   <body>
     <div id="app">
       <header class="toolbar">
-        <div class="toolbar-group">
+        <div class="toolbar-group toolbar-group-file">
           <button id="btn-new" class="btn btn-primary" title="Neues Puzzle erstellen (eigenes oder lizenzfreies Bild)">Neu…</button>
           <button id="btn-library" class="btn" title="Gespeicherte Puzzles &amp; Bilder verwalten">Bibliothek</button>
           <button id="btn-stats" class="btn" title="Spielstatistik &amp; Verlauf anzeigen">Statistik</button>
@@ -16,7 +16,7 @@
 
         <div class="toolbar-sep"></div>
 
-        <div class="toolbar-group">
+        <div class="toolbar-group toolbar-group-history">
           <div class="btn-segment" role="group" aria-label="Verlauf">
             <button id="btn-undo" type="button" class="btn btn-history" title="Rückgängig (Strg+Z)" aria-label="Rückgängig" disabled>
               <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
@@ -35,9 +35,9 @@
 
         <div class="toolbar-sep"></div>
 
-        <div class="toolbar-group">
+        <div class="toolbar-group toolbar-group-view">
           <div class="btn-segment" role="group" aria-label="Ansicht">
-            <button id="btn-view-all" class="btn btn-view-all" title="Alles anzeigen (Übersicht)" disabled>
+            <button id="btn-view-all" class="btn btn-view-all" title="Alles anzeigen (Übersicht)" aria-label="Alles anzeigen" disabled>
               <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M2.25 6V3.25c0-.55.45-1 1-1H6M10 2.25h2.75c.55 0 1 .45 1 1V6M13.75 10v2.75c0 .55-.45 1-1 1H10M6 13.75H3.25c-.55 0-1-.45-1-1V10" />
                 <rect x="5.5" y="5.5" width="5" height="5" rx="1" />
@@ -45,7 +45,7 @@
               <span>Alles</span>
             </button>
             <button id="btn-view-1to1" class="btn btn-view-1to1" title="Zoom 1:1 (Originalgröße)" disabled>1:1</button>
-            <button id="btn-reference" type="button" class="btn btn-reference" title="Vorlagebild ein-/ausblenden (Leertaste)" aria-pressed="false" disabled>
+            <button id="btn-reference" type="button" class="btn btn-reference" title="Vorlagebild ein-/ausblenden (Leertaste)" aria-label="Vorlagebild ein-/ausblenden" aria-pressed="false" disabled>
               <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
                 <rect x="2" y="2.75" width="12" height="10.5" rx="1.5" />
                 <circle cx="5.75" cy="6.25" r="1.15" />
@@ -54,12 +54,13 @@
               <span>Vorlage</span>
             </button>
           </div>
-          <div id="box-buttons" class="box-buttons"></div>
         </div>
+
+        <div id="box-buttons" class="box-buttons toolbar-boxes"></div>
 
         <div class="toolbar-sep cheat-only"></div>
 
-        <div class="toolbar-group cheat-only">
+        <div class="toolbar-group toolbar-group-cheat cheat-only">
           <button id="btn-hint" class="btn" title="Passendes Paar markieren" disabled>Hinweis</button>
           <button id="btn-edges" class="btn" title="Randteile in Box 9 sortieren" disabled>Ränder → 9</button>
           <button id="btn-unrotate" class="btn" title="Alle Teile gerade ausrichten" disabled>Ausrichten</button>
@@ -69,12 +70,12 @@
 
         <div class="toolbar-sep cheat-only"></div>
 
-        <div class="toolbar-group toggles cheat-only">
+        <div class="toolbar-group toggles toolbar-group-cheat cheat-only">
           <label class="toggle"><input type="checkbox" id="chk-image" /> Bild</label>
           <label class="toggle"><input type="checkbox" id="chk-connections" /> Nachbarn</label>
         </div>
 
-        <div class="toolbar-spacer"></div>
+        <div class="toolbar-break" aria-hidden="true"></div>
         <div id="status-text" class="status-text">
           <span id="status-empty" class="status-empty">Kein Puzzle geladen</span>
           <span id="status-title" class="status-title hidden"></span>
@@ -82,44 +83,58 @@
           <span id="status-progress" class="status-progress hidden"></span>
           <span id="status-timer" class="status-timer hidden" role="button" tabindex="0" title="Aktive Spielzeit – klicken für Spielstatistik"></span>
         </div>
-        <div class="toolbar-spacer"></div>
-        <div id="autosave-segment" class="btn-segment autosave-segment" role="group" aria-label="Automatisches Speichern">
-          <button id="btn-autosave-toggle" type="button" class="btn btn-autosave-toggle" title="Automatisches Speichern ein-/ausschalten" aria-label="Automatisches Speichern ein-/ausschalten" aria-pressed="false">
-            <svg class="btn-icon autosave-icon" viewBox="0 0 16 16" aria-hidden="true">
-              <path class="autosave-disk" d="M3.25 2.25h7.35l3.15 3.15v7.35a1 1 0 0 1-1 1h-9.5a1 1 0 0 1-1-1v-9.5a1 1 0 0 1 1-1Z" />
-              <path class="autosave-slot" d="M5.25 2.25v3.25h4.5V2.25" />
-              <path class="autosave-label" d="M4.75 13.75V9.25a.6.6 0 0 1 .6-.6h5.3a.6.6 0 0 1 .6.6v4.5" />
-              <path class="autosave-off-slash" d="M2.5 2.5 13.5 13.5" />
+        <div class="toolbar-group toolbar-group-utils">
+          <div id="autosave-segment" class="btn-segment autosave-segment" role="group" aria-label="Automatisches Speichern">
+            <button id="btn-autosave-toggle" type="button" class="btn btn-autosave-toggle" title="Automatisches Speichern ein-/ausschalten" aria-label="Automatisches Speichern ein-/ausschalten" aria-pressed="false">
+              <svg class="btn-icon autosave-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <path class="autosave-disk" d="M3.25 2.25h7.35l3.15 3.15v7.35a1 1 0 0 1-1 1h-9.5a1 1 0 0 1-1-1v-9.5a1 1 0 0 1 1-1Z" />
+                <path class="autosave-slot" d="M5.25 2.25v3.25h4.5V2.25" />
+                <path class="autosave-label" d="M4.75 13.75V9.25a.6.6 0 0 1 .6-.6h5.3a.6.6 0 0 1 .6.6v4.5" />
+                <path class="autosave-off-slash" d="M2.5 2.5 13.5 13.5" />
+              </svg>
+            </button>
+            <button id="btn-autosave-save" type="button" class="btn btn-autosave-save" title="Spielstand sofort speichern (Strg+S)" disabled>
+              <span id="autosave-status-label">Auto</span>
+            </button>
+          </div>
+          <button id="btn-display" type="button" class="btn btn-display" title="Darstellung, Effekte &amp; Auto-Kontrast einstellen" aria-label="Darstellung" aria-haspopup="dialog" aria-expanded="false">
+            <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M2.5 4.25h11M2.5 8h11M2.5 11.75h11" />
+              <circle cx="5.5" cy="4.25" r="1.4" fill="var(--bg)" />
+              <circle cx="10.5" cy="8" r="1.4" fill="var(--bg)" />
+              <circle cx="6.5" cy="11.75" r="1.4" fill="var(--bg)" />
             </svg>
+            <span>Darstellung</span>
           </button>
-          <button id="btn-autosave-save" type="button" class="btn btn-autosave-save" title="Spielstand sofort speichern (Strg+S)" disabled>
-            <span id="autosave-status-label">Auto</span>
+          <button id="btn-background" type="button" class="btn btn-background" title="Tischoberfläche &amp; Hintergrundfarbe wählen" aria-label="Unterlage" aria-haspopup="dialog" aria-expanded="false">
+            <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
+              <rect x="2" y="2.5" width="12" height="11" rx="1.75" />
+              <path d="M2.5 8.5 8.5 2.5M4.5 13.5 13.5 4.5M10 13.5 13.5 10" />
+            </svg>
+            <span>Unterlage</span>
+          </button>
+          <div id="sound-segment" class="btn-segment sound-segment" role="group" aria-label="Klickton">
+            <button id="btn-sound-mute" type="button" class="btn btn-sound-mute" title="Klickton beim Zusammenfügen ein-/ausschalten" aria-label="Klickton ein-/ausschalten" aria-pressed="false">
+              <svg class="btn-icon sound-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <path class="sound-speaker" d="M2.5 6.25h2.4l3.1-2.6v8.7l-3.1-2.6H2.5a.75.75 0 0 1-.75-.75V7a.75.75 0 0 1 .75-.75Z" />
+                <path class="sound-wave-low" d="M10.4 6.1a2.7 2.7 0 0 1 0 3.8" />
+                <path class="sound-wave-high" d="M12.3 4.3a5.2 5.2 0 0 1 0 7.4" />
+                <path class="sound-mute-x" d="M10.5 6l3.5 4M14 6l-3.5 4" />
+              </svg>
+            </button>
+            <button id="btn-sound-volume" type="button" class="btn btn-sound-volume" title="Lautstärke des Klicktons einstellen" aria-haspopup="dialog" aria-expanded="false">
+              <span id="sound-volume-label">100 %</span>
+            </button>
+          </div>
+          <button id="btn-help" type="button" class="btn btn-help" title="Online-Hilfe öffnen (F1 oder ?)" aria-label="Hilfe">
+            <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="8" cy="8" r="6" />
+              <path d="M6.2 6.1a1.9 1.9 0 0 1 3.65.65c0 1.2-1.85 1.5-1.85 2.6" />
+              <circle cx="8" cy="11.65" r="0.65" fill="currentColor" stroke="none" />
+            </svg>
+            <span>Hilfe</span>
           </button>
         </div>
-        <button id="btn-display" type="button" class="btn btn-display" title="Darstellung, Effekte &amp; Auto-Kontrast einstellen" aria-haspopup="dialog" aria-expanded="false">
-          <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M2.5 4.25h11M2.5 8h11M2.5 11.75h11" />
-            <circle cx="5.5" cy="4.25" r="1.4" fill="var(--bg)" />
-            <circle cx="10.5" cy="8" r="1.4" fill="var(--bg)" />
-            <circle cx="6.5" cy="11.75" r="1.4" fill="var(--bg)" />
-          </svg>
-          <span>Darstellung</span>
-        </button>
-        <button id="btn-background" type="button" class="btn" title="Tischoberfläche &amp; Hintergrundfarbe wählen" aria-haspopup="dialog" aria-expanded="false">Unterlage</button>
-        <div id="sound-segment" class="btn-segment sound-segment" role="group" aria-label="Klickton">
-          <button id="btn-sound-mute" type="button" class="btn btn-sound-mute" title="Klickton beim Zusammenfügen ein-/ausschalten" aria-label="Klickton ein-/ausschalten" aria-pressed="false">
-            <svg class="btn-icon sound-icon" viewBox="0 0 16 16" aria-hidden="true">
-              <path class="sound-speaker" d="M2.5 6.25h2.4l3.1-2.6v8.7l-3.1-2.6H2.5a.75.75 0 0 1-.75-.75V7a.75.75 0 0 1 .75-.75Z" />
-              <path class="sound-wave-low" d="M10.4 6.1a2.7 2.7 0 0 1 0 3.8" />
-              <path class="sound-wave-high" d="M12.3 4.3a5.2 5.2 0 0 1 0 7.4" />
-              <path class="sound-mute-x" d="M10.5 6l3.5 4M14 6l-3.5 4" />
-            </svg>
-          </button>
-          <button id="btn-sound-volume" type="button" class="btn btn-sound-volume" title="Lautstärke des Klicktons einstellen" aria-haspopup="dialog" aria-expanded="false">
-            <span id="sound-volume-label">100 %</span>
-          </button>
-        </div>
-        <button id="btn-help" class="btn btn-help" title="Online-Hilfe öffnen (F1 oder ?)">? Hilfe</button>
       </header>
 
       <div id="display-popover" class="bg-popover display-popover hidden" role="dialog" aria-label="Darstellung &amp; Effekte">
