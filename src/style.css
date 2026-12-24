@@ -2007,6 +2007,55 @@ html, body, #app {
   gap: 8px;
 }
 
+.modal-colors-card {
+  width: min(560px, 95vw);
+}
+
+.colors-hint {
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  background: #1a1d24;
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.box-settings-row {
+  gap: 8px;
+}
+
+.color-box-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  font-weight: 700;
+  font-size: 11px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.box-name-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.box-name-input {
+  width: 100%;
+  min-width: 0;
+}
+
+.box-remove-btn {
+  width: 24px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1;
+}
+
 /* Online Help Modal */
 .btn-help {
   font-weight: 600;
@@ -2240,7 +2289,8 @@ html, body, #app {
 
 .display-popover-footer {
   flex-direction: row;
-  justify-content: flex-end;
+  justify-content: space-between;
+  align-items: center;
 }
 
 .bg-popover-footer {
@@ -2426,6 +2476,8 @@ html, body, #app {
   font-weight: 600;
   color: var(--text);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .box-preview-target {

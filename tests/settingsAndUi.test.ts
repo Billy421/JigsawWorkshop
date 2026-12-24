@@ -1197,6 +1197,20 @@ test('Settings showBoxBackground defaults to true and can be toggled', () => {
   }
 });
 
+test('Settings showBoxNames defaults to true and can be toggled', () => {
+  const s = Settings.instance;
+  const orig = s.showBoxNames;
+  try {
+    assert.equal(s.showBoxNames, true);
+    s.showBoxNames = false;
+    assert.equal(s.showBoxNames, false);
+    s.showBoxNames = true;
+    assert.equal(s.showBoxNames, true);
+  } finally {
+    s.showBoxNames = orig;
+  }
+});
+
 test('computeAnchoredPopoverPosition aligns right edge and clamps within viewport', () => {
   // Normal right-aligned position in wide viewport
   assert.deepEqual(
@@ -1377,11 +1391,14 @@ test('AppDialog supports alert, danger confirm, prompt, cancel, and FIFO queuing
   const message = createFakeDialogElement();
   const inputBase = createFakeDialogElement(true);
   let selected = 0;
+  const attrs = new Map<string, string>();
   const input: AppDialogInputLike = {
     ...inputBase.el,
     value: '',
     placeholder: '',
     select: () => { selected++; },
+    setAttribute: (name, value) => { attrs.set(name, value); },
+    removeAttribute: (name) => { attrs.delete(name); },
   };
   const form = createFakeDialogElement();
   const btnClose = createFakeDialogElement();
@@ -1426,6 +1443,7 @@ test('AppDialog supports alert, danger confirm, prompt, cancel, and FIFO queuing
     title: 'Umbenennen',
     message: 'Neuer Name:',
     defaultValue: 'Alt',
+    maxLength: 32,
   });
 
   // Danger confirm is active first, focuses cancel button
@@ -1435,14 +1453,22 @@ test('AppDialog supports alert, danger confirm, prompt, cancel, and FIFO queuing
   assert.equal(dialog.closeActiveAsCancel(), true);
   assert.equal(await pConfirm, false);
 
-  // Queued prompt immediately takes over with pre-filled value and selection
+  // Queued prompt immediately takes over with pre-filled value, maxlength, and selection
   assert.equal(dialog.isOpen(), true);
   assert.equal(input.value, 'Alt');
+  assert.equal(attrs.get('maxlength'), '32');
   assert.equal(selected, 1);
   input.value = 'Neu';
   form.emit('submit', { preventDefault: () => {} });
   assert.equal(await pPrompt, 'Neu');
   assert.equal(dialog.isOpen(), false);
+
+  // Prompt without maxLength removes attribute; empty submit resolves '' (not null)
+  const pPromptEmpty = dialog.prompt('Name?', 'Test');
+  assert.equal(attrs.has('maxlength'), false);
+  input.value = '';
+  form.emit('submit', { preventDefault: () => {} });
+  assert.equal(await pPromptEmpty, '');
 
   // Prompt cancel resolves null
   const pPromptCancel = dialog.prompt('Name?', 'Test');

@@ -215,7 +215,7 @@ export class BoxPreviewPopover {
       }
       box.recalculateBounds();
       label = getBoxLabel(boxId);
-      title = `Box ${label}`;
+      title = box.name ? `Box ${label} · ${box.name}` : `Box ${label}`;
       color = box.color;
       groups = box.tileGroups.filter((tg) => tg.tiles.length > 0);
     }

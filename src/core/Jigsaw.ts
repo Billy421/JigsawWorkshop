@@ -1,5 +1,6 @@
 import { Bounds } from './Bounds';
-import { Box, DEFAULT_BOX_COUNT, MAX_BOX_COUNT } from './Box';
+import { Box, DEFAULT_BOX_COUNT, MAX_BOX_COUNT, sanitizeBoxName, sanitizeBoxNames } from './Box';
+import type { BoxNamesMap } from '../storage/types';
 import { buildNewJigsawData, resizeImageIfTooBig } from './JigsawFactory';
 import { deserializeJgwData, peekJgwPictureName, serializeJgw } from './JgwSerializer';
 import { Settings } from './Settings';
@@ -365,6 +366,38 @@ export class Jigsaw {
     return this._boxesOrdered[boxId - 1]?.color ?? Settings.instance.getBoxColor(boxId);
   }
 
+  public getBoxName(boxId: number): string {
+    return this._boxesOrdered[boxId - 1]?.name ?? '';
+  }
+
+  public setBoxName(boxId: number, name: string): boolean {
+    const box = this._boxesOrdered[boxId - 1];
+    if (!box) return false;
+    const cleaned = sanitizeBoxName(name);
+    if (box.name === cleaned) return false;
+    box.name = cleaned;
+    return true;
+  }
+
+  public getBoxNames(): BoxNamesMap | undefined {
+    const out: BoxNamesMap = {};
+    let count = 0;
+    for (const box of this._boxesOrdered) {
+      if (box.name) {
+        out[box.index] = box.name;
+        count++;
+      }
+    }
+    return count > 0 ? out : undefined;
+  }
+
+  public applyBoxNames(names?: BoxNamesMap): void {
+    const cleaned = sanitizeBoxNames(names);
+    for (const box of this._boxesOrdered) {
+      box.name = cleaned?.[box.index] ?? '';
+    }
+  }
+
   public addBox(): Box | null {
     if (this._boxesOrdered.length >= MAX_BOX_COUNT) return null;
     const box = new Box(this._boxesOrdered.length + 1, this._boxUnitSize);
@@ -372,6 +405,30 @@ export class Jigsaw {
     this._boxes.push(box);
     this._zOrder.push(box);
     return box;
+  }
+
+  public removeBox(boxId: number): boolean {
+    if (boxId <= DEFAULT_BOX_COUNT || boxId > this._boxesOrdered.length) return false;
+    const box = this._boxesOrdered[boxId - 1];
+    if (!box || box.tileGroups.length > 0) return false;
+
+    this._boxesOrdered.splice(boxId - 1, 1);
+    const bIdx = this._boxes.indexOf(box);
+    if (bIdx >= 0) this._boxes.splice(bIdx, 1);
+    const zIdx = this._zOrder.indexOf(box);
+    if (zIdx >= 0) this._zOrder.splice(zIdx, 1);
+
+    for (let i = 0; i < this._boxesOrdered.length; i++) {
+      this._boxesOrdered[i].index = i + 1;
+    }
+
+    if (this._selectedBox === box) this._selectedBox = null;
+    if (this.dropTargetBoxId === boxId) {
+      this.dropTargetBoxId = null;
+    } else if (this.dropTargetBoxId !== null && this.dropTargetBoxId > boxId) {
+      this.dropTargetBoxId -= 1;
+    }
+    return true;
   }
 
   public getBoxCounts(): number[] {
@@ -875,6 +932,8 @@ export class Jigsaw {
       tg.dispose();
     }
 
+    const prevNames = this.getBoxNames();
+
     this._tileGroups.length = 0;
     this._boxes.length = 0;
     this._boxesOrdered.length = 0;
@@ -885,6 +944,7 @@ export class Jigsaw {
       this._boxesOrdered.push(box);
       this._boxes.push(box);
     }
+    this.applyBoxNames(prevNames);
 
     for (const tile of tiles) {
       if (tile.edges) {

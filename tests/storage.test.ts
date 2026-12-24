@@ -975,3 +975,27 @@ test('PuzzleBundle (.jgwz) round-trips optional stats and tolerates missing stat
   const importedWithoutStats = await importPuzzleBundle(withoutStats.bytes);
   assert.equal(importedWithoutStats.manifest.stats, undefined);
 });
+
+test('PuzzleBundle (.jgwz) round-trips optional boxNames and sanitizes invalid entries', async () => {
+  const jgwBytes = new Uint8Array([1, 2, 3, 4]);
+  const imageBlob = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: 'image/jpeg' });
+  const exported = await exportPuzzleBundle(
+    {
+      title: 'Named Boxes',
+      jgwFileName: 'named.jgw',
+      createdAt: 1000,
+      updatedAt: 2000,
+      nx: 4,
+      ny: 4,
+      groupsLeft: 16,
+    },
+    jgwBytes,
+    imageBlob,
+    'named.jpg',
+    undefined,
+    undefined,
+    { 1: '  Rand  ', 10: 'Himmel   blau', 0: 'Invalid', 99: 'Out' } as Record<number, string>
+  );
+  const imported = await importPuzzleBundle(exported.bytes);
+  assert.deepEqual(imported.manifest.boxNames, { 1: 'Rand', 10: 'Himmel blau' });
+});

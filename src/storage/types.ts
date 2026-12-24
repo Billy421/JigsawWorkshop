@@ -81,11 +81,14 @@ export interface StoredPuzzleListItem extends StoredPuzzleMeta {
   imageFileName?: string;
 }
 
+export type BoxNamesMap = Record<number, string>;
+
 export interface StoredPuzzleState {
   puzzleId: string;
   jgwBytes: ArrayBuffer;
   viewMatrix?: ViewMatrixTuple;
   background?: PuzzleBackgroundConfig;
+  boxNames?: BoxNamesMap;
 }
 
 export interface PuzzleWithImage {

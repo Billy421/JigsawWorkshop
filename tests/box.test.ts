@@ -1,8 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Bounds } from '../src/core/Bounds';
-import { Box, DEFAULT_BOX_COUNT, getBoxLabel, MAX_BOX_COUNT, parseBoxKey } from '../src/core/Box';
-import { DEFAULT_BOX_COLORS } from '../src/core/Settings';
+import {
+  Box,
+  DEFAULT_BOX_COUNT,
+  getBoxLabel,
+  MAX_BOX_COUNT,
+  MAX_BOX_NAME_LENGTH,
+  parseBoxKey,
+  sanitizeBoxName,
+  sanitizeBoxNames,
+} from '../src/core/Box';
+import { Jigsaw } from '../src/core/Jigsaw';
+import { DEFAULT_BOX_COLORS, Settings } from '../src/core/Settings';
 import type { TileGroup } from '../src/core/TileGroup';
 import { isLightColor } from '../src/core/types';
 
@@ -202,4 +212,104 @@ test('Box.calculateFreeRectanglesFor reflects the held group dimensions and skip
     'larger held tile should filter out inner gaps narrower than minTileWidth'
   );
   assert.ok(largeRects.length > 0, 'outer free rectangles should still remain');
+});
+
+test('Box names sanitize cleanly and Jigsaw supports box renaming, removal, and undo/redo', () => {
+  assert.equal(sanitizeBoxName('  Himmel   &   Wolken  '), 'Himmel & Wolken');
+  assert.equal(sanitizeBoxName('   '), '');
+  assert.equal(sanitizeBoxName(123), '');
+  assert.equal(sanitizeBoxName('x'.repeat(50)).length, MAX_BOX_NAME_LENGTH);
+
+  assert.equal(sanitizeBoxNames(null), undefined);
+  assert.equal(sanitizeBoxNames({ 0: 'Invalid', 99: 'Invalid', 2: '  ' }), undefined);
+  assert.deepEqual(
+    sanitizeBoxNames({ 0: 'Drop', 1: '  Rand  ', 10: 'Himmel   blau', 99: 'Out' }),
+    { 1: 'Rand', 10: 'Himmel blau' }
+  );
+
+  const fakeCanvas = { width: 400, height: 200 } as unknown as HTMLCanvasElement;
+  const jigsaw = Jigsaw.createNew('box-names.jpg', fakeCanvas, 2, 1, true, false, false);
+
+  // Set, get, apply box names
+  assert.equal(jigsaw.getBoxNames(), undefined);
+  assert.equal(jigsaw.setBoxName(1, '  Rand  '), true);
+  assert.equal(jigsaw.setBoxName(1, 'Rand'), false);
+  assert.equal(jigsaw.getBoxName(1), 'Rand');
+  assert.deepEqual(jigsaw.getBoxNames(), { 1: 'Rand' });
+
+  // Add two extra boxes (10 = A, 11 = B)
+  assert.ok(jigsaw.addBox());
+  assert.ok(jigsaw.addBox());
+  jigsaw.setBoxName(10, 'Himmel');
+  jigsaw.setBoxName(11, 'Wasser');
+  assert.equal(jigsaw.boxesOrdered.length, 11);
+
+  // Cannot remove base box 1..9
+  assert.equal(jigsaw.removeBox(9), false);
+
+  // Put a tile in box 10 -> cannot remove non-empty box 10
+  const group = jigsaw.tileGroups[0];
+  assert.equal(jigsaw.moveToBox(group, 10), true);
+  assert.equal(jigsaw.removeBox(10), false);
+
+  // Move tile out of box 10 into box 11 -> box 10 is empty, box 11 is non-empty
+  assert.equal(jigsaw.moveToBox(group, 11), true);
+  assert.equal(jigsaw.removeBox(11), false);
+
+  // Remove empty box 10 with dropTargetBoxId on 11 -> shifts box 11 down to 10 preserving name & dropTarget
+  jigsaw.dropTargetBoxId = 11;
+  const snapBeforeRemove = jigsaw.captureState();
+  assert.equal(jigsaw.removeBox(10), true);
+  assert.equal(jigsaw.boxesOrdered.length, 10);
+  assert.equal(jigsaw.boxesOrdered[9].index, 10);
+  assert.equal(jigsaw.getBoxName(10), 'Wasser');
+  assert.equal(jigsaw.dropTargetBoxId, 10);
+
+  // Undo restores box count and tile assignment
+  jigsaw.restoreState(snapBeforeRemove);
+  assert.equal(jigsaw.boxesOrdered.length, 11);
+  assert.equal(jigsaw.getBoxCounts()[10], 1);
+
+  // Replay preserves base box names (1..9)
+  jigsaw.resetWithSamePieces(true, false, false);
+  assert.equal(jigsaw.boxesOrdered.length, DEFAULT_BOX_COUNT);
+  assert.equal(jigsaw.getBoxName(1), 'Rand');
+});
+
+test('Box.getLabelPillGeometry and hitBadge support the visible label pill', () => {
+  const prevShowBoxNames = Settings.instance.showBoxNames;
+  try {
+    const box = new Box(1, 150);
+    box.addTileGroup(makeStubGroup(100, 200, 400, 500));
+    const badge = box.getBadgeGeometry()!;
+    assert.ok(badge !== null);
+
+    // No name -> no pill
+    Settings.instance.showBoxNames = true;
+    assert.equal(box.getLabelPillGeometry(3), null);
+
+    // Named and visible -> pill matches circle height and clamps extreme aspect ratio
+    box.name = 'Himmel';
+    const pill = box.getLabelPillGeometry(3)!;
+    assert.ok(pill !== null);
+    assert.equal(pill.height, badge.radius * 2);
+    assert.equal(pill.radius, badge.radius);
+    assert.equal(pill.width, badge.radius * 6);
+
+    const widePill = box.getLabelPillGeometry(20)!;
+    assert.equal(widePill.width, badge.radius * 16);
+
+    // Center of pill hits; outer sharp corner outside capsule arc does not
+    const pillCenter = { x: pill.x + pill.width * 0.5, y: pill.y + pill.height * 0.5 };
+    assert.equal(box.hitBadge(pillCenter, 3), true);
+    assert.equal(box.hitBadge({ x: pill.x + 1, y: pill.y + 1 }, 3), false);
+
+    // Hidden names -> pill returns null and does not hit, circle still hits
+    Settings.instance.showBoxNames = false;
+    assert.equal(box.getLabelPillGeometry(3), null);
+    assert.equal(box.hitBadge(pillCenter, 3), false);
+    assert.equal(box.hitBadge({ x: badge.cx, y: badge.cy }, 3), true);
+  } finally {
+    Settings.instance.showBoxNames = prevShowBoxNames;
+  }
 });

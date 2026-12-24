@@ -197,6 +197,14 @@
           </label>
           <label class="display-switch-row">
             <span class="display-switch-text">
+              <span class="display-switch-title">Box-Namen auf Spielfläche</span>
+              <span class="display-switch-desc">Vergebene Namen neben den Box-Badges anzeigen</span>
+            </span>
+            <input type="checkbox" id="chk-boxnames" class="display-switch-input" checked />
+            <span class="display-switch-track" aria-hidden="true"></span>
+          </label>
+          <label class="display-switch-row">
+            <span class="display-switch-text">
               <span class="display-switch-title">Tischbeleuchtung (Vignette)</span>
               <span class="display-switch-desc">Sanfte Randabdunklung der Unterlage</span>
             </span>
@@ -213,6 +221,7 @@
           </label>
         </div>
         <div class="bg-popover-footer display-popover-footer">
+          <button type="button" id="btn-display-boxes" class="btn btn-sm">Sortierboxen &amp; Farben…</button>
           <button type="button" id="btn-display-reset" class="btn btn-sm">Standard</button>
         </div>
       </div>
@@ -662,9 +671,9 @@
 
     <!-- Colors Modal -->
     <div id="modal-colors" class="modal hidden">
-      <div class="modal-card">
+      <div class="modal-card modal-colors-card">
         <div class="modal-header">
-          <h2>Farben &amp; Transparenz</h2>
+          <h2>Sortierboxen &amp; Farben</h2>
           <button class="modal-close" data-close="modal-colors">×</button>
         </div>
         <div class="modal-body" id="colors-body"></div>

@@ -5,7 +5,7 @@ import {
   recommendBackgroundPresetForImage,
 } from './core/Background';
 import { Bounds } from './core/Bounds';
-import { Box, DEFAULT_BOX_COUNT, getBoxLabel, MAX_BOX_COUNT, parseBoxKey } from './core/Box';
+import { Box, DEFAULT_BOX_COUNT, getBoxLabel, MAX_BOX_COUNT, MAX_BOX_NAME_LENGTH, parseBoxKey } from './core/Box';
 import { CompletionCelebration, LightSweepState } from './core/CompletionCelebration';
 import { Jigsaw, JigsawStateSnapshot, PuzzleImageSource, resizeImageIfTooBig } from './core/Jigsaw';
 import {
@@ -222,6 +222,7 @@ class JigsawApp {
       },
       getViewMatrixTuple: () => this.getViewMatrixTuple(),
       getCurrentBackgroundConfig: () => this.getCurrentBackgroundConfig(),
+      getBoxNames: () => this.jigsaw?.getBoxNames(),
       isPointerActive: () => this.leftDown || this.rightDown || this.middleDown,
       flushPlayTime: () => this.flushPlayTime(),
     });
@@ -232,12 +233,25 @@ class JigsawApp {
       onVisibilityChanged: () => this.syncTimerEnvironment(),
     });
     this.colorsModal = new ColorsModal({
-      onChanged: () => this.draw(),
+      onChanged: (dirty) => {
+        this.invalidateSceneCache();
+        this.adjustBoxButtons();
+        if (dirty) this.autoSave.markDirty();
+        this.draw();
+      },
       onBackgroundColorChanged: (rgbChanged) => {
         if (rgbChanged) this.autoSave.markDirty();
         this.backgroundPopover.refresh();
       },
       getBoxCount: () => this.jigsaw?.boxesOrdered.length ?? DEFAULT_BOX_COUNT,
+      hasActivePuzzle: () => Boolean(this.jigsaw),
+      getBoxName: (id) => this.jigsaw?.getBoxName(id) ?? '',
+      setBoxName: (id, name) => {
+        this.jigsaw?.setBoxName(id, name);
+      },
+      getBoxGroupCount: (id) => this.jigsaw?.getBoxCounts()[id - 1] ?? 0,
+      removeExtraBox: (id) => this.removeExtraBox(id),
+      isCheatMode: () => document.body.classList.contains('cheat-mode'),
       onVisibilityChanged: () => this.syncTimerEnvironment(),
     });
     this.displayPopover = new DisplayPopover({
@@ -258,6 +272,7 @@ class JigsawApp {
         this.showBoxBackground = show;
         Settings.instance.showBoxBackground = show;
       },
+      onOpenBoxSettings: () => this.colorsModal.open(),
     });
     this.backgroundPopover = new BackgroundPopover({
       onBeforeOpen: () => {
@@ -861,6 +876,7 @@ class JigsawApp {
       const img = await blobToImage(loaded.image.blob);
       const canvasImg = resizeImageIfTooBig(img, this.maxTextureSize);
       const { jigsaw } = Jigsaw.deserialize(loaded.meta.jgwFileName, loaded.state.jgwBytes, canvasImg);
+      jigsaw.applyBoxNames(loaded.state.boxNames);
 
       const actualTotal = jigsaw.totalTiles;
       const actualGroupsLeft = jigsaw.getTileGroupsLeft();
@@ -961,6 +977,7 @@ class JigsawApp {
       const canvasImg = resizeImageIfTooBig(img, this.maxTextureSize);
       const jgwName = manifest.jgwFileName || `${sanitizeFileName(manifest.title)}.jgw`;
       const { jigsaw } = Jigsaw.deserialize(jgwName, jgwBytes, canvasImg);
+      jigsaw.applyBoxNames(manifest.boxNames);
 
       const now = Date.now();
       const puzzleId = generateId();
@@ -995,6 +1012,7 @@ class JigsawApp {
         jgwBytes,
         viewMatrix: manifest.viewMatrix ?? this.getViewMatrixTuple(),
         background: manifest.background ?? this.getCurrentBackgroundConfig(),
+        boxNames: jigsaw.getBoxNames(),
       });
       await this.repo.setLastOpenedPuzzleId(puzzleId);
       this.unsavedPlayTimeMs = 0;
@@ -1373,6 +1391,7 @@ class JigsawApp {
         jgwBytes: bufferCopy,
         viewMatrix: this.getViewMatrixTuple(),
         background: this.getCurrentBackgroundConfig(),
+        boxNames: this.jigsaw.getBoxNames(),
       });
       await this.repo.setLastOpenedPuzzleId(nextMeta.id);
       this.autoSave.reset('saved');
@@ -1395,6 +1414,7 @@ class JigsawApp {
       const img = await blobToImage(loaded.image.blob);
       const canvasImg = resizeImageIfTooBig(img, this.maxTextureSize);
       const { jigsaw } = Jigsaw.deserialize(loaded.meta.jgwFileName, loaded.state.jgwBytes, canvasImg);
+      jigsaw.applyBoxNames(loaded.state.boxNames);
       jigsaw.resetWithSamePieces(options.moveToGrid, options.rotate, true);
 
       const totalTiles = jigsaw.totalTiles;
@@ -1438,6 +1458,7 @@ class JigsawApp {
         jgwBytes: bufferCopy,
         viewMatrix: this.getViewMatrixTuple(),
         background: this.getCurrentBackgroundConfig(),
+        boxNames: jigsaw.getBoxNames(),
       });
       await this.repo.setLastOpenedPuzzleId(nextMeta.id);
       this.unsavedPlayTimeMs = 0;
@@ -1462,7 +1483,8 @@ class JigsawApp {
         this.currentStoredImage.blob,
         this.currentStoredImage.fileName,
         this.getViewMatrixTuple(),
-        this.getCurrentBackgroundConfig()
+        this.getCurrentBackgroundConfig(),
+        this.jigsaw.getBoxNames()
       );
       this.triggerDownload(new Blob([zipBytes as BufferSource], { type: 'application/zip' }), downloadName);
       return;
@@ -1475,7 +1497,8 @@ class JigsawApp {
       loaded.image.blob,
       loaded.image.fileName,
       loaded.state.viewMatrix,
-      loaded.state.background
+      loaded.state.background,
+      loaded.state.boxNames
     );
     this.triggerDownload(new Blob([zipBytes as BufferSource], { type: 'application/zip' }), downloadName);
   }
@@ -1778,6 +1801,20 @@ class JigsawApp {
     this.canvas.style.cursor = buildDropTargetCursorCss(this.dropTargetBoxId, color);
   }
 
+  private removeExtraBox(boxId: number): boolean {
+    if (!this.jigsaw) return false;
+    this.clearWheelUndoCoalescing();
+    const before = this.jigsaw.captureState();
+    if (!this.jigsaw.removeBox(boxId)) return false;
+    this.dropTargetBoxId = this.jigsaw.dropTargetBoxId;
+    this.pushUndoSnapshot(before);
+    this.invalidateSceneCache();
+    this.adjustBoxButtons();
+    this.autoSave.markDirty();
+    this.draw();
+    return true;
+  }
+
   private toggleDropTargetBox(boxId: number): void {
     this.setDropTargetBox(this.dropTargetBoxId === boxId ? null : boxId);
   }
@@ -1862,7 +1899,8 @@ class JigsawApp {
     let key = `drop:${this.dropTargetBoxId ?? ''}|0:${looseCount}:${backColor.r},${backColor.g},${backColor.b};`;
     for (let i = 0; i < counts.length; i++) {
       const c = this.jigsaw.getBoxColor(i + 1);
-      key += `${i + 1}:${counts[i]}:${c.r},${c.g},${c.b};`;
+      const name = this.jigsaw.getBoxName(i + 1);
+      key += `${i + 1}:${counts[i]}:${c.r},${c.g},${c.b}:${name};`;
     }
     if (key === this.lastBoxButtonsKey) return;
     this.lastBoxButtonsKey = key;
@@ -1902,9 +1940,11 @@ class JigsawApp {
       const isEmpty = counts[i] <= 0;
       const countLabel = isEmpty ? 'leer' : `${counts[i]} ${counts[i] === 1 ? 'Gruppe' : 'Gruppen'}`;
       const isDropTarget = this.dropTargetBoxId === boxId;
+      const customName = this.jigsaw.getBoxName(boxId);
+      const boxTitle = customName ? `Box ${label} · ${customName}` : `Box ${label}`;
       const title = isDropTarget
-        ? `Box ${label} (${countLabel}) · Aktiv: angeklickte/verschobene Teile landen hier (Rechts-/Mittelklick zum Beenden)`
-        : `Box ${label} (${countLabel}) · Rechts-/Mittelklick: angeklickte/verschobene Teile hier ablegen`;
+        ? `${boxTitle} (${countLabel}) · Aktiv: angeklickte/verschobene Teile landen hier (Rechts-/Mittelklick zum Beenden)`
+        : `${boxTitle} (${countLabel}) · Rechts-/Mittelklick: angeklickte/verschobene Teile hier ablegen`;
       this.boxButtonsContainer.appendChild(
         this.createBoxButton(
           boxId,
@@ -1969,6 +2009,7 @@ class JigsawApp {
     });
 
     this.canvas.addEventListener('mousedown', (e) => this.onMouseDown(e));
+    this.canvas.addEventListener('dblclick', (e) => this.onCanvasDoubleClick(e));
     window.addEventListener('mousemove', (e) => this.onMouseMove(e));
     window.addEventListener('mouseup', (e) => this.onMouseUp(e));
     document.addEventListener('mouseleave', (e) => {
@@ -2174,6 +2215,40 @@ class JigsawApp {
         selectedBox.move(dx, dy);
         this.dragDidMutate = true;
       }
+    }
+  }
+
+  private onCanvasDoubleClick(e: MouseEvent): void {
+    if (!this.jigsaw || appDialog.isOpen()) return;
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const posWorld = this.deviceToWorld(this.getDevicePos(e));
+    const hitBadgeBoxId = this.jigsaw.hitBoxBadge(posWorld);
+    if (hitBadgeBoxId === null) return;
+    e.preventDefault();
+    this.boxPreviewPopover.hide();
+    this.clearLiftAnimation();
+    void this.promptRenameBox(hitBadgeBoxId);
+  }
+
+  private async promptRenameBox(boxId: number): Promise<void> {
+    if (!this.jigsaw || appDialog.isOpen()) return;
+    const jigsaw = this.jigsaw;
+    const label = getBoxLabel(boxId);
+    const currentName = jigsaw.getBoxName(boxId);
+    const next = await appDialog.prompt({
+      title: `Box ${label} benennen`,
+      message: 'Optionaler Name für diese Sortierbox (leer lassen zum Entfernen):',
+      defaultValue: currentName,
+      placeholder: 'z. B. Rand, Himmel, Gebäude…',
+      confirmLabel: 'Speichern',
+      maxLength: MAX_BOX_NAME_LENGTH,
+    });
+    if (next === null || this.jigsaw !== jigsaw) return;
+    if (jigsaw.setBoxName(boxId, next)) {
+      this.invalidateSceneCache();
+      this.adjustBoxButtons();
+      this.markDirty();
+      this.draw();
     }
   }
 

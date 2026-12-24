@@ -2,7 +2,7 @@ import { Jigsaw } from '../core/Jigsaw';
 import { Settings } from '../core/Settings';
 import { calculateProgress } from '../storage/ImageUtils';
 import { PuzzleRepository } from '../storage/PuzzleRepository';
-import { PuzzleBackgroundConfig, StoredPuzzleMeta, StoredPuzzleState, ViewMatrixTuple } from '../storage/types';
+import { BoxNamesMap, PuzzleBackgroundConfig, StoredPuzzleMeta, StoredPuzzleState, ViewMatrixTuple } from '../storage/types';
 
 export type SaveStatusState = 'hidden' | 'dirty' | 'saving' | 'saved';
 
@@ -13,6 +13,7 @@ export interface AutoSaveHost {
   setCurrentPuzzleMeta(meta: StoredPuzzleMeta): void;
   getViewMatrixTuple(): ViewMatrixTuple;
   getCurrentBackgroundConfig(): PuzzleBackgroundConfig;
+  getBoxNames?(): BoxNamesMap | undefined;
   isPointerActive(): boolean;
   flushPlayTime?(): void;
 }
@@ -162,7 +163,8 @@ export class AutoSaveController {
               jigsaw.getTileGroupsLeft(),
               this.host.getViewMatrixTuple(),
               this.host.getCurrentBackgroundConfig(),
-              jigsaw.totalTiles
+              jigsaw.totalTiles,
+              this.host.getBoxNames?.()
             );
             if (updated && this.host.getCurrentPuzzleId() === puzzleId && this.host.getJigsaw() === jigsaw) {
               this.host.setCurrentPuzzleMeta(updated);
@@ -412,6 +414,7 @@ export class AutoSaveController {
         jgwBytes: bufferCopy,
         viewMatrix: this.host.getViewMatrixTuple(),
         background: this.host.getCurrentBackgroundConfig(),
+        boxNames: this.host.getBoxNames?.(),
       },
     };
   }

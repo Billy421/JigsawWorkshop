@@ -1,7 +1,8 @@
+import { sanitizeBoxNames } from '../core/Box';
 import { PuzzleStats, sanitizePuzzleStats } from '../core/PuzzleStats';
 import { extensionForMime, sanitizeFileName } from './ImageUtils';
 import { createZip, parseZip } from './SimpleZip';
-import { ImageAttribution, PuzzleBackgroundConfig, StoredPuzzleMeta, ViewMatrixTuple } from './types';
+import { BoxNamesMap, ImageAttribution, PuzzleBackgroundConfig, StoredPuzzleMeta, ViewMatrixTuple } from './types';
 
 export interface JgwzManifest {
   formatVersion: 1;
@@ -16,6 +17,7 @@ export interface JgwzManifest {
   groupsLeft: number;
   viewMatrix?: ViewMatrixTuple;
   background?: PuzzleBackgroundConfig;
+  boxNames?: BoxNamesMap;
   attribution?: ImageAttribution;
   stats?: PuzzleStats;
 }
@@ -32,7 +34,8 @@ export async function exportPuzzleBundle(
   imageBlob: Blob,
   imageFileName: string,
   viewMatrix?: ViewMatrixTuple,
-  background?: PuzzleBackgroundConfig
+  background?: PuzzleBackgroundConfig,
+  boxNames?: BoxNamesMap
 ): Promise<{ bytes: Uint8Array; downloadName: string }> {
   const mime = imageBlob.type || 'image/jpeg';
   const ext = extensionForMime(mime);
@@ -51,6 +54,7 @@ export async function exportPuzzleBundle(
     groupsLeft: meta.groupsLeft,
     viewMatrix,
     background,
+    boxNames: sanitizeBoxNames(boxNames),
     attribution: meta.attribution,
     stats: meta.stats,
   };
@@ -227,6 +231,7 @@ export async function importPuzzleBundle(input: ArrayBuffer | Uint8Array): Promi
     groupsLeft: raw.groupsLeft,
     viewMatrix,
     background,
+    boxNames: sanitizeBoxNames(raw.boxNames),
     attribution: sanitizeAttribution(raw.attribution),
     stats: sanitizePuzzleStats(raw.stats),
   };

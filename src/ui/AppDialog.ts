@@ -20,6 +20,7 @@ export interface PromptDialogOptions {
   placeholder?: string;
   confirmLabel?: string;
   cancelLabel?: string;
+  maxLength?: number;
 }
 
 interface DialogClassList {
@@ -41,6 +42,8 @@ export interface AppDialogInputLike extends AppDialogElementLike {
   value: string;
   placeholder: string;
   select?: () => void;
+  setAttribute?: (name: string, value: string) => void;
+  removeAttribute?: (name: string) => void;
 }
 
 export interface AppDialogElements {
@@ -233,6 +236,11 @@ export class AppDialog {
       els.input.classList.remove('hidden');
       els.input.value = next.opts.defaultValue ?? '';
       els.input.placeholder = next.opts.placeholder ?? '';
+      if (next.opts.maxLength !== undefined) {
+        els.input.setAttribute?.('maxlength', String(next.opts.maxLength));
+      } else {
+        els.input.removeAttribute?.('maxlength');
+      }
       els.btnCancel.classList.remove('hidden');
       els.btnCancel.textContent = next.opts.cancelLabel ?? 'Abbrechen';
       els.btnConfirm.className = 'btn btn-primary';

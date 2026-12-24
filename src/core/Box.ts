@@ -9,6 +9,28 @@ import type { TileGroup } from './TileGroup';
 
 export const DEFAULT_BOX_COUNT = 9;
 export const MAX_BOX_COUNT = 35;
+export const MAX_BOX_NAME_LENGTH = 32;
+
+export function sanitizeBoxName(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.trim().replace(/\s+/g, ' ').slice(0, MAX_BOX_NAME_LENGTH);
+}
+
+export function sanitizeBoxNames(raw: unknown): Record<number, string> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<number, string> = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const id = Number(k);
+    if (!Number.isInteger(id) || id < 1 || id > MAX_BOX_COUNT) continue;
+    const cleaned = sanitizeBoxName(v);
+    if (cleaned) {
+      out[id] = cleaned;
+      count++;
+    }
+  }
+  return count > 0 ? out : undefined;
+}
 
 export function getBoxLabel(boxId: number): string {
   if (boxId === 0) return '0';
@@ -31,9 +53,18 @@ export interface BoxBadgeGeometry {
   radius: number;
 }
 
+export interface BoxLabelPillGeometry {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  radius: number;
+}
+
 export class Box {
   public readonly tileGroups: TileGroup[] = [];
-  public readonly index: number;
+  public index: number;
+  public name = '';
   private readonly _d: number;
   private _bounds: Bounds = new Bounds(0, 0);
   private _cachedFreeRectangles: Bounds[] = [];
@@ -43,16 +74,29 @@ export class Box {
 
   private static _numbersGl: WebGL2RenderingContext | null = null;
   private static _numbersTexture: WebGLTexture | null = null;
+  private static _labelTexturesGl: WebGL2RenderingContext | null = null;
+  private static _labelTextures = new Map<string, { tex: WebGLTexture; width: number; height: number }>();
 
   public static resetContext(): void {
     Box._numbersGl = null;
     Box._numbersTexture = null;
+    Box._labelTextures.clear();
+    Box._labelTexturesGl = null;
   }
 
   public static disposeContext(gl: WebGL2RenderingContext): void {
-    if (Box._numbersGl !== gl) return;
-    if (Box._numbersTexture) gl.deleteTexture(Box._numbersTexture);
-    Box.resetContext();
+    if (Box._numbersGl === gl) {
+      if (Box._numbersTexture) gl.deleteTexture(Box._numbersTexture);
+      Box._numbersGl = null;
+      Box._numbersTexture = null;
+    }
+    if (Box._labelTexturesGl === gl) {
+      for (const entry of Box._labelTextures.values()) {
+        gl.deleteTexture(entry.tex);
+      }
+      Box._labelTextures.clear();
+      Box._labelTexturesGl = null;
+    }
   }
 
   constructor(index: number, d: number) {
@@ -270,6 +314,60 @@ export class Box {
     return tex;
   }
 
+  private static ensureLabelTexture(
+    gl: WebGL2RenderingContext,
+    text: string
+  ): { tex: WebGLTexture; width: number; height: number } | null {
+    if (typeof document === 'undefined' || !text) return null;
+    if (Box._labelTexturesGl !== gl) {
+      Box._labelTextures.clear();
+      Box._labelTexturesGl = gl;
+    }
+    const existing = Box._labelTextures.get(text);
+    if (existing) return existing;
+
+    if (Box._labelTextures.size >= 64) {
+      for (const entry of Box._labelTextures.values()) {
+        gl.deleteTexture(entry.tex);
+      }
+      Box._labelTextures.clear();
+    }
+
+    const height = 128;
+    const padX = 40;
+    const font = '600 68px "Segoe UI", system-ui, -apple-system, sans-serif';
+    const canvas = document.createElement('canvas');
+    const measureCtx = canvas.getContext('2d');
+    if (!measureCtx) return null;
+    measureCtx.font = font;
+    const metrics = measureCtx.measureText(text);
+    const width = Math.max(height, Math.min(2048, Math.ceil(metrics.width + padX * 2)));
+    canvas.width = width;
+    canvas.height = height;
+
+    const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, width, height);
+    ctx.font = font;
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, width * 0.5, height * 0.5 + 4, width - padX * 2);
+
+    const tex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+
+    const entry = { tex, width, height };
+    Box._labelTextures.set(text, entry);
+    return entry;
+  }
+
   public getCornerRadius(): number {
     const w = this._bounds.width;
     const h = this._bounds.height;
@@ -294,6 +392,21 @@ export class Box {
         : (this._bounds.xMin + this._bounds.xMax) * 0.5;
     const cy = this._bounds.yMin;
     return { cx, cy, radius };
+  }
+
+  public getLabelPillGeometry(aspectOverride?: number): BoxLabelPillGeometry | null {
+    if (this.tileGroups.length === 0 || !Settings.instance.showBoxNames || !this.name) return null;
+    const badge = this.getBadgeGeometry();
+    if (!badge) return null;
+    const cached = Box._labelTextures.get(this.name);
+    const aspect = aspectOverride ?? (cached ? cached.width / cached.height : null);
+    if (aspect === null || !Number.isFinite(aspect) || aspect <= 0) return null;
+    const height = badge.radius * 2;
+    const width = Math.min(badge.radius * 16, aspect * height);
+    const x = badge.cx + badge.radius * 1.28;
+    const y = badge.cy - height * 0.5;
+    const radius = height * 0.5;
+    return { x, y, width, height, radius };
   }
 
   public drawBackground(
@@ -517,16 +630,73 @@ export class Box {
         vMax,
         textColor
       );
+
+      if (Settings.instance.showBoxNames && this.name) {
+        const labelTex = Box.ensureLabelTexture(context.gl, this.name);
+        const pill = labelTex ? this.getLabelPillGeometry(labelTex.width / labelTex.height) : null;
+        if (labelTex && pill) {
+          const pillBorder = light ? rgba(24, 28, 36, 72) : rgba(255, 255, 255, 115);
+
+          PrimitiveRenderer.drawRoundedBox(context.gl, context.viewProjection, {
+            x: pill.x,
+            y: pill.y,
+            width: pill.width,
+            height: pill.height,
+            radius: pill.radius,
+            fillColor: rgba(c.r, c.g, c.b, 238),
+            borderColor: pillBorder,
+            borderWidth: badgeRing,
+            shadowColor: rgba(0, 0, 0, 72),
+            shadowOffsetX: 0,
+            shadowOffsetY: badgeShadowY,
+            shadowBlur: badgeShadowBlur,
+          });
+
+          PrimitiveRenderer.drawTexture(
+            context.gl,
+            context.viewProjection,
+            labelTex.tex,
+            pill.x,
+            pill.y,
+            pill.width,
+            pill.height,
+            0,
+            1,
+            0,
+            1,
+            textColor
+          );
+        }
+      }
     }
   }
 
-  public hitBadge(pos: Point): boolean {
+  public hitBadge(pos: Point, labelAspectOverride?: number): boolean {
     if (this.tileGroups.length === 0) return false;
     const badge = this.getBadgeGeometry();
     if (!badge) return false;
     const dx = pos.x - badge.cx;
     const dy = pos.y - badge.cy;
-    return dx * dx + dy * dy <= badge.radius * badge.radius;
+    if (dx * dx + dy * dy <= badge.radius * badge.radius) return true;
+
+    const pill = this.getLabelPillGeometry(labelAspectOverride);
+    if (
+      pill &&
+      pos.x >= pill.x &&
+      pos.x <= pill.x + pill.width &&
+      pos.y >= pill.y &&
+      pos.y <= pill.y + pill.height
+    ) {
+      const halfW = pill.width * 0.5;
+      const halfH = pill.height * 0.5;
+      const cx = pill.x + halfW;
+      const cy = pill.y + halfH;
+      const qx = Math.abs(pos.x - cx) - (halfW - pill.radius);
+      const qy = Math.abs(pos.y - cy) - (halfH - pill.radius);
+      return qx <= 0 || qy <= 0 || qx * qx + qy * qy <= pill.radius * pill.radius;
+    }
+
+    return false;
   }
 
   public hit(pos: Point): boolean {

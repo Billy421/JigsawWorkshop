@@ -78,6 +78,11 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
             details: 'Auf freier Fläche verschiebt Linksklick + Ziehen die gesamte Ansicht.',
           },
           {
+            keys: ['Doppelklick'],
+            action: 'Sortierbox benennen',
+            details: 'Auf dem farbigen Box-Badge (oder Namensfähnchen) einer Box auf der Spielfläche.',
+          },
+          {
             keys: ['Mausrad'],
             action: 'Teil drehen / Zoomen',
             details: 'Über einem Teil (oder beim Ziehen) dreht das Mausrad in 32 Schritten (11,25°); auf Touchpads weich gesammelt. Über freier Fläche zoomt es auf den Mauszeiger.',
@@ -182,7 +187,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
           'Alles: Passt den Zoom so an, dass alle freien Teile und belegten Boxen vollständig sichtbar sind.',
           '1:1: Setzt den Zoom exakt auf die Originalgröße (100 %) rund um die Bildschirmmitte.',
           'Vorlage: Blendet ein frei verschieb- und skalierbares Vorlagebild (Schachteldeckel) auf der Spielfläche ein – inklusive Zoom per Mausrad oder Doppelklick und Ausschnitt-Kontur bei Holzschnitt-Formen (auch über die Leertaste). Beim Skalieren bleibt das Seitenverhältnis standardmäßig erhalten und lässt sich über den Button in der Titelleiste der Vorlage umschalten.',
-          'Darstellung: Öffnet das schwebende Darstellungsfenster für Puzzleteile & Effekte (plastische Stanzkanten, sichtbare Schnittkanten/Teiledicke, Kontaktschatten liegender Teile, Schatten beim Greifen (angehobene Teile & Boxen), Lift-Animation beim Anheben/Absetzen) sowie Tisch & Sortierboxen (farbige Sortierbox-Flächen, Tischbeleuchtung/Vignette, Auto-Kontrast bei neuen Puzzles und „Standard“ zum Zurücksetzen).',
+          'Darstellung: Öffnet das schwebende Darstellungsfenster für Puzzleteile & Effekte (plastische Stanzkanten, sichtbare Schnittkanten/Teiledicke, Kontaktschatten liegender Teile, Schatten beim Greifen (angehobene Teile & Boxen), Lift-Animation beim Anheben/Absetzen) sowie Tisch & Sortierboxen (farbige Sortierbox-Flächen, Box-Namen auf Spielfläche, Tischbeleuchtung/Vignette, Auto-Kontrast bei neuen Puzzles, „Sortierboxen & Farben…“ und „Standard“ zum Zurücksetzen).',
           'Unterlage: Öffnet die Auswahl für Tischoberflächen (Filz-Varianten, Schneidematte, Schieferstein, Holz, Kork, Leinen, Travertin, Aquarellpapier oder Einfarbig mit Farbwähler) sowie den Button „Auto-Kontrast für aktuelles Bild“. Die gewählte Unterlage wird zusammen mit jedem Puzzle gespeichert.',
           'Auto-Save: Über das Disketten-Symbol in der Werkzeugleiste schaltest du das automatische Speichern direkt ein oder aus (die Einstellung wird lokal gespeichert). Ein Klick auf die Statusanzeige daneben („✓ Auto“, Countdown, „Speichern“ oder „Aus“) speichert den aktuellen Spielstand sofort.',
           'Klickton: Über das Lautsprecher-Symbol in der Werkzeugleiste schaltest du den Klickton beim Zusammenfügen direkt ein oder aus. Ein Klick auf die Prozentanzeige daneben öffnet den Lautstärkeregler (0–100 %) inkl. „Klick testen“-Button; die Einstellung wird lokal gespeichert.',
@@ -195,7 +200,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     icon: '📦',
     title: 'Sortierboxen',
     subtitle: 'Teile in farbigen Boxen (1–9, A–Z) organisieren',
-    keywords: ['box', 'boxen', 'sortieren', 'ablegen', 'drop', 'mittelklick', 'farbe', '0', '1', '9', '+', 'a', 'z', 'buchstaben', 'hinzufügen', 'vorschau', 'hover'],
+    keywords: ['box', 'boxen', 'sortieren', 'ablegen', 'drop', 'mittelklick', 'doppelklick', 'farbe', 'farben', 'name', 'namen', 'umbenennen', 'entfernen', 'löschen', '0', '1', '9', '+', 'a', 'z', 'buchstaben', 'hinzufügen', 'vorschau', 'hover'],
     blocks: [
       {
         heading: 'Wie Sortierboxen funktionieren',
@@ -204,6 +209,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
         ],
         bullets: [
           'Weitere Boxen hinzufügen (+): Klicke rechts neben den Box-Buttons auf „+“, um eine neue Sortierbox (A, B, C, … bis maximal Z) anzulegen. Zusätzliche Boxen bleiben automatisch im Spielstand (.jgw / .jgwz) gespeichert.',
+          'Box-Namen, Farben & Entfernen: Doppelklicke auf das farbige Box-Badge (oder Namensfähnchen) einer Box auf der Spielfläche, um sie schnell zu benennen oder umzubenennen. Über „Darstellung → Sortierboxen & Farben…“ passt du außerdem Box-Farben und Deckkraft global an, vergibst Namen für alle Boxen oder entfernst leere Zusatzboxen (A–Z). Über „Box-Namen auf Spielfläche“ im Darstellungsmenü schaltest du die Namensfähnchen neben den Box-Badges ein oder aus.',
           'Einsortieren per Taste: Bewege den Mauszeiger über ein Teil (oder markiere mehrere Teile per Mehrfachauswahl) und drücke eine Zahlentaste 1 bis 9 bzw. eine Buchstabentaste A bis Z für hinzugefügte Zusatzboxen.',
           'Aus Box herausnehmen: Drücke 0 über einem Teil (oder einer Auswahl), um es zurück auf die freie Fläche zu legen.',
           'Ganze Box verschieben: Klicke mit links auf den freien Hintergrund innerhalb einer Box und ziehe sie an eine beliebige Stelle.',

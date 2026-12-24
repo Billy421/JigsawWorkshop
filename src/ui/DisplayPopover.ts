@@ -6,6 +6,7 @@ export interface DisplayPopoverCallbacks {
   onDisplayChanged: (markDirty: boolean) => void;
   getShowBoxBackground: () => boolean;
   setShowBoxBackground: (show: boolean) => void;
+  onOpenBoxSettings?: () => void;
 }
 
 export class DisplayPopover {
@@ -18,8 +19,10 @@ export class DisplayPopover {
   private readonly chkLiftedShadows = document.getElementById('chk-bg-lifted-shadows') as HTMLInputElement;
   private readonly chkLiftAnimation = document.getElementById('chk-bg-lift-animation') as HTMLInputElement;
   private readonly chkBoxBg = document.getElementById('chk-boxbg') as HTMLInputElement;
+  private readonly chkBoxNames = document.getElementById('chk-boxnames') as HTMLInputElement;
   private readonly chkVignette = document.getElementById('chk-bg-vignette') as HTMLInputElement;
   private readonly chkAuto = document.getElementById('chk-bg-autocontrast') as HTMLInputElement;
+  private readonly btnBoxes = document.getElementById('btn-display-boxes') as HTMLButtonElement;
   private readonly btnReset = document.getElementById('btn-display-reset') as HTMLButtonElement;
 
   constructor(private readonly callbacks: DisplayPopoverCallbacks) {
@@ -59,6 +62,7 @@ export class DisplayPopover {
     this.chkLiftedShadows.checked = settings.liftedShadows;
     this.chkLiftAnimation.checked = settings.liftAnimation;
     this.chkBoxBg.checked = showBoxBg;
+    this.chkBoxNames.checked = settings.showBoxNames;
     this.chkVignette.checked = settings.backgroundVignette;
     this.chkAuto.checked = settings.autoContrastBackground;
 
@@ -69,6 +73,7 @@ export class DisplayPopover {
       settings.liftedShadows &&
       settings.liftAnimation &&
       showBoxBg &&
+      settings.showBoxNames &&
       settings.backgroundVignette &&
       settings.autoContrastBackground;
   }
@@ -128,6 +133,17 @@ export class DisplayPopover {
       this.callbacks.onDisplayChanged(false);
     });
 
+    this.chkBoxNames.addEventListener('change', () => {
+      Settings.instance.showBoxNames = this.chkBoxNames.checked;
+      this.refresh();
+      this.callbacks.onDisplayChanged(false);
+    });
+
+    this.btnBoxes.addEventListener('click', () => {
+      this.close();
+      this.callbacks.onOpenBoxSettings?.();
+    });
+
     this.chkVignette.addEventListener('change', () => {
       Settings.instance.backgroundVignette = this.chkVignette.checked;
       this.refresh();
@@ -148,6 +164,7 @@ export class DisplayPopover {
       settings.liftAnimation = true;
       settings.backgroundVignette = true;
       settings.autoContrastBackground = true;
+      settings.showBoxNames = true;
       this.callbacks.setShowBoxBackground(true);
       this.refresh();
       this.callbacks.onDisplayChanged(false);
