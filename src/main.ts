@@ -54,6 +54,7 @@ import {
 import { exportPuzzleBundle, importPuzzleBundle } from './storage/PuzzleBundle';
 import { IndexedDbPuzzleRepository } from './storage/PuzzleRepository';
 import { PuzzleBackgroundConfig, StoredImage, StoredPuzzleMeta, ViewMatrixTuple } from './storage/types';
+import { appDialog } from './ui/AppDialog';
 import { BackgroundPopover } from './ui/BackgroundPopover';
 import { BoxPreviewPopover } from './ui/BoxPreviewPopover';
 import { ColorsModal } from './ui/ColorsModal';
@@ -198,7 +199,11 @@ class JigsawApp {
       powerPreference: 'high-performance',
     });
     if (!gl) {
-      alert('WebGL 2 wird von diesem Browser nicht unterstützt.');
+      void appDialog.alert({
+        title: 'WebGL 2 nicht verfügbar',
+        message: 'WebGL 2 wird von diesem Browser nicht unterstützt.',
+        tone: 'error',
+      });
       throw new Error('WebGL 2 not supported');
     }
     this.gl = gl;
@@ -329,6 +334,7 @@ class JigsawApp {
     this.helpModal = new HelpModal({
       onVisibilityChanged: () => this.syncTimerEnvironment(),
     });
+    appDialog.setOnVisibilityChanged(() => this.syncTimerEnvironment());
 
     this.initUI();
     this.initEvents();
@@ -661,17 +667,21 @@ class JigsawApp {
     this.backgroundPopover.refresh();
   }
 
-  private confirmDiscardUnsavedChanges(actionLabel: string): boolean {
+  private async confirmDiscardUnsavedChanges(actionLabel: string): Promise<boolean> {
     if (!this.jigsaw || Settings.instance.autoSaveEnabled || !this.autoSave.dirty) {
       return true;
     }
-    return confirm(
-      `Automatisches Speichern ist deaktiviert und es gibt ungespeicherte Änderungen am aktuellen Puzzle.\n\nUngespeicherte Änderungen verwerfen und ${actionLabel}?`
-    );
+    return appDialog.confirm({
+      title: 'Ungespeicherte Änderungen',
+      message: `Automatisches Speichern ist deaktiviert und es gibt ungespeicherte Änderungen am aktuellen Puzzle.\n\nUngespeicherte Änderungen verwerfen und ${actionLabel}?`,
+      confirmLabel: 'Verwerfen',
+      cancelLabel: 'Abbrechen',
+      danger: true,
+    });
   }
 
   private async createAndStorePuzzle(req: CreatePuzzleRequest): Promise<boolean> {
-    if (!this.confirmDiscardUnsavedChanges('ein neues Puzzle erstellen')) {
+    if (!(await this.confirmDiscardUnsavedChanges('ein neues Puzzle erstellen'))) {
       return false;
     }
     await this.autoSave.flush();
@@ -831,13 +841,19 @@ class JigsawApp {
   }
 
   private async openStoredPuzzle(puzzleId: string, alertOnFail = true): Promise<boolean> {
-    if (alertOnFail && !this.confirmDiscardUnsavedChanges('das ausgewählte Puzzle öffnen')) {
+    if (alertOnFail && !(await this.confirmDiscardUnsavedChanges('das ausgewählte Puzzle öffnen'))) {
       return false;
     }
     await this.autoSave.flush();
     const loaded = await this.repo.loadPuzzle(puzzleId);
     if (!loaded) {
-      if (alertOnFail) alert('Puzzle konnte nicht aus der Bibliothek geladen werden.');
+      if (alertOnFail) {
+        await appDialog.alert({
+          title: 'Fehler',
+          message: 'Puzzle konnte nicht aus der Bibliothek geladen werden.',
+          tone: 'error',
+        });
+      }
       return false;
     }
 
@@ -882,7 +898,13 @@ class JigsawApp {
       this.autoSave.reset('saved');
       return true;
     } catch (err) {
-      if (alertOnFail) alert('Fehler beim Öffnen des Puzzles: ' + (err as Error).message);
+      if (alertOnFail) {
+        await appDialog.alert({
+          title: 'Fehler',
+          message: 'Fehler beim Öffnen des Puzzles: ' + (err as Error).message,
+          tone: 'error',
+        });
+      }
       return false;
     }
   }
@@ -923,7 +945,7 @@ class JigsawApp {
   }
 
   private async importJgwzFile(file: File): Promise<void> {
-    if (!this.confirmDiscardUnsavedChanges('die .jgwz-Datei importieren')) return;
+    if (!(await this.confirmDiscardUnsavedChanges('die .jgwz-Datei importieren'))) return;
     await this.autoSave.flush();
     try {
       const buffer = await file.arrayBuffer();
@@ -978,7 +1000,11 @@ class JigsawApp {
       this.unsavedPlayTimeMs = 0;
       this.autoSave.reset('saved');
     } catch (err) {
-      alert('Fehler beim Importieren der .jgwz-Datei: ' + (err as Error).message);
+      await appDialog.alert({
+        title: 'Import fehlgeschlagen',
+        message: 'Fehler beim Importieren der .jgwz-Datei: ' + (err as Error).message,
+        tone: 'error',
+      });
     }
   }
 
@@ -1094,7 +1120,11 @@ class JigsawApp {
       const storedImage = await this.repo.saveImage(prepared);
       await this.importJgwWithStoredImage(jgwFileName, buffer, storedImage);
     } catch (err) {
-      alert('Fehler beim Importieren der .jgw-Datei: ' + (err as Error).message);
+      await appDialog.alert({
+        title: 'Import fehlgeschlagen',
+        message: 'Fehler beim Importieren der .jgw-Datei: ' + (err as Error).message,
+        tone: 'error',
+      });
     }
   }
 
@@ -1103,7 +1133,7 @@ class JigsawApp {
     buffer: ArrayBuffer,
     storedImage: StoredImage
   ): Promise<void> {
-    if (!this.confirmDiscardUnsavedChanges('die .jgw-Datei importieren')) return;
+    if (!(await this.confirmDiscardUnsavedChanges('die .jgw-Datei importieren'))) return;
     await this.autoSave.flush();
     try {
       const img = await blobToImage(storedImage.blob);
@@ -1145,7 +1175,11 @@ class JigsawApp {
       this.unsavedPlayTimeMs = 0;
       this.autoSave.reset('saved');
     } catch (err) {
-      alert('Fehler beim Laden der .jgw-Datei: ' + (err as Error).message);
+      await appDialog.alert({
+        title: 'Import fehlgeschlagen',
+        message: 'Fehler beim Laden der .jgw-Datei: ' + (err as Error).message,
+        tone: 'error',
+      });
     }
   }
 
@@ -1275,7 +1309,11 @@ class JigsawApp {
     }
     const loaded = await this.repo.loadPuzzle(puzzleId);
     if (!loaded) {
-      alert('Puzzle konnte nicht gefunden werden.');
+      await appDialog.alert({
+        title: 'Fehler',
+        message: 'Puzzle konnte nicht gefunden werden.',
+        tone: 'error',
+      });
       return;
     }
     this.replayModal.open({
@@ -1289,7 +1327,7 @@ class JigsawApp {
   }
 
   private async replayPuzzleWithSamePieces(puzzleId: string, options: ReplayOptions): Promise<void> {
-    if (!this.confirmDiscardUnsavedChanges('das Puzzle neu starten')) return;
+    if (!(await this.confirmDiscardUnsavedChanges('das Puzzle neu starten'))) return;
     await this.autoSave.flush();
     const now = Date.now();
 
@@ -1345,7 +1383,11 @@ class JigsawApp {
     // Load target puzzle from repository (Cases B & C)
     const loaded = await this.repo.loadPuzzle(puzzleId);
     if (!loaded) {
-      alert('Puzzle konnte nicht aus der Bibliothek geladen werden.');
+      await appDialog.alert({
+        title: 'Fehler',
+        message: 'Puzzle konnte nicht aus der Bibliothek geladen werden.',
+        tone: 'error',
+      });
       return;
     }
 
@@ -1401,7 +1443,11 @@ class JigsawApp {
       this.unsavedPlayTimeMs = 0;
       this.autoSave.reset('saved');
     } catch (err) {
-      alert('Fehler beim Neustart mit gleichen Teilen: ' + (err as Error).message);
+      await appDialog.alert({
+        title: 'Fehler',
+        message: 'Fehler beim Neustart mit gleichen Teilen: ' + (err as Error).message,
+        tone: 'error',
+      });
     }
   }
 
@@ -1611,7 +1657,7 @@ class JigsawApp {
   }
 
   private isAnyModalOpen(): boolean {
-    return ['#modal-new', '#modal-library', '#modal-jgw-image', '#modal-path', '#modal-colors', '#modal-stats', '#modal-replay', '#modal-help'].some((sel) => {
+    return ['#modal-app-dialog', '#modal-new', '#modal-library', '#modal-jgw-image', '#modal-path', '#modal-colors', '#modal-stats', '#modal-replay', '#modal-help'].some((sel) => {
       const el = document.querySelector(sel);
       return Boolean(el && !el.classList.contains('hidden'));
     });
@@ -2561,6 +2607,10 @@ class JigsawApp {
     }
 
     if (e.key === 'Escape') {
+      if (appDialog.isOpen()) {
+        appDialog.closeActiveAsCancel();
+        return;
+      }
       if (this.pathEditorModal.isOpen()) {
         this.pathEditorModal.close();
         return;

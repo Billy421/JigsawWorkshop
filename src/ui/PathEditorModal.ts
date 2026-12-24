@@ -14,6 +14,7 @@ import {
   transformWhimsyPolygon,
 } from '../core/WhimsyShapes';
 import { Point } from '../core/types';
+import { appDialog } from './AppDialog';
 
 export interface PathEditorCallbacks {
   onClosed: () => void;
@@ -487,7 +488,11 @@ export class PathEditorModal {
         this.renderControls();
         this.drawPreview();
       } else {
-        alert('Die .jpt-Datei konnte nicht gelesen werden (ungültiges Format).');
+        await appDialog.alert({
+          title: 'Import fehlgeschlagen',
+          message: 'Die .jpt-Datei konnte nicht gelesen werden (ungültiges Format).',
+          tone: 'error',
+        });
       }
     });
 

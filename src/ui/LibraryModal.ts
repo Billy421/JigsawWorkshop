@@ -3,6 +3,7 @@ import { evaluateImageSuitability } from '../images/ImageSource';
 import { formatBytes, formatRelativeTime } from '../storage/ImageUtils';
 import { PuzzleRepository } from '../storage/PuzzleRepository';
 import { StoredImage, StoredImageSummary, StoredPuzzleListItem } from '../storage/types';
+import { appDialog } from './AppDialog';
 
 export type LibraryTab = 'puzzles' | 'images';
 type PuzzleFilter = 'all' | 'active' | 'done';
@@ -281,7 +282,13 @@ export class LibraryModal {
       btnRename.textContent = '✎';
       btnRename.title = 'Umbenennen';
       btnRename.addEventListener('click', async () => {
-        const next = prompt('Neuer Name für das Puzzle:', item.title);
+        const next = await appDialog.prompt({
+          title: 'Puzzle umbenennen',
+          message: 'Neuer Name für das Puzzle:',
+          defaultValue: item.title,
+          placeholder: 'Puzzle-Name',
+          confirmLabel: 'Umbenennen',
+        });
         if (next && next.trim() && next.trim() !== item.title) {
           await this.repo.renamePuzzle(item.id, next.trim());
           this.callbacks.onPuzzleChanged(item.id);
@@ -304,7 +311,13 @@ export class LibraryModal {
       btnDelete.textContent = '🗑';
       btnDelete.title = 'Puzzle löschen';
       btnDelete.addEventListener('click', async () => {
-        if (!confirm(`Puzzle „${item.title}“ wirklich aus der Bibliothek löschen?`)) return;
+        const confirmed = await appDialog.confirm({
+          title: 'Puzzle löschen',
+          message: `Puzzle „${item.title}“ wirklich aus der Bibliothek löschen?`,
+          confirmLabel: 'Löschen',
+          danger: true,
+        });
+        if (!confirmed) return;
         await this.repo.deletePuzzle(item.id, true);
         this.callbacks.onPuzzleChanged(item.id);
         await this.loadPuzzles();
@@ -398,7 +411,13 @@ export class LibraryModal {
         imgSum.puzzleCount > 0
           ? `Dieses Bild wird von ${imgSum.puzzleCount} Puzzle(s) verwendet. Bild inkl. dieser Puzzles löschen?`
           : `Bild „${title.textContent}“ aus dem Browser-Speicher löschen?`;
-      if (!confirm(msg)) return;
+      const confirmed = await appDialog.confirm({
+        title: 'Bild löschen',
+        message: msg,
+        confirmLabel: 'Löschen',
+        danger: true,
+      });
+      if (!confirmed) return;
       const result = await this.repo.deleteImage(imgSum.id, true);
       for (const deletedId of result.deletedPuzzleIds) {
         this.callbacks.onPuzzleChanged(deletedId);

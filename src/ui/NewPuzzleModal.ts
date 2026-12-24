@@ -60,6 +60,7 @@ import {
 import { isSafeHttpUrl } from '../storage/PuzzleBundle';
 import { PuzzleRepository } from '../storage/PuzzleRepository';
 import { ImageAttribution, StoredImage } from '../storage/types';
+import { appDialog } from './AppDialog';
 import {
   DEFAULT_POSITION_SEED,
   DEFAULT_ROTATION_SEED,
@@ -704,7 +705,11 @@ export class NewPuzzleModal {
       const stored = await this.repo.saveImage(prepared);
       await this.openWithStoredImage(stored);
     } catch (err) {
-      alert('Bild konnte nicht verarbeitet werden: ' + (err as Error).message);
+      await appDialog.alert({
+        title: 'Fehler',
+        message: 'Bild konnte nicht verarbeitet werden: ' + (err as Error).message,
+        tone: 'error',
+      });
     }
   }
 
@@ -1061,7 +1066,11 @@ export class NewPuzzleModal {
         this.populateShapes();
         this.resetCrop();
       } catch (err) {
-        alert('SVG-Kontur konnte nicht geladen werden: ' + (err as Error).message);
+        await appDialog.alert({
+          title: 'Fehler',
+          message: 'SVG-Kontur konnte nicht geladen werden: ' + (err as Error).message,
+          tone: 'error',
+        });
       }
     });
 
@@ -1619,7 +1628,7 @@ export class NewPuzzleModal {
       'keydown',
       (e) => {
         if (this.modal.classList.contains('hidden') || this.stepConfig.classList.contains('hidden')) return;
-        const stackedModalOpen = ['#modal-path', '#modal-help', '#modal-library', '#modal-colors'].some((sel) => {
+        const stackedModalOpen = ['#modal-app-dialog', '#modal-path', '#modal-help', '#modal-library', '#modal-colors'].some((sel) => {
           const el = document.querySelector(sel);
           return Boolean(el && !el.classList.contains('hidden'));
         });
@@ -1772,7 +1781,11 @@ export class NewPuzzleModal {
         license: 'Mitgeliefertes Beispiel',
       });
     } catch (err) {
-      alert('Beispielbild konnte nicht geladen werden: ' + (err as Error).message);
+      await appDialog.alert({
+        title: 'Fehler',
+        message: 'Beispielbild konnte nicht geladen werden: ' + (err as Error).message,
+        tone: 'error',
+      });
     }
   }
 
@@ -2262,7 +2275,11 @@ export class NewPuzzleModal {
       await this.openWithStoredImage(stored);
     } catch (err) {
       if ((err as DOMException)?.name !== 'AbortError') {
-        alert('Bild konnte nicht heruntergeladen werden: ' + (err as Error).message);
+        await appDialog.alert({
+          title: 'Fehler',
+          message: 'Bild konnte nicht heruntergeladen werden: ' + (err as Error).message,
+          tone: 'error',
+        });
       }
     } finally {
       card.disabled = false;

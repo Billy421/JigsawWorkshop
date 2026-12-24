@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import {
   BACKGROUND_PRESETS,
   computeImageColorStats,
@@ -31,6 +31,7 @@ import {
 } from '../src/ui/BoxPreviewPopover';
 import { buildDropTargetCursorCss, buildDropTargetCursorSvg } from '../src/ui/DropTargetCursor';
 import { HELP_SECTIONS } from '../src/ui/HelpModal';
+import { AppDialog, AppDialogElementLike, AppDialogElements, AppDialogInputLike } from '../src/ui/AppDialog';
 import { computeAnchoredPopoverPosition } from '../src/ui/PopoverPosition';
 import {
   clampReferencePanelRect,
@@ -1330,5 +1331,149 @@ test('WheelInput normalizes wheel modes, smooths trackpad zoom/pinch, and accumu
   // Timeout resets accumulator
   assert.equal(acc.consume(40, 0, g2, 4000), 0);
   assert.equal(acc.consume(10, 0, g2, 4500), 0);
+});
+
+function createFakeDialogElement(initialHidden = false): {
+  el: AppDialogElementLike;
+  emit: (type: string, e?: { preventDefault?: () => void; target?: unknown }) => void;
+  focused: () => number;
+} {
+  const classes = new Set<string>(initialHidden ? ['hidden'] : []);
+  const listeners = new Map<string, Array<(e: { preventDefault?: () => void; target?: unknown }) => void>>();
+  let focusCount = 0;
+  const el: AppDialogElementLike = {
+    classList: {
+      add: (...tokens) => { for (const t of tokens) classes.add(t); },
+      remove: (...tokens) => { for (const t of tokens) classes.delete(t); },
+      contains: (t) => classes.has(t),
+      toggle: (t, force) => {
+        const next = force ?? !classes.has(t);
+        if (next) classes.add(t);
+        else classes.delete(t);
+        return next;
+      },
+    },
+    textContent: '',
+    className: '',
+    addEventListener: (type, listener) => {
+      const list = listeners.get(type) ?? [];
+      list.push(listener);
+      listeners.set(type, list);
+    },
+    focus: () => { focusCount++; },
+  };
+  return {
+    el,
+    emit: (type, e = {}) => {
+      for (const l of listeners.get(type) ?? []) l(e);
+    },
+    focused: () => focusCount,
+  };
+}
+
+test('AppDialog supports alert, danger confirm, prompt, cancel, and FIFO queuing', async () => {
+  const modal = createFakeDialogElement(true);
+  const title = createFakeDialogElement();
+  const message = createFakeDialogElement();
+  const inputBase = createFakeDialogElement(true);
+  let selected = 0;
+  const input: AppDialogInputLike = {
+    ...inputBase.el,
+    value: '',
+    placeholder: '',
+    select: () => { selected++; },
+  };
+  const form = createFakeDialogElement();
+  const btnClose = createFakeDialogElement();
+  const btnCancel = createFakeDialogElement(true);
+  const btnConfirm = createFakeDialogElement();
+
+  const elements: AppDialogElements = {
+    modal: modal.el,
+    title: title.el,
+    message: message.el,
+    input,
+    form: form.el,
+    btnClose: btnClose.el,
+    btnCancel: btnCancel.el,
+    btnConfirm: btnConfirm.el,
+  };
+
+  let visibilityChanges = 0;
+  const dialog = new AppDialog(elements);
+  dialog.setOnVisibilityChanged(() => { visibilityChanges++; });
+
+  // Alert resolves on form submit
+  const pAlert = dialog.alert({ title: 'Fehler', message: 'Boom', tone: 'error' });
+  assert.equal(dialog.isOpen(), true);
+  assert.equal(visibilityChanges, 1);
+  assert.equal(title.el.textContent, 'Fehler');
+  assert.equal(message.el.classList.contains('is-error'), true);
+  assert.equal(btnCancel.el.classList.contains('hidden'), true);
+  form.emit('submit', { preventDefault: () => {} });
+  await pAlert;
+  assert.equal(dialog.isOpen(), false);
+  assert.equal(visibilityChanges, 2);
+
+  // Queue confirm (danger) followed by prompt
+  const pConfirm = dialog.confirm({
+    title: 'Löschen',
+    message: 'Wirklich?',
+    confirmLabel: 'Löschen',
+    danger: true,
+  });
+  const pPrompt = dialog.prompt({
+    title: 'Umbenennen',
+    message: 'Neuer Name:',
+    defaultValue: 'Alt',
+  });
+
+  // Danger confirm is active first, focuses cancel button
+  assert.equal(dialog.isOpen(), true);
+  assert.equal(btnConfirm.el.className, 'btn btn-danger');
+  assert.equal(btnCancel.focused(), 1);
+  assert.equal(dialog.closeActiveAsCancel(), true);
+  assert.equal(await pConfirm, false);
+
+  // Queued prompt immediately takes over with pre-filled value and selection
+  assert.equal(dialog.isOpen(), true);
+  assert.equal(input.value, 'Alt');
+  assert.equal(selected, 1);
+  input.value = 'Neu';
+  form.emit('submit', { preventDefault: () => {} });
+  assert.equal(await pPrompt, 'Neu');
+  assert.equal(dialog.isOpen(), false);
+
+  // Prompt cancel resolves null
+  const pPromptCancel = dialog.prompt('Name?', 'Test');
+  btnCancel.emit('click');
+  assert.equal(await pPromptCancel, null);
+});
+
+test('src/ does not use native browser alert(), confirm(), or prompt()', () => {
+  const collectTsFiles = (dir: string): string[] => {
+    const out: string[] = [];
+    for (const entry of readdirSync(dir)) {
+      const full = join(dir, entry);
+      const st = statSync(full);
+      if (st.isDirectory()) out.push(...collectTsFiles(full));
+      else if (entry.endsWith('.ts')) out.push(full);
+    }
+    return out;
+  };
+
+  const nativeCallRe = /(?<![.\w])(alert|confirm|prompt)\s*\(/;
+  const hits: string[] = [];
+  for (const file of collectTsFiles(resolve('src'))) {
+    const lines = readFileSync(file, 'utf8').split(/\r?\n/);
+    lines.forEach((line, idx) => {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('//') || trimmed.startsWith('*') || /^public\s+(alert|confirm|prompt)\s*\(/.test(trimmed)) return;
+      if (nativeCallRe.test(line)) {
+        hits.push(`${file}:${idx + 1}: ${trimmed}`);
+      }
+    });
+  }
+  assert.deepEqual(hits, [], `Found native browser dialogs in src/:\n${hits.join('\n')}`);
 });
 

@@ -3301,3 +3301,36 @@ kbd {
     linear-gradient(135deg, transparent 36%, rgba(154, 163, 178, 0.55) 36%, rgba(154, 163, 178, 0.55) 48%, transparent 48%, transparent 68%, rgba(154, 163, 178, 0.55) 68%, rgba(154, 163, 178, 0.55) 80%, transparent 80%);
   pointer-events: none;
 }
+
+/* Generic Dark-Mode Dialog (Alert / Confirm / Prompt) */
+.modal-app-dialog {
+  z-index: 200;
+}
+
+.modal-dialog-card {
+  width: min(440px, 92vw);
+}
+
+.app-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.app-dialog-message {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-line;
+  word-break: break-word;
+}
+
+.app-dialog-message.is-error {
+  color: #f5b4b4;
+}
+
+.app-dialog-input {
+  width: 100%;
+  font-size: 13px;
+}
