@@ -257,6 +257,144 @@ test('DieCutBevel handles tight convex curves, narrow necks, and sharp corners w
   }
 });
 
+function distPointToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  const t = lenSq > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq)) : 0;
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+function pointInTriangleCW(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number
+): boolean {
+  const c1 = (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+  const c2 = (cx - bx) * (py - by) - (cy - by) * (px - bx);
+  const c3 = (ax - cx) * (py - cy) - (ay - cy) * (px - cx);
+  return c1 >= -1e-4 && c2 >= -1e-4 && c3 >= -1e-4;
+}
+
+function assertBevelCoversBoundary(poly: readonly Point[], bevelW: number, label: string): void {
+  const { vertices, vertexCount } = buildDieCutBevelMesh(poly, bevelW);
+  const nTris = vertexCount / 3;
+  const aabbs = new Float64Array(nTris * 4);
+  for (let i = 0; i < nTris; i++) {
+    const b0 = i * 18;
+    const b1 = b0 + 6;
+    const b2 = b0 + 12;
+    const base = i * 4;
+    aabbs[base] = Math.min(vertices[b0], vertices[b1], vertices[b2]);
+    aabbs[base + 1] = Math.max(vertices[b0], vertices[b1], vertices[b2]);
+    aabbs[base + 2] = Math.min(vertices[b0 + 1], vertices[b1 + 1], vertices[b2 + 1]);
+    aabbs[base + 3] = Math.max(vertices[b0 + 1], vertices[b1 + 1], vertices[b2 + 1]);
+  }
+
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 0.05) continue;
+    const nx = -dy / len;
+    const ny = dx / len;
+    const mx = 0.5 * (a.x + b.x);
+    const my = 0.5 * (a.y + b.y);
+
+    for (const frac of [0.15, 0.45, 0.75]) {
+      const px = mx + nx * bevelW * frac;
+      const py = my + ny * bevelW * frac;
+      if (!pointInPolygon({ x: px, y: py }, poly)) continue;
+
+      let minDist = Infinity;
+      for (let j = 0; j < poly.length; j++) {
+        const p0 = poly[j];
+        const p1 = poly[(j + 1) % poly.length];
+        const d = distPointToSegment(px, py, p0.x, p0.y, p1.x, p1.y);
+        if (d < minDist) minDist = d;
+      }
+      if (minDist >= bevelW * 0.95) continue;
+
+      let covered = false;
+      for (let t = 0; t < nTris; t++) {
+        const ab = t * 4;
+        if (
+          px < aabbs[ab] - 1e-3 ||
+          px > aabbs[ab + 1] + 1e-3 ||
+          py < aabbs[ab + 2] - 1e-3 ||
+          py > aabbs[ab + 3] + 1e-3
+        ) {
+          continue;
+        }
+        const b0 = t * 18;
+        if (
+          pointInTriangleCW(
+            px,
+            py,
+            vertices[b0],
+            vertices[b0 + 1],
+            vertices[b0 + 6],
+            vertices[b0 + 7],
+            vertices[b0 + 12],
+            vertices[b0 + 13]
+          )
+        ) {
+          covered = true;
+          break;
+        }
+      }
+      assert.ok(
+        covered,
+        `${label}: uncovered bevel sample at edge ${i} frac=${frac} (${px.toFixed(2)}, ${py.toFixed(2)}), minDist=${minDist.toFixed(2)}`
+      );
+    }
+  }
+}
+
+test('DieCutBevel leaves no corner or split holes on simultaneous collapses and near-180 pinches', () => {
+  // Synthetic CW polygon with two equal-length short corner edges flanked by slightly reflex outer segments
+  const syntheticCorner: Point[] = [
+    { x: 30, y: 24 },
+    { x: 33, y: 24.6 },
+    { x: 40, y: 25.4 },
+    { x: 100, y: 25 },
+    { x: 100, y: 100 },
+    { x: 30, y: 100 },
+    { x: 31.2, y: 34 },
+    { x: 30.6, y: 27 },
+  ];
+  assertValidNonOverlappingBevel(syntheticCorner, 6.3, 'synthetic-corner-triple-coincidence');
+  assertBevelCoversBoundary(syntheticCorner, 6.3, 'synthetic-corner-triple-coincidence');
+
+  const checkStyleSamples = (file: string, seed: number, indices: readonly number[]) => {
+    const xml = readFileSync(resolve(process.cwd(), 'public/styles', file), 'utf8');
+    const method = TilePathMethod.deserializeXml(xml);
+    assert.ok(method, `${file} must deserialize`);
+    const wanted = new Set(indices);
+    const maxIdx = Math.max(...indices);
+    TilePathMethod.withSeed(seed, () => {
+      for (let s = 0; s <= maxIdx; s++) {
+        const poly = method.getPolygon(180, 180);
+        if (wanted.has(s)) {
+          const label = `${file}-seed${seed}-sample${s}`;
+          assertValidNonOverlappingBevel(poly, 6.3, label);
+          assertBevelCoversBoundary(poly, 6.3, label);
+        }
+      }
+    });
+  };
+
+  checkStyleSamples('Jumbo.jpt', 42, [790]);
+  checkStyleSamples('Schmidt.jpt', 1000, [38, 116, 260]);
+});
+
 test('PiecesPreview generates valid shapes, preserves global PRNG, and lays out grid vs. scattered & rotation', () => {
   const methods = [
     TilePathMethodClassic.instance(),

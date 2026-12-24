@@ -173,10 +173,14 @@ function computeNodeKinematics(node: WaveNode, inEdge: WaveEdge, outEdge: WaveEd
   const cross = inEdge.tx * outEdge.ty - inEdge.ty * outEdge.tx;
   node.isReflex = cross < -EPS;
 
-  const denom = 1 + dot;
-  if (denom > 1e-4) {
+  if (dot >= 0) {
+    const denom = 1 + dot;
     node.vx = (inEdge.nx + outEdge.nx) / denom;
     node.vy = (inEdge.ny + outEdge.ny) / denom;
+  } else if (Math.abs(cross) > 1e-7) {
+    // Exact cancellation-free 2x2 Cramer solution: v·inN = 1, v·outN = 1, det = cross
+    node.vx = (outEdge.ny - inEdge.ny) / cross;
+    node.vy = (inEdge.nx - outEdge.nx) / cross;
   } else {
     // Antiparallel edges meeting at a 180-degree pinch: zipper-collapse along -inEdge.t
     node.vx = -inEdge.tx * 1e4;
@@ -233,6 +237,61 @@ function ringSignedArea2At(nodes: readonly WaveNode[], t: number): number {
     sum += ax * by - bx * ay;
   }
   return sum;
+}
+
+function closeAndKillRing(nodes: readonly WaveNode[], tNow: number, bevelW: number): void {
+  const n = nodes.length;
+  if (n > 0) {
+    const uNow = Math.max(0, Math.min(1, tNow / bevelW));
+    if (n === 2) {
+      const u = nodes[0];
+      const v = nodes[1];
+      const ux = nodePosX(u, tNow);
+      const uy = nodePosY(u, tNow);
+      const vx = nodePosX(v, tNow);
+      const vy = nodePosY(v, tNow);
+      const eU = u.outEdge;
+      const eV = v.outEdge;
+      const samePoint = Math.hypot(ux - vx, uy - vy) <= 1e-3;
+      const uVert: FacetVertex = samePoint
+        ? {
+            x: 0.5 * (ux + vx),
+            y: 0.5 * (uy + vy),
+            nx: 0.5 * (eU.outNx + eV.outNx),
+            ny: 0.5 * (eU.outNy + eV.outNy),
+            u: uNow,
+          }
+        : { x: ux, y: uy, nx: u.gradNx, ny: u.gradNy, u: uNow };
+      const vVert: FacetVertex = samePoint
+        ? uVert
+        : { x: vx, y: vy, nx: v.gradNx, ny: v.gradNy, u: uNow };
+      pushChainVertex(eU.leftChain, uVert);
+      pushChainVertex(eU.rightChain, vVert);
+      eU.closed = true;
+      pushChainVertex(eV.leftChain, vVert);
+      pushChainVertex(eV.rightChain, uVert);
+      eV.closed = true;
+    } else {
+      const verts: FacetVertex[] = new Array(n);
+      for (let i = 0; i < n; i++) {
+        const node = nodes[i];
+        verts[i] = {
+          x: nodePosX(node, tNow),
+          y: nodePosY(node, tNow),
+          nx: node.gradNx,
+          ny: node.gradNy,
+          u: uNow,
+        };
+      }
+      for (let i = 0; i < n; i++) {
+        const e = nodes[i].outEdge;
+        pushChainVertex(e.leftChain, verts[i]);
+        pushChainVertex(e.rightChain, verts[(i + 1) % n]);
+        e.closed = true;
+      }
+    }
+  }
+  killRing(nodes);
 }
 
 function killRing(nodes: readonly WaveNode[]): void {
@@ -670,16 +729,29 @@ export function buildDieCutBevelMesh(
       const head = rings[r];
       const count = ringSizes[r];
       if (!head.alive || count < 3) {
-        if (head.alive) killRing(collectRingNodes(head));
+        if (head.alive) closeAndKillRing(collectRingNodes(head), tNow, bevelW);
         continue;
       }
       if (splitOccurred || count <= 12) {
         const nodes = collectRingNodes(head);
         const areaNow = ringSignedArea2At(nodes, tNow);
-        const dtProbe = Math.min(1e-3, Math.max(1e-5, (bevelW - tNow) * 0.25));
+        let minColDt = bevelW - tNow;
+        for (let i = 0; i < nodes.length; i++) {
+          const dt = nodes[i].outEdge.collapseT - tNow;
+          if (dt >= 0 && dt < minColDt) minColDt = dt;
+        }
+        const dtProbe = Math.min(1e-3, Math.max(1e-6, minColDt * 0.5));
         const areaNext = ringSignedArea2At(nodes, tNow + dtProbe);
-        if ((areaNow <= 1e-4 && areaNext <= 1e-4) || areaNext <= -1e-4) {
-          killRing(nodes);
+        if ((areaNow <= 1e-4 && areaNext <= 1e-4) || (areaNow <= 1e-4 && minColDt <= 1e-6)) {
+          if (areaNow < -1e-2) {
+            killRing(nodes);
+          } else {
+            closeAndKillRing(nodes, tNow, bevelW);
+          }
+          continue;
+        }
+        if (areaNext <= -1e-4 && minColDt > 1e-3) {
+          closeAndKillRing(nodes, tNow, bevelW);
           continue;
         }
       }
@@ -740,7 +812,8 @@ export function buildDieCutBevelMesh(
 
     for (let c = splitCursor; c < splitCandidates.length; c++) {
       const cand = splitCandidates[c];
-      if (cand.tHit >= bestT || cand.tHit > bevelW + 1e-6) break;
+      const splitLimit = bestKind === 'edge' ? bestT - 1e-5 : bestT;
+      if (cand.tHit >= splitLimit || cand.tHit > bevelW + 1e-6) break;
       if (cand.tHit < tNow - 1e-4) continue;
 
       const rv = cand.rv;
@@ -813,6 +886,7 @@ export function buildDieCutBevelMesh(
           guard++;
         } while (u !== head && guard < 10000);
       }
+      rings.length = 0;
       break;
     }
 
@@ -1133,6 +1207,13 @@ export function buildDieCutBevelMesh(
       }
       if (q1.isReflex) registerReflexAgainstRing(q1, q1, tEv);
       if (q2.isReflex) registerReflexAgainstRing(q2, q2, tEv);
+    }
+  }
+
+  for (let r = 0; r < rings.length; r++) {
+    const head = rings[r];
+    if (head.alive) {
+      closeAndKillRing(collectRingNodes(head), tNow, bevelW);
     }
   }
 
