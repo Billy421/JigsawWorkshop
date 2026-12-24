@@ -5,6 +5,7 @@ import {
 } from '../core/Background';
 import { Settings } from '../core/Settings';
 import { colorToHex, hexToColor } from '../core/types';
+import { computeAnchoredPopoverPosition } from './PopoverPosition';
 
 export interface BackgroundPopoverCallbacks {
   onBeforeOpen: () => void;
@@ -30,10 +31,12 @@ export class BackgroundPopover {
     if (this.hintEl) this.hintEl.textContent = '';
     this.refresh();
     const rect = this.btn.getBoundingClientRect();
-    const rightOffset = Math.max(12, Math.round(window.innerWidth - rect.right));
-    this.popover.style.right = `${rightOffset}px`;
-    this.popover.style.top = `${Math.round(rect.bottom + 6)}px`;
     this.popover.classList.remove('hidden');
+    const popoverWidth = this.popover.offsetWidth || 344;
+    const pos = computeAnchoredPopoverPosition(rect, popoverWidth, window.innerWidth);
+    this.popover.style.left = `${pos.left}px`;
+    this.popover.style.right = 'auto';
+    this.popover.style.top = `${pos.top}px`;
     this.btn.setAttribute('aria-expanded', 'true');
   }
 

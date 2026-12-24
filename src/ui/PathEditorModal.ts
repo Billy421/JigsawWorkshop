@@ -18,6 +18,7 @@ import { Point } from '../core/types';
 export interface PathEditorCallbacks {
   onClosed: () => void;
   onDownload: (blob: Blob, fileName: string) => void;
+  onVisibilityChanged?: () => void;
 }
 
 type EditorMode = 'simple' | 'advanced';
@@ -305,12 +306,14 @@ export class PathEditorModal {
     this.renderControls();
     this.drawPreview();
     this.modal.classList.remove('hidden');
+    this.callbacks.onVisibilityChanged?.();
   }
 
   /** Cancels editing and discards unsaved changes. */
   public close(): void {
     if (this.modal.classList.contains('hidden')) return;
     this.modal.classList.add('hidden');
+    this.callbacks.onVisibilityChanged?.();
   }
 
   /** Commits the draft to TilePathMethod.current and closes the modal. */
@@ -318,6 +321,7 @@ export class PathEditorModal {
     const matched = TilePathMethod.styles.find((s) => s.method.equals(this.draft));
     TilePathMethod.current = matched ? matched.method : this.draft.clone();
     this.modal.classList.add('hidden');
+    this.callbacks.onVisibilityChanged?.();
     this.callbacks.onClosed();
   }
 

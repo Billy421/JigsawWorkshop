@@ -100,6 +100,7 @@ interface PersistedSettings {
   cutEdgeThickness: boolean;
   autoContrastBackground: boolean;
   showCutLines: boolean;
+  showBoxBackground: boolean;
   autoSaveEnabled: boolean;
   clickVolume: number;
   clickMuted: boolean;
@@ -124,6 +125,7 @@ export class Settings {
   private _cutEdgeThickness = true;
   private _autoContrastBackground = true;
   private _showCutLines = true;
+  private _showBoxBackground = true;
   private _autoSaveEnabled = true;
   private _clickVolume = 1;
   private _clickMuted = false;
@@ -171,6 +173,7 @@ export class Settings {
         this._autoContrastBackground = data.autoContrastBackground;
       }
       if (typeof data.showCutLines === 'boolean') this._showCutLines = data.showCutLines;
+      if (typeof data.showBoxBackground === 'boolean') this._showBoxBackground = data.showBoxBackground;
       if (typeof data.autoSaveEnabled === 'boolean') this._autoSaveEnabled = data.autoSaveEnabled;
       if (typeof data.clickVolume === 'number' && Number.isFinite(data.clickVolume)) {
         this._clickVolume = Math.max(0, Math.min(1, data.clickVolume));
@@ -210,6 +213,7 @@ export class Settings {
         cutEdgeThickness: this._cutEdgeThickness,
         autoContrastBackground: this._autoContrastBackground,
         showCutLines: this._showCutLines,
+        showBoxBackground: this._showBoxBackground,
         autoSaveEnabled: this._autoSaveEnabled,
         clickVolume: this._clickVolume,
         clickMuted: this._clickMuted,
@@ -259,6 +263,9 @@ export class Settings {
 
   public get showCutLines(): boolean { return this._showCutLines; }
   public set showCutLines(v: boolean) { this._showCutLines = v; this.save(); }
+
+  public get showBoxBackground(): boolean { return this._showBoxBackground; }
+  public set showBoxBackground(v: boolean) { this._showBoxBackground = v; this.save(); }
 
   public get autoSaveEnabled(): boolean { return this._autoSaveEnabled; }
   public set autoSaveEnabled(v: boolean) { this._autoSaveEnabled = v; this.save(); }

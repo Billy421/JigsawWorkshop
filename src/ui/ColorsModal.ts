@@ -6,6 +6,7 @@ export interface ColorsModalCallbacks {
   onChanged: () => void;
   onBackgroundColorChanged: (rgbChanged: boolean) => void;
   getBoxCount?: () => number;
+  onVisibilityChanged?: () => void;
 }
 
 export class ColorsModal {
@@ -15,6 +16,9 @@ export class ColorsModal {
   constructor(private readonly callbacks: ColorsModalCallbacks) {
     this.modal.querySelectorAll('[data-close]').forEach((el) => {
       el.addEventListener('click', () => this.close());
+    });
+    this.modal.addEventListener('click', (e) => {
+      if (e.target === this.modal) this.close();
     });
   }
 
@@ -81,10 +85,13 @@ export class ColorsModal {
     }
 
     this.modal.classList.remove('hidden');
+    this.callbacks.onVisibilityChanged?.();
   }
 
   public close(): void {
+    if (!this.isOpen()) return;
     this.modal.classList.add('hidden');
+    this.callbacks.onVisibilityChanged?.();
   }
 
   public isOpen(): boolean {

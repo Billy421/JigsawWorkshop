@@ -1,5 +1,6 @@
 import { Settings } from '../core/Settings';
 import { ClickSoundStyle, Sound } from '../core/Sound';
+import { computeAnchoredPopoverPosition } from './PopoverPosition';
 
 export interface SoundPopoverCallbacks {
   onBeforeOpen: () => void;
@@ -32,10 +33,12 @@ export class SoundPopover {
     this.callbacks.onBeforeOpen();
     this.refresh();
     const rect = this.segment.getBoundingClientRect();
-    const rightOffset = Math.max(12, Math.round(window.innerWidth - rect.right));
-    this.popover.style.right = `${rightOffset}px`;
-    this.popover.style.top = `${Math.round(rect.bottom + 6)}px`;
     this.popover.classList.remove('hidden');
+    const popoverWidth = this.popover.offsetWidth || 248;
+    const pos = computeAnchoredPopoverPosition(rect, popoverWidth, window.innerWidth);
+    this.popover.style.left = `${pos.left}px`;
+    this.popover.style.right = 'auto';
+    this.popover.style.top = `${pos.top}px`;
     this.btnVolume.setAttribute('aria-expanded', 'true');
   }
 

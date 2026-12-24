@@ -223,7 +223,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
           'Dein Fortschritt wird automatisch lokal im Browser (IndexedDB) gesichert. Du musst nichts manuell hochladen und benötigst kein Benutzerkonto.',
         ],
         bullets: [
-          'Ein-/Ausschalten: Über das Disketten-Symbol rechts in der Werkzeugleiste kannst du Auto-Save jederzeit deaktivieren oder wieder aktivieren. Ist Auto-Save ausgeschaltet, speichert JigsawWeb nicht automatisch im Hintergrund oder beim Verlassen der Seite.',
+          'Ein-/Ausschalten: Über das Disketten-Symbol rechts in der Werkzeugleiste kannst du Auto-Save jederzeit deaktivieren oder wieder aktivieren. Ist Auto-Save ausgeschaltet, speichert JigsawWeb nicht automatisch im Hintergrund und warnt vor ungespeicherten Änderungen beim Schließen des Tabs oder beim Wechseln des Puzzles.',
           'Bei aktivem Auto-Save startet 30 Sekunden nach deiner ersten ungespeicherten Änderung automatisch ein Speichervorgang (rechts in der Leiste als Countdown sichtbar). Beim Fertigstellen, Tab-Wechsel oder Schließen der Seite wird ebenfalls automatisch gesichert.',
           'Sofort speichern: Klicke auf die Statusanzeige neben dem Disketten-Symbol („In … s“, „Speichern“, „✓ Auto“ oder „Aus“) oder drücke Strg+S, um jederzeit manuell zu speichern.',
           'Beim nächsten Öffnen von JigsawWeb wird automatisch dein zuletzt gespieltes Puzzle geladen.',
@@ -363,7 +363,7 @@ export class HelpModal {
   private activeSectionId: string = HELP_SECTIONS[0].id;
   private searchQuery = '';
 
-  constructor() {
+  constructor(private readonly callbacks?: { onVisibilityChanged?: () => void }) {
     this.initEvents();
     this.renderNav();
     this.renderContent();
@@ -384,10 +384,13 @@ export class HelpModal {
     this.renderContent();
     this.modal.classList.remove('hidden');
     this.contentEl.scrollTop = 0;
+    this.callbacks?.onVisibilityChanged?.();
   }
 
   public close(): void {
+    if (!this.isOpen()) return;
     this.modal.classList.add('hidden');
+    this.callbacks?.onVisibilityChanged?.();
   }
 
   private initEvents(): void {

@@ -166,7 +166,7 @@ class JigsawApp {
   // Display flags
   private showImage = false;
   private showCutLines = Settings.instance.showCutLines;
-  private showBoxBackground = true;
+  private showBoxBackground = Settings.instance.showBoxBackground;
   private showConnections = false;
 
   // UI elements
@@ -217,6 +217,7 @@ class JigsawApp {
     this.pathEditorModal = new PathEditorModal({
       onClosed: () => this.newPuzzleModal.refreshPiecesPreview(),
       onDownload: (blob, fileName) => this.triggerDownload(blob, fileName),
+      onVisibilityChanged: () => this.syncTimerEnvironment(),
     });
     this.colorsModal = new ColorsModal({
       onChanged: () => this.draw(),
@@ -225,6 +226,7 @@ class JigsawApp {
         this.backgroundPopover.refresh();
       },
       getBoxCount: () => this.jigsaw?.boxesOrdered.length ?? DEFAULT_BOX_COUNT,
+      onVisibilityChanged: () => this.syncTimerEnvironment(),
     });
     this.displayPopover = new DisplayPopover({
       onBeforeOpen: () => {
@@ -240,7 +242,10 @@ class JigsawApp {
         this.draw();
       },
       getShowBoxBackground: () => this.showBoxBackground,
-      setShowBoxBackground: (show) => { this.showBoxBackground = show; },
+      setShowBoxBackground: (show) => {
+        this.showBoxBackground = show;
+        Settings.instance.showBoxBackground = show;
+      },
     });
     this.backgroundPopover = new BackgroundPopover({
       onBeforeOpen: () => {
@@ -273,7 +278,8 @@ class JigsawApp {
       this.repo,
       this.maxTextureSize,
       (req) => this.createAndStorePuzzle(req),
-      () => this.pathEditorModal.open()
+      () => this.pathEditorModal.open(),
+      () => this.syncTimerEnvironment()
     );
     this.libraryModal = new LibraryModal(this.repo, {
       onOpenPuzzle: async (id) => {
@@ -286,6 +292,7 @@ class JigsawApp {
       onOpenNewDialog: () => this.newPuzzleModal.open('local'),
       onPuzzleChanged: (id) => void this.handleLibraryPuzzleChanged(id),
       getCurrentPuzzleId: () => this.currentPuzzleId,
+      onVisibilityChanged: () => this.syncTimerEnvironment(),
     });
     this.statsModal = new StatsModal(this.repo, {
       getCurrentContext: () =>
@@ -309,7 +316,9 @@ class JigsawApp {
       onConfirm: (id, opts) => this.replayPuzzleWithSamePieces(id, opts),
       onVisibilityChanged: () => this.syncTimerEnvironment(),
     });
-    this.helpModal = new HelpModal();
+    this.helpModal = new HelpModal({
+      onVisibilityChanged: () => this.syncTimerEnvironment(),
+    });
 
     this.initUI();
     this.initEvents();
@@ -601,6 +610,10 @@ class JigsawApp {
     document.querySelectorAll('#modal-jgw-image [data-close]').forEach((el) => {
       el.addEventListener('click', () => this.closeJgwImageModal());
     });
+    const jgwModal = document.getElementById('modal-jgw-image')!;
+    jgwModal.addEventListener('click', (e) => {
+      if (e.target === jgwModal) this.closeJgwImageModal();
+    });
 
     document.getElementById('btn-path-editor')!.addEventListener('click', () => this.pathEditorModal.open());
     document.getElementById('btn-colors')!.addEventListener('click', () => this.colorsModal.open());
@@ -634,7 +647,19 @@ class JigsawApp {
     this.backgroundPopover.refresh();
   }
 
-  private async createAndStorePuzzle(req: CreatePuzzleRequest): Promise<void> {
+  private confirmDiscardUnsavedChanges(actionLabel: string): boolean {
+    if (!this.jigsaw || Settings.instance.autoSaveEnabled || !this.autoSave.dirty) {
+      return true;
+    }
+    return confirm(
+      `Automatisches Speichern ist deaktiviert und es gibt ungespeicherte Änderungen am aktuellen Puzzle.\n\nUngespeicherte Änderungen verwerfen und ${actionLabel}?`
+    );
+  }
+
+  private async createAndStorePuzzle(req: CreatePuzzleRequest): Promise<boolean> {
+    if (!this.confirmDiscardUnsavedChanges('ein neues Puzzle erstellen')) {
+      return false;
+    }
     await this.autoSave.flush();
 
     let storedImage = req.storedImage;
@@ -788,9 +813,13 @@ class JigsawApp {
     await this.repo.setLastOpenedPuzzleId(puzzleId);
     this.unsavedPlayTimeMs = 0;
     this.autoSave.reset('saved');
+    return true;
   }
 
   private async openStoredPuzzle(puzzleId: string, alertOnFail = true): Promise<boolean> {
+    if (alertOnFail && !this.confirmDiscardUnsavedChanges('das ausgewählte Puzzle öffnen')) {
+      return false;
+    }
     await this.autoSave.flush();
     const loaded = await this.repo.loadPuzzle(puzzleId);
     if (!loaded) {
@@ -880,6 +909,7 @@ class JigsawApp {
   }
 
   private async importJgwzFile(file: File): Promise<void> {
+    if (!this.confirmDiscardUnsavedChanges('die .jgwz-Datei importieren')) return;
     await this.autoSave.flush();
     try {
       const buffer = await file.arrayBuffer();
@@ -1017,13 +1047,19 @@ class JigsawApp {
     }
 
     document.getElementById('modal-jgw-image')!.classList.remove('hidden');
+    this.syncTimerEnvironment();
   }
 
   private closeJgwImageModal(): void {
     this.pendingJgwImport = null;
     for (const url of this.jgwModalThumbUrls) URL.revokeObjectURL(url);
     this.jgwModalThumbUrls = [];
-    document.getElementById('modal-jgw-image')?.classList.add('hidden');
+    const modal = document.getElementById('modal-jgw-image');
+    const wasOpen = Boolean(modal && !modal.classList.contains('hidden'));
+    modal?.classList.add('hidden');
+    if (wasOpen) {
+      this.syncTimerEnvironment();
+    }
   }
 
   private async importJgwWithImage(jgwFile: File, imgFile: File): Promise<void> {
@@ -1053,6 +1089,7 @@ class JigsawApp {
     buffer: ArrayBuffer,
     storedImage: StoredImage
   ): Promise<void> {
+    if (!this.confirmDiscardUnsavedChanges('die .jgw-Datei importieren')) return;
     await this.autoSave.flush();
     try {
       const img = await blobToImage(storedImage.blob);
@@ -1238,6 +1275,7 @@ class JigsawApp {
   }
 
   private async replayPuzzleWithSamePieces(puzzleId: string, options: ReplayOptions): Promise<void> {
+    if (!this.confirmDiscardUnsavedChanges('das Puzzle neu starten')) return;
     await this.autoSave.flush();
     const now = Date.now();
 
@@ -1894,6 +1932,12 @@ class JigsawApp {
     window.addEventListener('keydown', (e) => this.onKeyDown(e));
 
     // Auto-save flush synchronously started on tab switch or page close
+    window.addEventListener('beforeunload', (e) => {
+      if (this.jigsaw && !Settings.instance.autoSaveEnabled && this.autoSave.dirty) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    });
     document.addEventListener('visibilitychange', () => {
       this.syncTimerEnvironment();
       if (document.visibilityState === 'hidden') {

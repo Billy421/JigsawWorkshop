@@ -17,6 +17,7 @@ export interface LibraryModalCallbacks {
   onOpenNewDialog: () => void;
   onPuzzleChanged: (deletedOrRenamedId: string) => void;
   getCurrentPuzzleId: () => string | null;
+  onVisibilityChanged?: () => void;
 }
 
 export class LibraryModal {
@@ -47,15 +48,22 @@ export class LibraryModal {
     this.initEvents();
   }
 
+  public isOpen(): boolean {
+    return !this.modal.classList.contains('hidden');
+  }
+
   public async open(tab: LibraryTab = 'puzzles'): Promise<void> {
     this.modal.classList.remove('hidden');
+    this.callbacks.onVisibilityChanged?.();
     this.switchTab(tab);
     await this.refreshStorageEstimate();
   }
 
   public close(): void {
+    if (!this.isOpen()) return;
     this.revokeObjectUrls();
     this.modal.classList.add('hidden');
+    this.callbacks.onVisibilityChanged?.();
   }
 
   private revokeObjectUrls(): void {
@@ -92,6 +100,10 @@ export class LibraryModal {
 
     this.modal.querySelectorAll('[data-close="modal-library"]').forEach((el) => {
       el.addEventListener('click', () => this.close());
+    });
+
+    this.modal.addEventListener('click', (e) => {
+      if (e.target === this.modal) this.close();
     });
   }
 

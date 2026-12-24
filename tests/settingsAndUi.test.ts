@@ -26,6 +26,7 @@ import {
 } from '../src/ui/BoxPreviewPopover';
 import { buildDropTargetCursorCss, buildDropTargetCursorSvg } from '../src/ui/DropTargetCursor';
 import { HELP_SECTIONS } from '../src/ui/HelpModal';
+import { computeAnchoredPopoverPosition } from '../src/ui/PopoverPosition';
 import { Box } from '../src/core/Box';
 import { Tile } from '../src/core/Tile';
 import { BackgroundRenderer } from '../src/gl/BackgroundRenderer';
@@ -1153,5 +1154,60 @@ test('CompletionCelebration smoothly uprights a rotated single completed group a
   const screenCenter = viewMatrix.transformPoint(worldCenter);
   assert.ok(Math.abs(screenCenter.x - 400) < 1e-3, `expected screenCenter.x ~400, got ${screenCenter.x}`);
   assert.ok(Math.abs(screenCenter.y - 300) < 1e-3, `expected screenCenter.y ~300, got ${screenCenter.y}`);
+});
+
+test('style.css references only CSS custom properties declared in :root', () => {
+  const css = readFileSync(resolve('src/style.css'), 'utf8');
+  const rootMatch = css.match(/:root\s*\{([\s\S]*?)\}/);
+  assert.ok(rootMatch, 'expected :root block in src/style.css');
+  const declared = new Set<string>();
+  for (const m of rootMatch[1].matchAll(/(--[a-zA-Z0-9_-]+)\s*:/g)) {
+    declared.add(m[1]);
+  }
+  const missing = new Set<string>();
+  for (const m of css.matchAll(/var\((--[a-zA-Z0-9_-]+)\)/g)) {
+    if (!declared.has(m[1])) missing.add(m[1]);
+  }
+  assert.deepEqual([...missing], [], `undefined CSS variables in src/style.css: ${[...missing].join(', ')}`);
+});
+
+test('Settings showBoxBackground defaults to true and can be toggled', () => {
+  const s = Settings.instance;
+  const orig = s.showBoxBackground;
+  try {
+    assert.equal(s.showBoxBackground, true);
+    s.showBoxBackground = false;
+    assert.equal(s.showBoxBackground, false);
+    s.showBoxBackground = true;
+    assert.equal(s.showBoxBackground, true);
+  } finally {
+    s.showBoxBackground = orig;
+  }
+});
+
+test('computeAnchoredPopoverPosition aligns right edge and clamps within viewport', () => {
+  // Normal right-aligned position in wide viewport
+  assert.deepEqual(
+    computeAnchoredPopoverPosition({ left: 900, right: 1000, bottom: 40 }, 348, 1280, 12, 6),
+    { left: 652, top: 46 }
+  );
+
+  // Wrapped toolbar button near left edge clamps to left margin instead of going negative
+  assert.deepEqual(
+    computeAnchoredPopoverPosition({ left: 10, right: 110, bottom: 82 }, 348, 1024, 12, 6),
+    { left: 12, top: 88 }
+  );
+
+  // Anchor beyond right edge clamps to right margin
+  assert.deepEqual(
+    computeAnchoredPopoverPosition({ left: 990, right: 1050, bottom: 40 }, 348, 1024, 12, 6),
+    { left: 664, top: 46 }
+  );
+
+  // Viewport narrower than popover stays anchored at left margin
+  assert.deepEqual(
+    computeAnchoredPopoverPosition({ left: 20, right: 120, bottom: 40 }, 348, 320, 12, 6),
+    { left: 12, top: 46 }
+  );
 });
 

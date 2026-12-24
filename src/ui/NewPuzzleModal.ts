@@ -257,8 +257,9 @@ export class NewPuzzleModal {
   constructor(
     private readonly repo: PuzzleRepository,
     private readonly maxTextureSize: number,
-    private readonly onCreate: (req: CreatePuzzleRequest) => Promise<void>,
-    private readonly onOpenPathEditor?: () => void
+    private readonly onCreate: (req: CreatePuzzleRequest) => Promise<boolean | void>,
+    private readonly onOpenPathEditor?: () => void,
+    private readonly onVisibilityChanged?: () => void
   ) {
     this.initEvents();
     this.populateWhimsyThemes();
@@ -667,10 +668,15 @@ export class NewPuzzleModal {
     this.syncWhimsyThemeUI();
   }
 
+  public isOpen(): boolean {
+    return !this.modal.classList.contains('hidden');
+  }
+
   public open(startTab: NewPuzzleStartTab = 'local'): void {
     this.showStep('source');
     this.switchTab(startTab);
     this.modal.classList.remove('hidden');
+    this.onVisibilityChanged?.();
   }
 
   public async openWithBlob(
@@ -679,6 +685,7 @@ export class NewPuzzleModal {
     attribution?: ImageAttribution
   ): Promise<void> {
     this.modal.classList.remove('hidden');
+    this.onVisibilityChanged?.();
     this.showStep('source');
     try {
       let resolvedAttribution = attribution;
@@ -794,11 +801,13 @@ export class NewPuzzleModal {
     this.renderAttribution(stored);
     this.showStep('config');
     this.modal.classList.remove('hidden');
+    this.onVisibilityChanged?.();
     this.updateConfigUI();
     this.refreshPiecesPreview();
   }
 
   public close(): void {
+    const wasOpen = this.isOpen();
     this.searchAbort?.abort();
     this.downloadAbort?.abort();
     this.samRequestId++;
@@ -825,6 +834,9 @@ export class NewPuzzleModal {
     this.pendingAlphaSample = null;
     void samSegmenter.disposeModel();
     this.modal.classList.add('hidden');
+    if (wasOpen) {
+      this.onVisibilityChanged?.();
+    }
   }
 
   private clearPendingThumbTimers(): void {
@@ -1663,7 +1675,7 @@ export class NewPuzzleModal {
       const title = this.titleInput.value.trim() || this.pendingStoredImage.fileName.replace(/\.[^.]+$/, '');
       this.createBtn.disabled = true;
       try {
-        await this.onCreate({
+        const created = await this.onCreate({
           title,
           storedImage: this.pendingStoredImage,
           imgElement: this.pendingImageEl,
@@ -1683,7 +1695,9 @@ export class NewPuzzleModal {
           cutoutBgMode: isAutoCutout ? this.cutoutBgMode : 'original',
           cutoutMaskCanvas: isAutoCutout ? this.autoCutoutMaskCanvas : null,
         });
-        this.close();
+        if (created !== false) {
+          this.close();
+        }
       } finally {
         this.createBtn.disabled = false;
       }
@@ -1692,6 +1706,13 @@ export class NewPuzzleModal {
     // Modal close buttons
     this.modal.querySelectorAll('[data-close="modal-new"]').forEach((el) => {
       el.addEventListener('click', () => this.close());
+    });
+
+    // Close on backdrop click only in step 1 (image selection), protecting step 2 config edits
+    this.modal.addEventListener('click', (e) => {
+      if (e.target === this.modal && !this.stepSource.classList.contains('hidden')) {
+        this.close();
+      }
     });
   }
 
