@@ -300,7 +300,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
         bullets: [
           'Aktive Spielzeit: Die Zeit läuft nur, während du tatsächlich im geöffneten Tab spielst. Sie pausiert automatisch bei Tab-Wechsel, geöffneten Dialogen, Fensterverlust oder nach 60 Sekunden ohne Maus-/Tastaturaktivität.',
           'Verlaufsdiagramm: Zeigt deinen Fortschritt (0–100 %) über die aktive Spielzeit. Hast du das Puzzle bereits früher mit denselben Teilen gelöst, wird deine Bestzeit als gestrichelte Vergleichslinie eingeblendet.',
-          'Kennzahlen: Erfasst werden Lösungszeit, Tempo (Verbindungen pro Minute & Ø Sekunden je Verbindung), Verbindungen, Züge, Drehungen, Box-Sortierungen, Rückgängig-Schritte, Sitzungen sowie verwendete Hilfen.',
+          'Kennzahlen: Erfasst werden Lösungszeit, Tempo (Verbindungen pro Minute & Ø Sekunden je Verbindung), Verbindungen, Züge, Drehungen, Box-Sortierungen, Rückgängig-Schritte, Sitzungen sowie – sofern genutzt – verwendete Hilfen.',
           'Bestzeit & Gesamtübersicht: Alle abgeschlossenen Durchläufe eines Puzzles werden gespeichert und nach Bestzeit markiert. Im Tab „Gesamtübersicht“ siehst du die gesamte Spielzeit, gelöste Durchläufe und Teile über deine ganze Bibliothek.',
         ],
       },

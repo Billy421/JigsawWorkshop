@@ -55,12 +55,12 @@ function formatDateTime(ts?: number): string {
   });
 }
 
-function formatHelpersText(run: PuzzleRunStats): string {
+function formatHelpersText(run: PuzzleRunStats): string | null {
   const parts: string[] = [];
   if (run.hintsUsed > 0) parts.push(`${run.hintsUsed}× Hinweis`);
   if (run.usedEdgeSort) parts.push('Ränder → 9');
   if (run.usedUnrotate) parts.push('Ausrichten');
-  return parts.length > 0 ? parts.join(', ') : 'Keine';
+  return parts.length > 0 ? parts.join(', ') : null;
 }
 
 export function buildProgressChartSvg(
@@ -471,8 +471,11 @@ export class StatsModal {
       ['Sitzungen', String(currentRun.sessions)],
       ['Gestartet am', formatDateTime(currentRun.startedAt)],
       [isDone ? 'Gelöst am' : 'Zuletzt gespielt', formatDateTime(isDone ? currentRun.completedAt : meta.updatedAt)],
-      ['Hilfen', formatHelpersText(currentRun)],
     ];
+    const helpersText = formatHelpersText(currentRun);
+    if (helpersText !== null) {
+      detailItems.push(['Hilfen', helpersText]);
+    }
     for (const [k, v] of detailItems) {
       const row = document.createElement('div');
       row.className = 'stats-detail-item';
