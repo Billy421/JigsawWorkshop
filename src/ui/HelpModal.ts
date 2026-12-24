@@ -67,7 +67,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     icon: '🖱️',
     title: 'Maus & Tastatur',
     subtitle: 'Alle Gesten, Ansichtsfunktionen und Tastenkürzel',
-    keywords: ['maus', 'tastatur', 'kürzel', 'shortcut', 'zoom', 'drehen', 'verschieben', 'auswahl', 'shift', 'strg', 'alt', 'scroll', 'darstellung', 'stanzkanten', 'schatten', 'kontaktschatten', 'greifen', 'boxen', 'klickton', 'lautstärke', 'sound', 'ton', 'stumm', 'rückgängig', 'wiederholen', 'undo', 'redo', 'verlauf'],
+    keywords: ['maus', 'tastatur', 'kürzel', 'shortcut', 'zoom', 'drehen', 'verschieben', 'auswahl', 'shift', 'strg', 'alt', 'scroll', 'vorlage', 'referenzbild', 'leertaste', 'darstellung', 'stanzkanten', 'schatten', 'kontaktschatten', 'greifen', 'boxen', 'klickton', 'lautstärke', 'sound', 'ton', 'stumm', 'rückgängig', 'wiederholen', 'undo', 'redo', 'verlauf'],
     blocks: [
       {
         heading: 'Maussteuerung',
@@ -153,6 +153,11 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
             details: 'Alternativ öffnet auch die Taste „?“ diese Hilfe.',
           },
           {
+            keys: ['Leertaste'],
+            action: 'Vorlagebild ein-/ausblenden',
+            details: 'Öffnet oder schließt das schwebende Vorlagebild auf der Spielfläche.',
+          },
+          {
             keys: ['Esc'],
             action: 'Dialog schließen / Ablegemodus beenden',
             details: 'Schließt geöffnete Fenster oder deaktiviert den aktiven Box-Ablegemodus.',
@@ -166,6 +171,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
           'Rückgängig / Wiederholen: Über die beiden Pfeil-Buttons links in der Werkzeugleiste (oder Strg+Z / Strg+Y) kannst du bis zu 1000 Schritte – inklusive Verschieben, Drehen, Einrasten und Sortieren in Boxen – rückgängig machen und wiederherstellen.',
           'Alles: Passt den Zoom so an, dass alle freien Teile und belegten Boxen vollständig sichtbar sind.',
           '1:1: Setzt den Zoom exakt auf die Originalgröße (100 %) rund um die Bildschirmmitte.',
+          'Vorlage: Blendet ein frei verschieb- und skalierbares Vorlagebild (Schachteldeckel) auf der Spielfläche ein – inklusive Zoom per Mausrad oder Doppelklick und Ausschnitt-Kontur bei Holzschnitt-Formen (auch über die Leertaste). Beim Skalieren bleibt das Seitenverhältnis standardmäßig erhalten und lässt sich über den Button in der Titelleiste der Vorlage umschalten.',
           'Darstellung: Öffnet das schwebende Darstellungsfenster für Puzzleteile & Effekte (plastische Stanzkanten, sichtbare Schnittkanten/Teiledicke, Kontaktschatten liegender Teile, Schatten beim Greifen (angehobene Teile & Boxen), Lift-Animation beim Anheben/Absetzen) sowie Tisch & Sortierboxen (farbige Sortierbox-Flächen, Tischbeleuchtung/Vignette, Auto-Kontrast bei neuen Puzzles und „Standard“ zum Zurücksetzen).',
           'Unterlage: Öffnet die Auswahl für Tischoberflächen (Filz-Varianten, Schneidematte, Schieferstein, Holz, Kork, Leinen, Travertin, Aquarellpapier oder Einfarbig mit Farbwähler) sowie den Button „Auto-Kontrast für aktuelles Bild“. Die gewählte Unterlage wird zusammen mit jedem Puzzle gespeichert.',
           'Auto-Save: Über das Disketten-Symbol in der Werkzeugleiste schaltest du das automatische Speichern direkt ein oder aus (die Einstellung wird lokal gespeichert). Ein Klick auf die Statusanzeige daneben („✓ Auto“, Countdown, „Speichern“ oder „Aus“) speichert den aktuellen Spielstand sofort.',

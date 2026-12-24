@@ -45,6 +45,14 @@
               <span>Alles</span>
             </button>
             <button id="btn-view-1to1" class="btn btn-view-1to1" title="Zoom 1:1 (Originalgröße)" disabled>1:1</button>
+            <button id="btn-reference" type="button" class="btn btn-reference" title="Vorlagebild ein-/ausblenden (Leertaste)" aria-pressed="false" disabled>
+              <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <rect x="2" y="2.75" width="12" height="10.5" rx="1.5" />
+                <circle cx="5.75" cy="6.25" r="1.15" />
+                <path d="M2.5 11.25 6 8l2.5 2.25 2-1.75 3 2.75" />
+              </svg>
+              <span>Vorlage</span>
+            </button>
           </div>
           <div id="box-buttons" class="box-buttons"></div>
         </div>
@@ -251,6 +259,25 @@
 
       <main class="canvas-wrap">
         <canvas id="gl-canvas"></canvas>
+        <aside id="reference-panel" class="reference-panel hidden" role="region" aria-label="Vorlagebild">
+          <div id="reference-panel-header" class="reference-panel-header" title="Ziehen zum Verschieben">
+            <span class="reference-panel-title">Vorlage</span>
+            <div class="reference-panel-actions">
+              <button type="button" id="btn-ref-zoom-reset" class="btn btn-xs reference-zoom-btn hidden" title="Zoom zurücksetzen (Doppelklick)">100 %</button>
+              <button type="button" id="btn-ref-aspect" class="btn btn-xs reference-aspect-btn" title="Seitenverhältnis beim Skalieren gesperrt – klicken für freie Größe" aria-label="Seitenverhältnis beim Skalieren beibehalten" aria-pressed="true">
+                <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
+                  <rect x="2.25" y="3.5" width="11.5" height="9" rx="1.25" />
+                  <path d="M5 10.25 11 5.75M8.5 5.75H11v2.5M7.5 10.25H5v-2.5" />
+                </svg>
+              </button>
+              <button type="button" id="btn-ref-close" class="bg-popover-close" title="Vorlage schließen (Leertaste)" aria-label="Vorlage schließen">×</button>
+            </div>
+          </div>
+          <div id="reference-canvas-wrap" class="reference-canvas-wrap">
+            <canvas id="reference-canvas" class="reference-canvas"></canvas>
+          </div>
+          <div id="reference-resize-handle" class="reference-resize-handle" title="Ziehen zum Skalieren" aria-hidden="true"></div>
+        </aside>
         <div id="drop-overlay" class="drop-overlay hidden">
           <div class="drop-overlay-box">Bild, <code>.jgwz</code> oder <code>.jgw</code> hier ablegen</div>
         </div>

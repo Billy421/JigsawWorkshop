@@ -257,8 +257,31 @@ html, body, #app {
   transform: scale(0.95);
 }
 
-.btn-view-all:disabled .btn-icon {
+.btn-view-all:disabled .btn-icon,
+.btn-reference:disabled .btn-icon {
   color: currentColor;
+}
+
+.btn-segment .btn-reference {
+  padding: 4px 10px 4px 9px;
+}
+
+.btn-reference:hover:not(:disabled) .btn-icon {
+  color: #b7d2ff;
+  transform: scale(1.08);
+}
+
+.btn-reference:active:not(:disabled) .btn-icon {
+  transform: scale(0.95);
+}
+
+.btn-segment .btn-reference[aria-pressed="true"] {
+  background: rgba(76, 139, 245, 0.22);
+  color: #ffffff;
+}
+
+.btn-segment .btn-reference[aria-pressed="true"] .btn-icon {
+  color: #b7d2ff;
 }
 
 .box-buttons {
@@ -3158,4 +3181,123 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* Floating Reference Image Preview ("Vorlage") */
+.reference-panel {
+  position: absolute;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.52);
+  overflow: hidden;
+  min-width: 180px;
+  min-height: 140px;
+}
+
+.reference-panel.hidden {
+  display: none;
+}
+
+.reference-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px 5px 10px;
+  border-bottom: 1px solid #2b303d;
+  background: rgba(255, 255, 255, 0.02);
+  cursor: grab;
+  flex-shrink: 0;
+}
+
+.reference-panel.is-dragging .reference-panel-header {
+  cursor: grabbing;
+}
+
+.reference-panel-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.reference-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.reference-zoom-btn {
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+}
+
+.reference-aspect-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 5px;
+  color: var(--muted);
+}
+
+.reference-aspect-btn .btn-icon {
+  color: currentColor;
+}
+
+.reference-aspect-btn[aria-pressed="true"] {
+  background: rgba(76, 139, 245, 0.22);
+  border-color: rgba(76, 139, 245, 0.65);
+  color: #b7d2ff;
+}
+
+.reference-canvas-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: #14171d;
+  overflow: hidden;
+}
+
+.reference-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.reference-panel.is-zoomed .reference-canvas {
+  cursor: grab;
+}
+
+.reference-panel.is-panning .reference-canvas,
+.reference-panel.is-dragging .reference-canvas {
+  cursor: grabbing;
+}
+
+.reference-resize-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  cursor: nwse-resize;
+  z-index: 2;
+  touch-action: none;
+}
+
+.reference-resize-handle::after {
+  content: '';
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 9px;
+  height: 9px;
+  background:
+    linear-gradient(135deg, transparent 36%, rgba(154, 163, 178, 0.55) 36%, rgba(154, 163, 178, 0.55) 48%, transparent 48%, transparent 68%, rgba(154, 163, 178, 0.55) 68%, rgba(154, 163, 178, 0.55) 80%, transparent 80%);
+  pointer-events: none;
 }

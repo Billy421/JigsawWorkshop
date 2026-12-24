@@ -63,6 +63,7 @@ import { LibraryModal } from './ui/LibraryModal';
 import { CreatePuzzleRequest, NewPuzzleModal } from './ui/NewPuzzleModal';
 import { PathEditorModal } from './ui/PathEditorModal';
 import { PerfOverlay } from './ui/PerfOverlay';
+import { ReferenceImagePanel } from './ui/ReferenceImagePanel';
 import { ReplayModal, ReplayOptions } from './ui/ReplayModal';
 import { SoundPopover } from './ui/SoundPopover';
 import { StatsModal } from './ui/StatsModal';
@@ -96,6 +97,7 @@ class JigsawApp {
   private backgroundPopover!: BackgroundPopover;
   private soundPopover!: SoundPopover;
   private boxPreviewPopover!: BoxPreviewPopover;
+  private referencePanel!: ReferenceImagePanel;
   private currentPuzzleId: string | null = null;
   private currentPuzzleMeta: StoredPuzzleMeta | null = null;
   private currentStoredImage: StoredImage | null = null;
@@ -272,6 +274,9 @@ class JigsawApp {
       getJigsaw: () => this.jigsaw,
       getDropTargetBoxId: () => this.dropTargetBoxId,
       getShowBoxBackground: () => this.showBoxBackground,
+    });
+    this.referencePanel = new ReferenceImagePanel({
+      getJigsaw: () => this.jigsaw,
     });
 
     this.newPuzzleModal = new NewPuzzleModal(
@@ -527,6 +532,10 @@ class JigsawApp {
       this.cancelCompletionCelebration(true);
       this.view1To1();
       this.draw();
+    });
+    document.getElementById('btn-reference')!.addEventListener('click', (e) => {
+      this.referencePanel.toggle();
+      (e.currentTarget as HTMLButtonElement).blur();
     });
 
     document.getElementById('btn-hint')!.addEventListener('click', () => {
@@ -1451,6 +1460,7 @@ class JigsawApp {
         this.unsavedPlayTimeMs = 0;
         this.clearUndoHistory();
         this.updateToolbarEnabled(false);
+        this.referencePanel.onPuzzleChanged(false);
         this.updateStatus();
         this.updateStatusTimer();
         this.emptyState.classList.remove('hidden');
@@ -1554,6 +1564,7 @@ class JigsawApp {
     for (const url of this.recentThumbUrls) URL.revokeObjectURL(url);
     this.recentThumbUrls = [];
     this.updateToolbarEnabled(true);
+    this.referencePanel.onPuzzleChanged(true);
     this.updateStatus();
     this.syncTimerEnvironment();
     if (savedViewMatrix) {
@@ -1651,7 +1662,7 @@ class JigsawApp {
   }
 
   private updateToolbarEnabled(enabled: boolean): void {
-    for (const id of ['btn-view-all', 'btn-view-1to1', 'btn-hint', 'btn-edges', 'btn-unrotate']) {
+    for (const id of ['btn-view-all', 'btn-view-1to1', 'btn-reference', 'btn-hint', 'btn-edges', 'btn-unrotate']) {
       (document.getElementById(id) as HTMLButtonElement).disabled = !enabled;
     }
   }
@@ -1873,6 +1884,7 @@ class JigsawApp {
     // (e.g. toolbar height change when box buttons appear) alter its size.
     const onResize = () => {
       this.resizeCanvas();
+      this.referencePanel.onContainerResized();
       this.drawNow();
     };
     window.addEventListener('resize', onResize);
@@ -2519,8 +2531,36 @@ class JigsawApp {
       this.boxPreviewPopover.hide();
       if (!hadOpenModal && this.dropTargetBoxId !== null) {
         this.setDropTargetBox(null);
+      } else if (!hadOpenModal && this.referencePanel.isOpen()) {
+        this.referencePanel.close();
       }
       return;
+    }
+
+    if (
+      (e.code === 'Space' || e.key === ' ') &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.repeat &&
+      this.jigsaw &&
+      !this.leftDown &&
+      !this.middleDown &&
+      !this.rightDown &&
+      !this.isAnyModalOpen()
+    ) {
+      const target = e.target as HTMLElement | null;
+      const isInteractiveTarget =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        target instanceof HTMLButtonElement ||
+        target?.getAttribute('role') === 'button';
+      if (!isInteractiveTarget) {
+        e.preventDefault();
+        this.referencePanel.toggle();
+        return;
+      }
     }
 
     if (!this.jigsaw) return;

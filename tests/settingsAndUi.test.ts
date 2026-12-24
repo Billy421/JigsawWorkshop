@@ -27,6 +27,12 @@ import {
 import { buildDropTargetCursorCss, buildDropTargetCursorSvg } from '../src/ui/DropTargetCursor';
 import { HELP_SECTIONS } from '../src/ui/HelpModal';
 import { computeAnchoredPopoverPosition } from '../src/ui/PopoverPosition';
+import {
+  clampReferencePanelRect,
+  computeInitialReferencePanelRect,
+  computeReferenceImageTransform,
+  computeResizedReferencePanelRect,
+} from '../src/ui/ReferenceImagePanel';
 import { Box } from '../src/core/Box';
 import { Tile } from '../src/core/Tile';
 import { BackgroundRenderer } from '../src/gl/BackgroundRenderer';
@@ -1209,5 +1215,60 @@ test('computeAnchoredPopoverPosition aligns right edge and clamps within viewpor
     computeAnchoredPopoverPosition({ left: 20, right: 120, bottom: 40 }, 348, 320, 12, 6),
     { left: 12, top: 46 }
   );
+});
+
+test('ReferenceImagePanel geometry helpers compute aspect-aware rect, clamp bounds, and bound pan', () => {
+  // Landscape image docks in bottom-right corner within margins
+  const land = computeInitialReferencePanelRect(1600, 1000, 1280, 720, 16, 32);
+  assert.equal(land.x + land.width, 1280 - 16);
+  assert.equal(land.y + land.height, 720 - 16);
+  assert.ok(land.width >= 200 && land.width <= 340);
+  assert.ok(land.height >= 160 && land.height <= 320);
+
+  // Portrait image fits taller aspect ratio
+  const port = computeInitialReferencePanelRect(800, 1600, 1280, 720, 16, 32);
+  assert.equal(port.x + port.width, 1280 - 16);
+  assert.equal(port.y + port.height, 720 - 16);
+  assert.ok(port.height > land.height);
+
+  // Clamping keeps dragged/oversized panel inside container
+  const clamped = clampReferencePanelRect({ x: -100, y: 900, width: 1200, height: 800 }, 640, 480, 12);
+  assert.equal(clamped.x, 12);
+  assert.equal(clamped.y + clamped.height, 480 - 12);
+  assert.ok(clamped.width <= 640 - 24);
+  assert.ok(clamped.height <= 480 - 24);
+
+  // At 1x zoom, pan is clamped to 0 and image is centered
+  const tf1 = computeReferenceImageTransform(1000, 500, 280, 180, 1, 999, -999, 6);
+  assert.equal(tf1.panX, 0);
+  assert.equal(tf1.panY, 0);
+  assert.ok(Math.abs((tf1.ox + tf1.dw * 0.5) - 140) < 1e-6);
+  assert.ok(Math.abs((tf1.oy + tf1.dh * 0.5) - 90) < 1e-6);
+
+  // When zoomed in, panning is allowed but bounded to the image overflow
+  const tfZ = computeReferenceImageTransform(1000, 500, 280, 180, 3, 9999, -9999, 6);
+  assert.ok(tfZ.dw > 280);
+  assert.ok(tfZ.panX > 0 && tfZ.panX <= (tfZ.dw - 280) * 0.5 + 1e-6);
+  assert.ok(tfZ.panY < 0 && tfZ.panY >= -(tfZ.dh - 180) * 0.5 - 1e-6);
+
+  // Aspect-locked resize preserves image aspect ratio when dragging horizontally or vertically
+  const headerH = 32;
+  const pad2 = 12;
+  const start = { x: 100, y: 100, width: 312, height: 194 }; // image 300x150 (2:1)
+  const rHoriz = computeResizedReferencePanelRect(start, 100, 0, 1600, 800, 1280, 720, true, headerH, 12);
+  assert.ok(Math.abs((rHoriz.width - pad2) / (rHoriz.height - headerH - pad2) - 2) < 0.02);
+
+  const rVert = computeResizedReferencePanelRect(start, 0, 80, 1600, 800, 1280, 720, true, headerH, 12);
+  assert.ok(Math.abs((rVert.width - pad2) / (rVert.height - headerH - pad2) - 2) < 0.02);
+
+  // Aspect-locked resize clamped by max bounds still keeps aspect ratio
+  const rClamped = computeResizedReferencePanelRect(start, 900, 900, 1600, 800, 1280, 720, true, headerH, 12);
+  assert.ok(rClamped.width <= 760 && rClamped.height <= 600);
+  assert.ok(Math.abs((rClamped.width - pad2) / (rClamped.height - headerH - pad2) - 2) < 0.02);
+
+  // Free resize allows independent width and height changes
+  const rFree = computeResizedReferencePanelRect(start, 120, 10, 1600, 800, 1280, 720, false, headerH, 12);
+  assert.equal(rFree.width, 432);
+  assert.equal(rFree.height, 204);
 });
 
