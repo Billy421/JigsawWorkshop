@@ -124,7 +124,6 @@ class JigsawApp {
   private sessionCountedForCurrentPuzzle = false;
   private unsavedPlayTimeMs = 0;
   private lastMouseMoveActivityAt = 0;
-  private pendingCompletionStatsModal = false;
 
   // Interaction state
   private leftDown = false;
@@ -1700,7 +1699,6 @@ class JigsawApp {
       stats.currentRun.undos++;
       if (wasCompleted && this.jigsaw.getTileGroupsLeft() > 1) {
         stats.currentRun.completedAt = undefined;
-        this.pendingCompletionStatsModal = false;
       }
       recordProgressSample(stats.currentRun, this.jigsaw.totalTiles, this.jigsaw.getTileGroupsLeft());
     }
@@ -2547,7 +2545,6 @@ class JigsawApp {
     }
     if (matched && groupsBefore > 1 && this.jigsaw.getTileGroupsLeft() === 1) {
       this.completeCurrentRun();
-      this.pendingCompletionStatsModal = true;
       this.startCompletionCelebration();
     }
     this.draw();
@@ -2922,7 +2919,6 @@ class JigsawApp {
       this.markDirty();
     }
     this.completionCelebration = null;
-    this.pendingCompletionStatsModal = false;
     this.invalidateSceneCache();
   }
 
@@ -2950,10 +2946,6 @@ class JigsawApp {
       this.invalidateSceneCache();
       this.markDirty();
       this.draw();
-      if (this.pendingCompletionStatsModal) {
-        this.pendingCompletionStatsModal = false;
-        this.statsModal.open({ tab: 'current', celebration: true });
-      }
       return;
     }
     this.completionCelebration = celebration;
@@ -3083,10 +3075,6 @@ class JigsawApp {
           this.completionCelebration = null;
           this.invalidateSceneCache();
           this.markDirty();
-          if (this.pendingCompletionStatsModal) {
-            this.pendingCompletionStatsModal = false;
-            this.statsModal.open({ tab: 'current', celebration: true });
-          }
         }
       }
       const renderer = this.jigsawRenderer;

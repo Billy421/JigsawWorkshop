@@ -317,7 +317,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
       {
         heading: 'Spielstatistik & Live-Timer',
         paragraphs: [
-          'Klicke in der Werkzeugleiste auf „Statistik“ oder direkt auf den Timer in der Statusleiste, um die Auswertung für das aktuelle Puzzle oder die Gesamtübersicht über alle gespeicherten Puzzles zu öffnen. Beim Lösen des letzten Teils öffnet sich die Statistik nach der Abschlussanimation automatisch.',
+          'Klicke in der Werkzeugleiste auf „Statistik“ oder direkt auf den Timer in der Statusleiste, um die Auswertung für das aktuelle Puzzle oder die Gesamtübersicht über alle gespeicherten Puzzles zu öffnen.',
         ],
         bullets: [
           'Aktive Spielzeit: Die Zeit läuft nur, während du tatsächlich im geöffneten Tab spielst. Sie pausiert automatisch bei Tab-Wechsel, geöffneten Dialogen, Fensterverlust oder nach 60 Sekunden ohne Maus-/Tastaturaktivität.',
