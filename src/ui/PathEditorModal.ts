@@ -16,6 +16,11 @@ import {
 import { Point } from '../core/types';
 import { appDialog } from './AppDialog';
 
+export interface PathEditorOpenOptions {
+  initialMethod?: TilePathMethod;
+  contextLabel?: string;
+}
+
 export interface PathEditorCallbacks {
   onClosed: () => void;
   onDownload: (blob: Blob, fileName: string) => void;
@@ -278,6 +283,7 @@ export class PathEditorModal {
   private readonly controlsContainer = document.getElementById('path-controls')!;
   private readonly previewCanvas = document.getElementById('path-preview-canvas') as HTMLCanvasElement;
   private readonly hoverHint = document.getElementById('path-hover-hint')!;
+  private readonly contextBanner = document.getElementById('path-context-banner');
   private readonly fileJpt = document.getElementById('file-jpt') as HTMLInputElement;
 
   private readonly viewGrid2Btn = document.getElementById('btn-path-view-grid') as HTMLButtonElement;
@@ -296,8 +302,17 @@ export class PathEditorModal {
     this.initEvents();
   }
 
-  public open(): void {
-    this.draft = TilePathMethod.current.clone();
+  public open(options?: PathEditorOpenOptions): void {
+    this.draft = (options?.initialMethod ?? TilePathMethod.current).clone();
+    if (this.contextBanner) {
+      if (options?.contextLabel) {
+        this.contextBanner.textContent = options.contextLabel;
+        this.contextBanner.classList.remove('hidden');
+      } else {
+        this.contextBanner.textContent = '';
+        this.contextBanner.classList.add('hidden');
+      }
+    }
     this.activeHighlight = null;
     this.updateHoverHint();
     this.populatePresets();
@@ -313,6 +328,10 @@ export class PathEditorModal {
   /** Cancels editing and discards unsaved changes. */
   public close(): void {
     if (this.modal.classList.contains('hidden')) return;
+    if (this.contextBanner) {
+      this.contextBanner.textContent = '';
+      this.contextBanner.classList.add('hidden');
+    }
     this.modal.classList.add('hidden');
     this.callbacks.onVisibilityChanged?.();
   }
@@ -321,6 +340,10 @@ export class PathEditorModal {
   private applyAndClose(): void {
     const matched = TilePathMethod.styles.find((s) => s.method.equals(this.draft));
     TilePathMethod.current = matched ? matched.method : this.draft.clone();
+    if (this.contextBanner) {
+      this.contextBanner.textContent = '';
+      this.contextBanner.classList.add('hidden');
+    }
     this.modal.classList.add('hidden');
     this.callbacks.onVisibilityChanged?.();
     this.callbacks.onClosed();

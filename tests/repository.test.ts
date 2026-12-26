@@ -181,6 +181,11 @@ test('IndexedDbPuzzleRepository handles image dedupe, puzzle CRUD, sync save, an
     assert.equal(await repo.findImageByFileName('missing.jpg'), null);
 
     // 2. Save two puzzles referencing img1 and track lastOpenedPuzzleId
+    const cutConfig = {
+      presetName: 'Ravensburger',
+      methodName: 'Classic',
+      pathXml: '<Classic variance="0.3" excess="0.75" />',
+    };
     const meta1: StoredPuzzleMeta = {
       id: 'p1',
       title: 'First',
@@ -193,6 +198,7 @@ test('IndexedDbPuzzleRepository handles image dedupe, puzzle CRUD, sync save, an
       progress: 0,
       createdAt: 1000,
       updatedAt: 1000,
+      cutConfig,
     };
     const state1: StoredPuzzleState = {
       puzzleId: 'p1',
@@ -219,21 +225,25 @@ test('IndexedDbPuzzleRepository handles image dedupe, puzzle CRUD, sync save, an
     const listed = await repo.listPuzzles();
     assert.deepEqual(listed.map((p) => p.id), ['p2', 'p1']);
     assert.equal(listed[0].attribution?.license, 'CC0');
+    assert.deepEqual(listed[1].cutConfig, cutConfig);
 
-    // renamePuzzle & updatePuzzleState
+    // renamePuzzle & updatePuzzleState preserve cutConfig
     const renamed = await repo.renamePuzzle('p1', '  Renamed First  ');
     assert.equal(renamed?.title, 'Renamed First');
+    assert.deepEqual(renamed?.cutConfig, cutConfig);
     const updated = await repo.updatePuzzleState('p1', new Uint8Array([50, 60]).buffer, 2, undefined, undefined, 4);
     assert.equal(updated?.groupsLeft, 2);
     assert.ok((updated?.progress ?? 0) > 0);
+    assert.deepEqual(updated?.cutConfig, cutConfig);
 
-    // savePuzzleSnapshotSync works synchronously after DB is open
+    // savePuzzleSnapshotSync works synchronously after DB is open and preserves cutConfig
     assert.equal(
       repo.savePuzzleSnapshotSync({ ...meta2, groupsLeft: 1, progress: 1 }, state2),
       true
     );
     const loaded2 = await repo.loadPuzzle('p2');
     assert.equal(loaded2?.meta.groupsLeft, 1);
+    assert.deepEqual(loaded2?.meta.cutConfig, cutConfig);
 
     // 3. deleteImage(id, false) refuses when referenced
     const blocked = await repo.deleteImage(img1.id, false);

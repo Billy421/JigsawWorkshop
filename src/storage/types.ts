@@ -1,4 +1,5 @@
 import type { BackgroundPresetId } from '../core/Background';
+import type { PuzzleCutConfig } from '../core/PuzzleCutConfig';
 import type { PuzzleStats } from '../core/PuzzleStats';
 import type { Color } from '../core/types';
 
@@ -72,6 +73,7 @@ export interface StoredPuzzleMeta {
   updatedAt: number;
   attribution?: ImageAttribution;
   stats?: PuzzleStats;
+  cutConfig?: PuzzleCutConfig;
 }
 
 export interface StoredPuzzleListItem extends StoredPuzzleMeta {

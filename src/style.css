@@ -1417,6 +1417,30 @@ html, body, #app {
   color: var(--muted);
 }
 
+.puzzle-card-cut {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid #333a4a;
+  background: #232834;
+  color: #b7c2d6;
+  font-size: 10px;
+  line-height: 1.4;
+  font-family: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.puzzle-card-cut:hover {
+  border-color: var(--accent);
+  color: #fff;
+  background: rgba(76, 139, 245, 0.16);
+}
+
 .puzzle-card-attr {
   font-size: 10px;
   color: #7c8596;
@@ -1456,6 +1480,14 @@ html, body, #app {
 
 #modal-path {
   z-index: 110;
+}
+
+.path-context-banner {
+  padding: 8px 18px;
+  font-size: 12px;
+  color: #cfe0ff;
+  background: rgba(76, 139, 245, 0.14);
+  border-bottom: 1px solid rgba(76, 139, 245, 0.35);
 }
 
 /* Existing grids & modals */
@@ -3004,6 +3036,18 @@ kbd {
 
 .stats-section-spaced {
   margin-top: 16px;
+}
+
+.stats-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.stats-section-header .stats-section-title {
+  margin-bottom: 0;
 }
 
 .stats-chart-card {

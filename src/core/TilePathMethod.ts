@@ -131,6 +131,28 @@ export abstract class TilePathMethod {
     return TilePathMethod._styles;
   }
 
+  public static findStyleIndex(method: TilePathMethod, ignoreWhimsyTheme = false): number {
+    const styles = TilePathMethod.styles;
+    const exactIdx = styles.findIndex((s) => s.method.equals(method));
+    if (exactIdx >= 0) return exactIdx;
+    if (
+      ignoreWhimsyTheme &&
+      method instanceof TilePathMethodWoodcut &&
+      method._whimsies &&
+      method._whimsyTheme !== 'mix'
+    ) {
+      const normalized = method.clone();
+      normalized._whimsyTheme = 'mix';
+      return styles.findIndex((s) => s.method.equals(normalized));
+    }
+    return -1;
+  }
+
+  public static findStyleName(method: TilePathMethod, ignoreWhimsyTheme = false): string | undefined {
+    const idx = TilePathMethod.findStyleIndex(method, ignoreWhimsyTheme);
+    return idx >= 0 ? TilePathMethod.styles[idx]?.name : undefined;
+  }
+
   private static initDefaults(): void {
     const onePoint = TilePathMethodOnePoint.instance();
     const classic = TilePathMethodClassic.instance();

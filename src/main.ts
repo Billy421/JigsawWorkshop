@@ -9,6 +9,11 @@ import { Box, DEFAULT_BOX_COUNT, getBoxLabel, MAX_BOX_COUNT, MAX_BOX_NAME_LENGTH
 import { CompletionCelebration, LightSweepState } from './core/CompletionCelebration';
 import { Jigsaw, JigsawStateSnapshot, PuzzleImageSource, resizeImageIfTooBig } from './core/Jigsaw';
 import {
+  capturePuzzleCutConfig,
+  parsePuzzleCutConfigMethod,
+  PuzzleCutConfig,
+} from './core/PuzzleCutConfig';
+import {
   archiveAndStartNextRun,
   createInitialPuzzleStats,
   formatDuration,
@@ -320,6 +325,7 @@ class JigsawApp {
       onImportFiles: (files) => this.importFiles(files),
       onOpenNewDialog: () => this.newPuzzleModal.open('local'),
       onPuzzleChanged: (id) => void this.handleLibraryPuzzleChanged(id),
+      onInspectCutConfig: (title, cutConfig) => this.openCutConfigInPathEditor(title, cutConfig),
       getCurrentPuzzleId: () => this.currentPuzzleId,
       onVisibilityChanged: () => this.syncTimerEnvironment(),
     });
@@ -339,6 +345,7 @@ class JigsawApp {
       },
       onReplayPuzzle: (id) => void this.openReplayDialogForPuzzle(id),
       onNewPuzzle: () => this.newPuzzleModal.open('local'),
+      onInspectCutConfig: (title, cutConfig) => this.openCutConfigInPathEditor(title, cutConfig),
       onVisibilityChanged: () => this.syncTimerEnvironment(),
     });
     this.replayModal = new ReplayModal({
@@ -802,6 +809,7 @@ class JigsawApp {
       this.backgroundPopover.refresh();
     }
     const jgwName = `${sanitizeFileName(req.title, 'puzzle')}.jgw`;
+    const cutConfig = capturePuzzleCutConfig(TilePathMethod.current, outline ? req.shapeId : undefined);
     TilePathMethod.newRandom();
     const jigsaw = Jigsaw.createNew(
       storedImage.fileName,
@@ -833,6 +841,7 @@ class JigsawApp {
       updatedAt: now,
       attribution: storedImage.attribution,
       stats: createInitialPuzzleStats(totalTiles, groupsLeft, now),
+      cutConfig,
     };
 
     this.currentPuzzleId = puzzleId;
@@ -998,6 +1007,7 @@ class JigsawApp {
         stats:
           manifest.stats ??
           createInitialPuzzleStats(totalTiles, groupsLeft, now, { isLegacyUntracked: true }),
+        cutConfig: manifest.cutConfig,
       };
 
       this.currentPuzzleId = puzzleId;
@@ -1500,6 +1510,15 @@ class JigsawApp {
       loaded.state.boxNames
     );
     this.triggerDownload(new Blob([zipBytes as BufferSource], { type: 'application/zip' }), downloadName);
+  }
+
+  private openCutConfigInPathEditor(title: string, cutConfig: PuzzleCutConfig): void {
+    const method = parsePuzzleCutConfigMethod(cutConfig);
+    if (!method) return;
+    this.pathEditorModal.open({
+      initialMethod: method,
+      contextLabel: `Gespeicherte Stanzform von „${title}“ – „Übernehmen“ aktiviert sie für neue Puzzles.`,
+    });
   }
 
   private triggerDownload(blob: Blob, fileName: string): void {

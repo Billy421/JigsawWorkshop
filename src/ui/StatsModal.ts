@@ -1,5 +1,10 @@
 import { Jigsaw } from '../core/Jigsaw';
 import {
+  describeCutConfigParameters,
+  formatCutConfigSummary,
+  PuzzleCutConfig,
+} from '../core/PuzzleCutConfig';
+import {
   computeOverviewStats,
   computePaceMetrics,
   formatDuration,
@@ -28,6 +33,7 @@ export interface StatsModalCallbacks {
   onOpenPuzzle: (puzzleId: string) => Promise<void>;
   onReplayPuzzle: (puzzleId: string) => void;
   onNewPuzzle: () => void;
+  onInspectCutConfig?: (title: string, cutConfig: PuzzleCutConfig) => void;
   onVisibilityChanged?: () => void;
 }
 
@@ -346,7 +352,8 @@ export class StatsModal {
       const metaEl = document.createElement('div');
       metaEl.className = 'stats-puzzle-meta';
       const attemptText = currentRun ? `Durchlauf #${currentRun.attempt}` : 'Durchlauf #1';
-      metaEl.textContent = `${totalTiles} Teile · ${attemptText}${isDone ? ' · Fertig ✓' : ''}`;
+      const cutPart = meta.cutConfig ? ` · ${formatCutConfigSummary(meta.cutConfig)}` : '';
+      metaEl.textContent = `${totalTiles} Teile${cutPart} · ${attemptText}${isDone ? ' · Fertig ✓' : ''}`;
       headingRow.append(titleEl, metaEl);
       container.appendChild(headingRow);
     }
@@ -357,6 +364,9 @@ export class StatsModal {
       notice.textContent =
         'Für diesen älteren Spielstand wurde keine Lösungszeit aufgezeichnet. Starte das Puzzle mit exakt den gleichen Teilen neu, um ab sofort Zeit und Verlauf zu messen.';
       container.appendChild(notice);
+      if (meta.cutConfig) {
+        this.renderCutConfigSection(container, meta);
+      }
       return;
     }
 
@@ -490,6 +500,10 @@ export class StatsModal {
     }
     container.appendChild(detailsGrid);
 
+    if (meta.cutConfig) {
+      this.renderCutConfigSection(container, meta);
+    }
+
     // Run history table
     if (stats && (stats.completedRuns.length > 0 || (isDone && allCompleted.length > 0))) {
       const historyTitle = document.createElement('div');
@@ -548,6 +562,48 @@ export class StatsModal {
       tableWrap.appendChild(table);
       container.appendChild(tableWrap);
     }
+  }
+
+  private renderCutConfigSection(container: HTMLElement, meta: StoredPuzzleMeta): void {
+    const cutConfig = meta.cutConfig;
+    if (!cutConfig) return;
+
+    const header = document.createElement('div');
+    header.className = 'stats-section-header stats-section-spaced';
+
+    const title = document.createElement('div');
+    title.className = 'stats-section-title';
+    title.textContent = 'Stanzform & Form-Editor';
+    header.appendChild(title);
+
+    if (this.callbacks.onInspectCutConfig) {
+      const openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'btn btn-xs';
+      openBtn.textContent = 'Im Form-Editor öffnen';
+      openBtn.addEventListener('click', () => {
+        this.close();
+        this.callbacks.onInspectCutConfig?.(meta.title, cutConfig);
+      });
+      header.appendChild(openBtn);
+    }
+    container.appendChild(header);
+
+    const grid = document.createElement('div');
+    grid.className = 'stats-details-grid';
+    for (const { label, value } of describeCutConfigParameters(cutConfig)) {
+      const row = document.createElement('div');
+      row.className = 'stats-detail-item';
+      const kEl = document.createElement('span');
+      kEl.className = 'stats-detail-label';
+      kEl.textContent = label;
+      const vEl = document.createElement('span');
+      vEl.className = 'stats-detail-value';
+      vEl.textContent = value;
+      row.append(kEl, vEl);
+      grid.appendChild(row);
+    }
+    container.appendChild(grid);
   }
 
   private async renderOverviewTab(): Promise<void> {

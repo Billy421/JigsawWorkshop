@@ -1,4 +1,5 @@
 import { sanitizeBoxNames } from '../core/Box';
+import { PuzzleCutConfig, sanitizePuzzleCutConfig } from '../core/PuzzleCutConfig';
 import { PuzzleStats, sanitizePuzzleStats } from '../core/PuzzleStats';
 import { extensionForMime, sanitizeFileName } from './ImageUtils';
 import { createZip, parseZip } from './SimpleZip';
@@ -20,6 +21,7 @@ export interface JgwzManifest {
   boxNames?: BoxNamesMap;
   attribution?: ImageAttribution;
   stats?: PuzzleStats;
+  cutConfig?: PuzzleCutConfig;
 }
 
 export interface ImportedPuzzleBundle {
@@ -29,7 +31,7 @@ export interface ImportedPuzzleBundle {
 }
 
 export async function exportPuzzleBundle(
-  meta: Pick<StoredPuzzleMeta, 'title' | 'jgwFileName' | 'createdAt' | 'updatedAt' | 'nx' | 'ny' | 'groupsLeft' | 'attribution' | 'stats'>,
+  meta: Pick<StoredPuzzleMeta, 'title' | 'jgwFileName' | 'createdAt' | 'updatedAt' | 'nx' | 'ny' | 'groupsLeft' | 'attribution' | 'stats' | 'cutConfig'>,
   jgwBytes: Uint8Array,
   imageBlob: Blob,
   imageFileName: string,
@@ -57,6 +59,7 @@ export async function exportPuzzleBundle(
     boxNames: sanitizeBoxNames(boxNames),
     attribution: meta.attribution,
     stats: meta.stats,
+    cutConfig: meta.cutConfig,
   };
 
   const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest, null, 2));
@@ -234,6 +237,7 @@ export async function importPuzzleBundle(input: ArrayBuffer | Uint8Array): Promi
     boxNames: sanitizeBoxNames(raw.boxNames),
     attribution: sanitizeAttribution(raw.attribution),
     stats: sanitizePuzzleStats(raw.stats),
+    cutConfig: sanitizePuzzleCutConfig(raw.cutConfig),
   };
 
   const jgwCopy = new Uint8Array(jgwEntry.byteLength);

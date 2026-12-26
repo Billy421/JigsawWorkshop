@@ -779,6 +779,19 @@ test('ImageSource fetch paths validate content-type, byte limits, API errors, pa
 });
 
 import {
+  capturePuzzleCutConfig,
+  describeCutConfigParameters,
+  formatCutConfigSummary,
+  parsePuzzleCutConfigMethod,
+  sanitizePuzzleCutConfig,
+} from '../src/core/PuzzleCutConfig';
+import {
+  TilePathMethod,
+  TilePathMethodClassic,
+  TilePathMethodOnePoint,
+  TilePathMethodWoodcut,
+} from '../src/core/TilePathMethod';
+import {
   archiveAndStartNextRun,
   computeOverviewStats,
   computePaceMetrics,
@@ -998,4 +1011,160 @@ test('PuzzleBundle (.jgwz) round-trips optional boxNames and sanitizes invalid e
   );
   const imported = await importPuzzleBundle(exported.bytes);
   assert.deepEqual(imported.manifest.boxNames, { 1: 'Rand', 10: 'Himmel blau' });
+});
+
+test('PuzzleCutConfig captures, parses, sanitizes, formats, and describes Classic, Woodcut, and One Point', () => {
+  const classic = new TilePathMethodClassic();
+  classic._excess = 0.75;
+  classic._variance = 0.3;
+  const classicPreset = { name: 'RavensburgerTest', method: classic.clone() };
+
+  const woodcut = new TilePathMethodWoodcut();
+  woodcut._whimsies = true;
+  woodcut._whimsyTheme = 'mix';
+  const whimsyPreset = { name: 'WhimsiesTest', method: woodcut.clone() };
+
+  const onePoint = new TilePathMethodOnePoint();
+  onePoint._interpolations = 0;
+
+  const styles = [classicPreset, whimsyPreset];
+
+  // Classic exact preset match
+  const classicCfg = capturePuzzleCutConfig(classic, 'rectangle', styles);
+  assert.equal(classicCfg.presetName, 'RavensburgerTest');
+  assert.equal(classicCfg.methodName, 'Classic');
+  assert.equal(classicCfg.shapeId, undefined);
+  assert.equal(formatCutConfigSummary(classicCfg), 'RavensburgerTest');
+  const classicParsed = parsePuzzleCutConfigMethod(classicCfg);
+  assert.ok(classicParsed instanceof TilePathMethodClassic);
+  assert.equal(classicParsed.equals(classic), true);
+  const classicParams = describeCutConfigParameters(classicCfg);
+  assert.ok(classicParams.some((p) => p.label === 'Vorlage' && p.value === 'RavensburgerTest'));
+  assert.ok(classicParams.some((p) => p.label === 'Algorithmus' && p.value === 'Classic'));
+  assert.ok(classicParams.some((p) => p.label === 'Nasengröße' && p.value === '75 %'));
+  assert.ok(classicParams.some((p) => p.label === 'Kopfbreite'));
+
+  // Woodcut with custom whimsyTheme and outer shape still matches preset (ignoring whimsyTheme)
+  const woodcutSea = woodcut.clone();
+  woodcutSea._whimsyTheme = 'sea';
+  const whimsyCfg = capturePuzzleCutConfig(woodcutSea, 'owl', styles);
+  assert.equal(whimsyCfg.presetName, 'WhimsiesTest');
+  assert.equal(whimsyCfg.shapeId, 'owl');
+  assert.equal(formatCutConfigSummary(whimsyCfg), 'WhimsiesTest · Meer & Küste · Eule');
+  const whimsyParams = describeCutConfigParameters(whimsyCfg);
+  assert.ok(whimsyParams.some((p) => p.label === 'Außenform' && p.value === 'Eule'));
+  assert.ok(whimsyParams.some((p) => p.label === 'Figurenteile (Whimsies)' && p.value === 'Ja (Meer & Küste)'));
+
+  // Custom One Point (not matching any preset)
+  const oneCfg = capturePuzzleCutConfig(onePoint, undefined, styles);
+  assert.equal(oneCfg.presetName, undefined);
+  assert.equal(oneCfg.methodName, 'One Point');
+  assert.equal(formatCutConfigSummary(oneCfg), 'Benutzerdefiniert (One Point)');
+  const oneParams = describeCutConfigParameters(oneCfg);
+  assert.ok(oneParams.some((p) => p.label === 'Vorlage' && p.value === 'Benutzerdefiniert'));
+  assert.ok(oneParams.some((p) => p.label === 'Kanten-Abrundung' && p.value === '0 (Eckig)'));
+
+  // Custom Woodcut with whimsies
+  const customWood = woodcut.clone();
+  customWood._curl = 1.1;
+  customWood._whimsyTheme = 'sky';
+  const customWoodCfg = capturePuzzleCutConfig(customWood, undefined, styles);
+  assert.equal(customWoodCfg.presetName, undefined);
+  assert.equal(formatCutConfigSummary(customWoodCfg), 'Benutzerdefiniert (Woodcut) · Whimsies: Himmel & Kosmos');
+
+  // TilePathMethod.findStyleIndex / findStyleName with ignoreWhimsyTheme
+  const origStyles = TilePathMethod.styles.slice();
+  const origCurrent = TilePathMethod.current;
+  try {
+    (TilePathMethod as unknown as { _styles: typeof styles })._styles = styles;
+    assert.equal(TilePathMethod.findStyleIndex(classic), 0);
+    assert.equal(TilePathMethod.findStyleName(classic), 'RavensburgerTest');
+    assert.equal(TilePathMethod.findStyleIndex(woodcutSea, false), -1);
+    assert.equal(TilePathMethod.findStyleIndex(woodcutSea, true), 1);
+    assert.equal(TilePathMethod.findStyleName(woodcutSea, true), 'WhimsiesTest');
+  } finally {
+    (TilePathMethod as unknown as { _styles: typeof origStyles })._styles = origStyles;
+    TilePathMethod.current = origCurrent;
+  }
+
+  // sanitizePuzzleCutConfig validates & strips invalid fields
+  assert.equal(sanitizePuzzleCutConfig(null), undefined);
+  assert.equal(sanitizePuzzleCutConfig({ pathXml: '<Unknown />' }), undefined);
+  const sanitized = sanitizePuzzleCutConfig({
+    presetName: '  Custom  ',
+    methodName: 'WrongName',
+    pathXml: classic.serializeXml(),
+    shapeId: 'invalid-shape',
+  });
+  assert.ok(sanitized);
+  assert.equal(sanitized.presetName, 'Custom');
+  assert.equal(sanitized.methodName, 'Classic');
+  assert.equal(sanitized.shapeId, undefined);
+});
+
+test('PuzzleBundle (.jgwz) round-trips optional cutConfig, omits legacy, and strips malformed values', async () => {
+  const jgwBytes = new Uint8Array([1, 2, 3, 4]);
+  const imageBlob = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: 'image/jpeg' });
+  const classic = new TilePathMethodClassic();
+  classic._variance = 0.4;
+  const cutConfig = {
+    presetName: 'Schmidt',
+    methodName: classic.name,
+    pathXml: classic.serializeXml(),
+  };
+
+  const withCut = await exportPuzzleBundle(
+    {
+      title: 'Cut Bundle',
+      jgwFileName: 'cut.jgw',
+      createdAt: 1000,
+      updatedAt: 2000,
+      nx: 4,
+      ny: 4,
+      groupsLeft: 16,
+      cutConfig,
+    },
+    jgwBytes,
+    imageBlob,
+    'cut.jpg'
+  );
+  const importedWithCut = await importPuzzleBundle(withCut.bytes);
+  assert.deepEqual(importedWithCut.manifest.cutConfig, cutConfig);
+
+  const withoutCut = await exportPuzzleBundle(
+    {
+      title: 'Legacy Bundle',
+      jgwFileName: 'legacy.jgw',
+      createdAt: 1000,
+      updatedAt: 2000,
+      nx: 4,
+      ny: 4,
+      groupsLeft: 16,
+    },
+    jgwBytes,
+    imageBlob,
+    'legacy.jpg'
+  );
+  const importedWithoutCut = await importPuzzleBundle(withoutCut.bytes);
+  assert.equal(importedWithoutCut.manifest.cutConfig, undefined);
+
+  const badCutZip = createZip([
+    {
+      name: 'manifest.json',
+      data: new TextEncoder().encode(
+        JSON.stringify({
+          formatVersion: 1,
+          title: 'Bad Cut',
+          nx: 2,
+          ny: 2,
+          groupsLeft: 4,
+          cutConfig: { methodName: 'Evil', pathXml: '<script>alert(1)</script>' },
+        })
+      ),
+    },
+    { name: 'puzzle.jgw', data: jgwBytes },
+    { name: 'image.jpg', data: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]) },
+  ]);
+  const importedBadCut = await importPuzzleBundle(badCutZip);
+  assert.equal(importedBadCut.manifest.cutConfig, undefined);
 });

@@ -655,7 +655,7 @@ export class NewPuzzleModal {
 
   private syncStyleSelection(): void {
     const existingCustom = this.styleSelect.querySelector<HTMLOptionElement>('option[value="__custom__"]');
-    const matchIdx = TilePathMethod.styles.findIndex((s) => s.method === TilePathMethod.current);
+    const matchIdx = TilePathMethod.findStyleIndex(TilePathMethod.current, true);
     if (matchIdx >= 0) {
       existingCustom?.remove();
       this.styleSelect.value = String(matchIdx);
@@ -972,7 +972,7 @@ export class NewPuzzleModal {
       const styleIdx = parseInt(this.styleSelect.value, 10);
       const style = Number.isFinite(styleIdx) ? TilePathMethod.styles[styleIdx] : undefined;
       if (style) {
-        TilePathMethod.current = style.method;
+        TilePathMethod.current = style.method.clone();
         this.styleSelect.querySelector('option[value="__custom__"]')?.remove();
         this.syncWhimsyThemeUI();
         this.regeneratePreviewShapes();
@@ -1670,7 +1670,9 @@ export class NewPuzzleModal {
       if (this.styleSelect.value !== '__custom__') {
         const styleIdx = parseInt(this.styleSelect.value, 10);
         const style = Number.isFinite(styleIdx) ? TilePathMethod.styles[styleIdx] : undefined;
-        if (style) TilePathMethod.current = style.method;
+        if (style && TilePathMethod.findStyleIndex(TilePathMethod.current, true) !== styleIdx) {
+          TilePathMethod.current = style.method.clone();
+        }
       }
 
       const activeShape = this.getActiveShapeSpec();

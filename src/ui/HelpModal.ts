@@ -257,7 +257,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
           'Über „Bibliothek“ greifst du auf alle gespeicherten Puzzles und Bilder zu:',
         ],
         bullets: [
-          'Meine Puzzles: Suche nach Namen oder Urhebern, filtere nach „In Arbeit“ oder „Fertig“ und sortiere nach zuletzt gespielt, Name oder Fortschritt.',
+          'Meine Puzzles: Suche nach Namen, Urhebern oder Stanzform/Vorlage, filtere nach „In Arbeit“ oder „Fertig“ und sortiere nach zuletzt gespielt, Name oder Fortschritt. Auf gespeicherten Puzzles zeigt ein klickbares Badge die verwendete Stanzform (Vorlage, Whimsy-Thema, Außenform) und öffnet die exakten Einstellungen im Stanzform-Editor.',
           'Aktionen pro Puzzle: „Spielen“ lädt den Stand, „↻“ startet dasselbe Puzzle mit exakt den gleichen Teilen neu, „Neu“ startet dasselbe Bild mit neuer Teilezahl/Stanzform, „✎“ benennt um, „Export“ lädt eine .jgwz-Datei herunter und „Löschen“ entfernt das Puzzle.',
           'Meine Bilder: Übersicht aller gespeicherten Bilder inkl. Auflösung und Wiederverwendung für neue Puzzles.',
           'Speicheranzeige: Oben im Bibliotheksfenster siehst du, wie viel lokalen Browser-Speicher deine Puzzles belegen.',
@@ -266,7 +266,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
       {
         heading: 'Dateiformate (.jgwz und .jgw)',
         bullets: [
-          '.jgwz (Empfohlen): Enthält Spielstand, Originalbild, Kameraposition sowie Spielstatistik & Durchläufe in einer einzigen Datei – ideal für Backups oder zum Weiterspielen auf einem anderen Gerät.',
+          '.jgwz (Empfohlen): Enthält Spielstand, Originalbild, Kameraposition, Stanzform-Einstellungen sowie Spielstatistik & Durchläufe in einer einzigen Datei – ideal für Backups oder zum Weiterspielen auf einem anderen Gerät.',
           '.jgw (Klassisch): Enthält nur den Spielstand ohne eingebettetes Bild. Beim Import sucht JigsawWeb das zugehörige Bild automatisch in deiner Bibliothek oder fragt nach der Bilddatei.',
           'Einfacher Import: Ziehe .jgwz-, .jgw- oder Bilddateien einfach irgendwo ins Browserfenster – oder nutze „Import (.jgwz / .jgw)…“ in der Bibliothek.',
         ],
@@ -291,6 +291,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
           'Live-Vorschau: Schalte zwischen „3×3 Verbund“ (Standard, inkl. vollständigem Mittelteil), „2×2 Verbund“ und „Einzelteil“ um. Fährst du über einen Regler, wird der betroffene Bereich direkt in der Vorschau hervorgehoben.',
           'Vorlagen teilen: Mit „Export .jpt“ speicherst du deine eigene Stanzform als XML-Datei, mit „Import .jpt“ lädst du bestehende Vorlagen.',
           'Sicher testen: „Neu würfeln“ zeigt eine neue Zufallsvariante, „Standard“ setzt den Entwurf zurück. Änderungen gelten erst nach „Übernehmen“ – „Abbrechen“ verwirft den Entwurf, ohne Vorlagen zu verändern.',
+          'Gespeicherte Form-Einstellungen: Beim Erstellen werden der Name der Vorlage sowie alle Parameter aus dem Form-Editor mit dem Puzzle gespeichert. In der Bibliothek oder Statistik kannst du sie später jederzeit einsehen und im Stanzform-Editor erneut öffnen, übernehmen oder als .jpt exportieren.',
         ],
       },
       {
@@ -322,7 +323,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
         bullets: [
           'Aktive Spielzeit: Die Zeit läuft nur, während du tatsächlich im geöffneten Tab spielst. Sie pausiert automatisch bei Tab-Wechsel, geöffneten Dialogen, Fensterverlust oder nach 60 Sekunden ohne Maus-/Tastaturaktivität.',
           'Verlaufsdiagramm: Zeigt deinen Fortschritt (0–100 %) über die aktive Spielzeit. Hast du das Puzzle bereits früher mit denselben Teilen gelöst, wird deine Bestzeit als gestrichelte Vergleichslinie eingeblendet.',
-          'Kennzahlen: Erfasst werden Lösungszeit, Tempo (Verbindungen pro Minute & Ø Sekunden je Verbindung), Verbindungen, Züge, Drehungen, Box-Sortierungen, Rückgängig-Schritte, Sitzungen sowie – sofern genutzt – verwendete Hilfen.',
+          'Kennzahlen: Erfasst werden Lösungszeit, Tempo (Verbindungen pro Minute & Ø Sekunden je Verbindung), Verbindungen, Züge, Drehungen, Box-Sortierungen, Rückgängig-Schritte, Sitzungen sowie – sofern genutzt – verwendete Hilfen. Außerdem werden bei neueren Puzzles die gespeicherten Einstellungen aus „Stanzform & Form-Editor“ samt Direktlink in den Form-Editor angezeigt.',
           'Bestzeit & Gesamtübersicht: Alle abgeschlossenen Durchläufe eines Puzzles werden gespeichert und nach Bestzeit markiert. Im Tab „Gesamtübersicht“ siehst du die gesamte Spielzeit, gelöste Durchläufe und Teile über deine ganze Bibliothek.',
         ],
       },

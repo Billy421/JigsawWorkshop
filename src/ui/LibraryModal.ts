@@ -1,3 +1,4 @@
+import { formatCutConfigSummary, PuzzleCutConfig } from '../core/PuzzleCutConfig';
 import { formatDuration, getAllCompletedRuns, getBestCompletedRun } from '../core/PuzzleStats';
 import { evaluateImageSuitability } from '../images/ImageSource';
 import { formatBytes, formatRelativeTime } from '../storage/ImageUtils';
@@ -17,6 +18,7 @@ export interface LibraryModalCallbacks {
   onImportFiles: (files: FileList) => Promise<void>;
   onOpenNewDialog: () => void;
   onPuzzleChanged: (deletedOrRenamedId: string) => void;
+  onInspectCutConfig?: (title: string, cutConfig: PuzzleCutConfig) => void;
   getCurrentPuzzleId: () => string | null;
   onVisibilityChanged?: () => void;
 }
@@ -150,7 +152,12 @@ export class LibraryModal {
       const done = p.groupsLeft <= 1;
       if (filter === 'active' && done) return false;
       if (filter === 'done' && !done) return false;
-      if (q && !p.title.toLowerCase().includes(q) && !(p.attribution?.author ?? '').toLowerCase().includes(q)) {
+      if (
+        q &&
+        !p.title.toLowerCase().includes(q) &&
+        !(p.attribution?.author ?? '').toLowerCase().includes(q) &&
+        !(p.cutConfig ? formatCutConfigSummary(p.cutConfig).toLowerCase() : '').includes(q)
+      ) {
         return false;
       }
       return true;
@@ -325,7 +332,22 @@ export class LibraryModal {
       });
 
       actions.append(btnPlay, btnReplaySame, btnRestart, btnRename, btnExport, btnDelete);
-      info.append(titleEl, subEl, bar, actions);
+      info.append(titleEl, subEl);
+      if (item.cutConfig) {
+        const cutConfig = item.cutConfig;
+        const cutSummary = formatCutConfigSummary(cutConfig);
+        const cutBtn = document.createElement('button');
+        cutBtn.type = 'button';
+        cutBtn.className = 'puzzle-card-cut';
+        cutBtn.textContent = `🧩 ${cutSummary}`;
+        cutBtn.title = `${cutSummary}\nKlicken, um die genauen Einstellungen im Form-Editor anzuzeigen`;
+        cutBtn.addEventListener('click', () => {
+          this.close();
+          this.callbacks.onInspectCutConfig?.(item.title, cutConfig);
+        });
+        info.appendChild(cutBtn);
+      }
+      info.append(bar, actions);
       card.append(thumbWrap, info);
       this.puzzlesGrid.appendChild(card);
     }
