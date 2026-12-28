@@ -800,6 +800,7 @@ import {
   formatDurationLong,
   getAllCompletedRuns,
   getBestCompletedRun,
+  getStatusTimerDisplay,
   isUntrackedLegacyCompletedRun,
   PlayTimer,
   recordProgressSample,
@@ -915,6 +916,28 @@ test('PuzzleStats lifecycle, timeline compaction, pace, overview, formatting, an
   assert.equal(formatDurationLong(42_000), '42 Sek.');
   assert.equal(formatDurationLong(267_000), '4 Min. 27 Sek.');
   assert.equal(formatDurationLong(3_900_000), '1 Std. 5 Min.');
+
+  // Status timer display keeps title stable while running to avoid tooltip flicker
+  assert.deepEqual(getStatusTimerDisplay(1_000, false, true), {
+    text: '00:01',
+    title: 'Aktive Spielzeit – klicken für Spielstatistik',
+  });
+  assert.deepEqual(getStatusTimerDisplay(2_000, false, true), {
+    text: '00:02',
+    title: 'Aktive Spielzeit – klicken für Spielstatistik',
+  });
+  assert.deepEqual(getStatusTimerDisplay(65_000, false, true), {
+    text: '01:05',
+    title: 'Aktive Spielzeit – klicken für Spielstatistik',
+  });
+  assert.deepEqual(getStatusTimerDisplay(65_000, false, false), {
+    text: '01:05',
+    title: 'Spielzeit pausiert – klicken für Spielstatistik',
+  });
+  assert.deepEqual(getStatusTimerDisplay(65_000, true, false), {
+    text: '✓ 01:05',
+    title: 'Lösungszeit – klicken für Spielstatistik',
+  });
 
   // Sanitization rejects invalid input and clamps malformed numbers
   assert.equal(sanitizePuzzleStats(null), undefined);

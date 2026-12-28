@@ -360,6 +360,31 @@ export function formatDurationLong(ms: number): string {
   return s > 0 ? `${m} Min. ${s} Sek.` : `${m} Min.`;
 }
 
+export interface StatusTimerDisplay {
+  text: string;
+  title: string;
+}
+
+export function getStatusTimerDisplay(
+  elapsedMs: number,
+  isDone: boolean,
+  isRunning: boolean
+): StatusTimerDisplay {
+  const formatted = formatDuration(elapsedMs);
+  if (isDone) {
+    return {
+      text: `✓ ${formatted}`,
+      title: 'Lösungszeit – klicken für Spielstatistik',
+    };
+  }
+  return {
+    text: formatted,
+    title: isRunning
+      ? 'Aktive Spielzeit – klicken für Spielstatistik'
+      : 'Spielzeit pausiert – klicken für Spielstatistik',
+  };
+}
+
 function toFiniteNonNeg(value: unknown, fallback = 0): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return fallback;
   return value;

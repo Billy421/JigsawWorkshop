@@ -19,6 +19,7 @@ import {
   formatDuration,
   getAllCompletedRuns,
   getBestCompletedRun,
+  getStatusTimerDisplay,
   isUntrackedLegacyCompletedRun,
   PlayTimer,
   PuzzleStats,
@@ -1294,13 +1295,18 @@ class JigsawApp {
     this.statusTimerEl.classList.remove('hidden');
     this.statusTimerEl.classList.toggle('done', isDone);
     this.statusTimerEl.classList.toggle('paused', !isDone && !this.playTimer.isRunning);
-    const formatted = formatDuration(run.elapsedMs);
-    this.statusTimerEl.textContent = isDone ? `✓ ${formatted}` : formatted;
-    this.statusTimerEl.title = isDone
-      ? `Lösungszeit: ${formatted} – klicken für Spielstatistik`
-      : this.playTimer.isRunning
-        ? `Aktive Spielzeit: ${formatted} – klicken für Spielstatistik`
-        : `Pausiert (${formatted}) – klicken für Spielstatistik`;
+    const { text, title } = getStatusTimerDisplay(run.elapsedMs, isDone, this.playTimer.isRunning);
+    const firstChild = this.statusTimerEl.firstChild;
+    if (firstChild && firstChild.nodeType === Node.TEXT_NODE && this.statusTimerEl.childNodes.length === 1) {
+      if (firstChild.nodeValue !== text) {
+        firstChild.nodeValue = text;
+      }
+    } else if (this.statusTimerEl.textContent !== text) {
+      this.statusTimerEl.textContent = text;
+    }
+    if (this.statusTimerEl.title !== title) {
+      this.statusTimerEl.title = title;
+    }
   }
 
   private completeCurrentRun(): void {
