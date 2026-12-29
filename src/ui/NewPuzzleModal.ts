@@ -28,8 +28,11 @@ import { samSegmenter } from '../core/SamSegmenter';
 import { isSimplePolygon } from '../core/WhimsyShapes';
 import {
   PUZZLE_SHAPES,
+  PieceGridConfig,
   PuzzleShapeId,
   computeCropSourceRect,
+  computeMaxPieceSliderValue,
+  computePuzzleGrid,
   getPuzzleShapeById,
   parseSvgOutline,
 } from '../core/PuzzleShapes';
@@ -778,24 +781,9 @@ export class NewPuzzleModal {
     if (!this.pendingWidthGreaterHeight) aspect = 1 / aspect;
     this.pendingAspect = aspect;
 
+    this.syncPiecesSliderRange(true);
+
     const s = Settings.instance;
-    const maxByMaxPieces = Math.floor(Math.sqrt(s.maxPieces / aspect));
-    const maxByWidth = iw / s.minimumPieceResolution;
-    const maxByHeight = ih / s.minimumPieceResolution;
-    const max = Math.max(
-      2,
-      this.pendingWidthGreaterHeight
-        ? Math.min(maxByMaxPieces, Math.floor(maxByHeight), Math.floor(maxByWidth / aspect))
-        : Math.min(maxByMaxPieces, Math.floor(maxByWidth), Math.floor(maxByHeight / aspect))
-    );
-
-    const n = Math.floor((this.pendingWidthGreaterHeight ? ih : iw) / s.defaultPieceResolution + 0.5);
-    const initialVal = Math.max(2, Math.min(max, n));
-
-    this.piecesInput.min = '2';
-    this.piecesInput.max = String(max);
-    this.piecesInput.value = String(initialVal);
-
     this.gridInput.checked = s.moveTilesToGrid;
     this.rotInput.checked = s.rotateTiles;
 
@@ -2397,41 +2385,76 @@ export class NewPuzzleModal {
     }
   }
 
-  private getGrid(): { nx: number; ny: number } {
-    const val = parseInt(this.piecesInput.value, 10) || 2;
+  private getPieceGridConfig(): PieceGridConfig {
     const active = this.getActiveShapeSpec();
+    return {
+      hasShapePoints: Boolean(active.points),
+      shapeAspect: active.aspect,
+      imageWidthGreaterOrEqualHeight: this.pendingWidthGreaterHeight,
+      imageAspectNormalized: this.pendingAspect,
+    };
+  }
+
+  private getEffectiveDimensions(): { effW: number; effH: number } {
+    if (!this.pendingImageEl) return { effW: 1, effH: 1 };
+    const iw = this.pendingImageEl.naturalWidth || this.pendingImageEl.width;
+    const ih = this.pendingImageEl.naturalHeight || this.pendingImageEl.height;
+    const active = this.getActiveShapeSpec();
+    if (active.id === 'auto-alpha' && this.autoAlphaShape) {
+      return {
+        effW: Math.max(1, Math.round(this.autoAlphaShape.cropRect.sw)),
+        effH: Math.max(1, Math.round(this.autoAlphaShape.cropRect.sh)),
+      };
+    }
+    if (active.id === 'auto-cutout' && this.autoCutoutShape) {
+      return {
+        effW: Math.max(1, Math.round(this.autoCutoutShape.cropRect.sw)),
+        effH: Math.max(1, Math.round(this.autoCutoutShape.cropRect.sh)),
+      };
+    }
     if (active.points) {
-      if (active.aspect >= 1) {
-        return { nx: Math.max(2, Math.floor(val * active.aspect + 0.5)), ny: val };
+      const crop = computeCropSourceRect(iw, ih, active.aspect, this.cropZoom, this.cropPanX, this.cropPanY);
+      return {
+        effW: Math.max(1, Math.round(crop.sw)),
+        effH: Math.max(1, Math.round(crop.sh)),
+      };
+    }
+    return { effW: Math.max(1, iw), effH: Math.max(1, ih) };
+  }
+
+  private syncPiecesSliderRange(resetToDefault = false): number {
+    const s = Settings.instance;
+    const { effW, effH } = this.getEffectiveDimensions();
+    const cfg = this.getPieceGridConfig();
+    const max = computeMaxPieceSliderValue(effW, effH, s.minimumPieceResolution, cfg);
+
+    this.piecesInput.min = '2';
+    this.piecesInput.max = String(max);
+
+    if (resetToDefault) {
+      const n = Math.floor(Math.min(effW, effH) / s.defaultPieceResolution + 0.5);
+      this.piecesInput.value = String(Math.max(2, Math.min(max, n)));
+    } else {
+      const current = parseInt(this.piecesInput.value, 10) || 2;
+      const clamped = Math.max(2, Math.min(max, current));
+      if (clamped !== current) {
+        this.piecesInput.value = String(clamped);
       }
-      return { nx: val, ny: Math.max(2, Math.floor(val / Math.max(0.25, active.aspect) + 0.5)) };
     }
-    if (this.pendingWidthGreaterHeight) {
-      return { nx: Math.floor(val * this.pendingAspect + 0.5), ny: val };
-    }
-    return { nx: val, ny: Math.floor(val * this.pendingAspect + 0.5) };
+    return max;
+  }
+
+  private getGrid(): { nx: number; ny: number } {
+    return computePuzzleGrid(parseInt(this.piecesInput.value, 10) || 2, this.getPieceGridConfig());
   }
 
   private updateConfigUI(): void {
     if (!this.pendingImageEl) return;
+    this.syncPiecesSliderRange(false);
     const { nx, ny } = this.getGrid();
     const total = nx * ny;
-    const iw = this.pendingImageEl.naturalWidth || this.pendingImageEl.width;
-    const ih = this.pendingImageEl.naturalHeight || this.pendingImageEl.height;
     const active = this.getActiveShapeSpec();
-    let effW = iw;
-    let effH = ih;
-    if (active.id === 'auto-alpha' && this.autoAlphaShape) {
-      effW = Math.max(1, Math.round(this.autoAlphaShape.cropRect.sw));
-      effH = Math.max(1, Math.round(this.autoAlphaShape.cropRect.sh));
-    } else if (active.id === 'auto-cutout' && this.autoCutoutShape) {
-      effW = Math.max(1, Math.round(this.autoCutoutShape.cropRect.sw));
-      effH = Math.max(1, Math.round(this.autoCutoutShape.cropRect.sh));
-    } else if (active.points) {
-      const crop = computeCropSourceRect(iw, ih, active.aspect, this.cropZoom, this.cropPanX, this.cropPanY);
-      effW = Math.max(1, Math.round(crop.sw));
-      effH = Math.max(1, Math.round(crop.sh));
-    }
+    const { effW, effH } = this.getEffectiveDimensions();
     const rx = Math.floor(effW / nx);
     const ry = Math.floor(effH / ny);
     const r = Math.min(rx, ry);

@@ -139,7 +139,7 @@ export function deserializeJgwData(
       throw new RangeError(`Invalid graph grid dimensions: ${nx}x${ny}`);
     }
   } else {
-    if (nx <= 0 || ny <= 0 || nx * ny > 100000) {
+    if (nx <= 0 || ny <= 0 || nx * ny > 1000000) {
       throw new RangeError(`Invalid grid dimensions: ${nx}x${ny}`);
     }
   }
@@ -172,7 +172,7 @@ export function deserializeJgwData(
   let outline: Point[] | null = null;
   if (version === 2 || version === 3) {
     const tileCount = r.readInt32();
-    if (tileCount < 0 || tileCount > 100000) {
+    if (tileCount < 0 || tileCount > 1000000) {
       throw new Error(`Invalid graph tile count: ${tileCount}`);
     }
     const loaded: { tile: Tile; edgeRefs: GraphTileEdgeRef[] }[] = new Array(tileCount);

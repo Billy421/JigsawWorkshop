@@ -831,3 +831,65 @@ export function parseSvgOutline(
     name: fallbackName,
   };
 }
+
+export interface PieceGridConfig {
+  hasShapePoints: boolean;
+  shapeAspect: number;
+  imageWidthGreaterOrEqualHeight: boolean;
+  imageAspectNormalized: number;
+}
+
+export function computePuzzleGrid(sliderVal: number, cfg: PieceGridConfig): { nx: number; ny: number } {
+  const val = Math.max(2, Math.floor(sliderVal) || 2);
+  if (cfg.hasShapePoints) {
+    const safeAspect = Number.isFinite(cfg.shapeAspect) && cfg.shapeAspect > 0 ? cfg.shapeAspect : 1;
+    if (safeAspect >= 1) {
+      return { nx: Math.max(2, Math.floor(val * safeAspect + 0.5)), ny: val };
+    }
+    return { nx: val, ny: Math.max(2, Math.floor(val / Math.max(0.25, safeAspect) + 0.5)) };
+  }
+  const safeImgAspect =
+    Number.isFinite(cfg.imageAspectNormalized) && cfg.imageAspectNormalized >= 1 ? cfg.imageAspectNormalized : 1;
+  if (cfg.imageWidthGreaterOrEqualHeight) {
+    return { nx: Math.max(2, Math.floor(val * safeImgAspect + 0.5)), ny: val };
+  }
+  return { nx: val, ny: Math.max(2, Math.floor(val * safeImgAspect + 0.5)) };
+}
+
+export function computeMaxPieceSliderValue(
+  effectiveWidth: number,
+  effectiveHeight: number,
+  minimumPieceResolution: number,
+  cfg: PieceGridConfig
+): number {
+  const effW = Math.max(1, effectiveWidth);
+  const effH = Math.max(1, effectiveHeight);
+  const minRes = Math.max(1, minimumPieceResolution);
+  const maxByWidth = effW / minRes;
+  const maxByHeight = effH / minRes;
+
+  let upper: number;
+  if (cfg.hasShapePoints) {
+    const safeAspect = Number.isFinite(cfg.shapeAspect) && cfg.shapeAspect > 0 ? cfg.shapeAspect : 1;
+    upper =
+      safeAspect >= 1
+        ? Math.min(maxByHeight, maxByWidth / safeAspect)
+        : Math.min(maxByWidth, maxByHeight * Math.max(0.25, safeAspect));
+  } else {
+    const safeImgAspect =
+      Number.isFinite(cfg.imageAspectNormalized) && cfg.imageAspectNormalized >= 1 ? cfg.imageAspectNormalized : 1;
+    upper = cfg.imageWidthGreaterOrEqualHeight
+      ? Math.min(maxByHeight, maxByWidth / safeImgAspect)
+      : Math.min(maxByWidth, maxByHeight / safeImgAspect);
+  }
+
+  let maxVal = Math.max(2, Math.ceil(upper));
+  while (maxVal > 2) {
+    const { nx, ny } = computePuzzleGrid(maxVal, cfg);
+    if (Math.floor(effW / nx) >= minRes && Math.floor(effH / ny) >= minRes) {
+      break;
+    }
+    maxVal--;
+  }
+  return maxVal;
+}

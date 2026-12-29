@@ -165,7 +165,7 @@ export function estimateRecommendedPieces(
   if (width <= 0 || height <= 0 || targetPieceResolution <= 0) return 0;
   const nx = Math.max(1, Math.floor(width / targetPieceResolution));
   const ny = Math.max(1, Math.floor(height / targetPieceResolution));
-  return Math.min(Settings.instance.maxPieces, nx * ny);
+  return nx * ny;
 }
 
 /** Computes solved progress in [0, 1] from total tile count and remaining tile groups. */
