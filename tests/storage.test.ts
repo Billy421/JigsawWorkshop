@@ -98,6 +98,7 @@ test('PuzzleBundle (.jgwz) export and import preserves manifest, .jgw bytes, and
 test('Resolution suitability, progress, hashing, and filename sanitization', async () => {
   assert.equal(estimateRecommendedPieces(3000, 2000, 150), 20 * 13);
   assert.equal(estimateRecommendedPieces(15000, 15000, 150), 10000);
+  assert.equal(estimateRecommendedPieces(30000, 30000, 150), 10000);
   assert.equal(calculateProgress(100, 100), 0);
   assert.equal(calculateProgress(100, 1), 1);
   assert.ok(Math.abs(calculateProgress(101, 51) - 0.5) < 1e-9);

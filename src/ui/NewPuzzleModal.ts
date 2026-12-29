@@ -2426,7 +2426,7 @@ export class NewPuzzleModal {
     const s = Settings.instance;
     const { effW, effH } = this.getEffectiveDimensions();
     const cfg = this.getPieceGridConfig();
-    const max = computeMaxPieceSliderValue(effW, effH, s.minimumPieceResolution, cfg);
+    const max = computeMaxPieceSliderValue(effW, effH, s.minimumPieceResolution, cfg, s.maxPieces);
 
     this.piecesInput.min = '2';
     this.piecesInput.max = String(max);

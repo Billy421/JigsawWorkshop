@@ -1508,100 +1508,94 @@ test('src/ does not use native browser alert(), confirm(), or prompt()', () => {
   assert.deepEqual(hits, [], `Found native browser dialogs in src/:\n${hits.join('\n')}`);
 });
 
-test('computeMaxPieceSliderValue enforces minimumPieceResolution without fixed 5000 cap', () => {
+test('computeMaxPieceSliderValue enforces minimumPieceResolution and absolute 10,000 piece cap', () => {
   const minRes = Settings.instance.minimumPieceResolution;
+  const maxPieces = Settings.instance.maxPieces;
   assert.equal(minRes, 50);
+  assert.equal(maxPieces, 10000);
 
-  // 1. High-res rectangular landscape (> 5,000 pieces allowed)
-  const landscapeCfg = {
-    hasShapePoints: false,
-    shapeAspect: 10000 / 8000,
-    imageWidthGreaterOrEqualHeight: true,
-    imageAspectNormalized: 10000 / 8000,
-  };
-  const landscapeMax = computeMaxPieceSliderValue(10000, 8000, minRes, landscapeCfg);
-  const landscapeGrid = computePuzzleGrid(landscapeMax, landscapeCfg);
-  assert.deepEqual(landscapeGrid, { nx: 200, ny: 160 });
-  assert.equal(landscapeGrid.nx * landscapeGrid.ny, 32000);
-  const landscapeNext = computePuzzleGrid(landscapeMax + 1, landscapeCfg);
-  assert.ok(Math.floor(10000 / landscapeNext.nx) < minRes || Math.floor(8000 / landscapeNext.ny) < minRes);
+  const violatesLimit = (effW: number, effH: number, nx: number, ny: number): boolean =>
+    Math.floor(effW / nx) < minRes || Math.floor(effH / ny) < minRes || nx * ny > maxPieces;
 
-  // 2. High-res rectangular portrait
-  const portraitCfg = {
-    hasShapePoints: false,
-    shapeAspect: 10000 / 6000,
-    imageWidthGreaterOrEqualHeight: false,
-    imageAspectNormalized: 10000 / 6000,
-  };
-  const portraitMax = computeMaxPieceSliderValue(6000, 10000, minRes, portraitCfg);
-  const portraitGrid = computePuzzleGrid(portraitMax, portraitCfg);
-  assert.ok(portraitGrid.nx * portraitGrid.ny > 5000);
-  assert.ok(Math.floor(6000 / portraitGrid.nx) >= minRes && Math.floor(10000 / portraitGrid.ny) >= minRes);
-  const portraitNext = computePuzzleGrid(portraitMax + 1, portraitCfg);
-  assert.ok(Math.floor(6000 / portraitNext.nx) < minRes || Math.floor(10000 / portraitNext.ny) < minRes);
-
-  // 3. High-res rectangular square
+  // 1. High-res rectangular square (10000 x 10000 -> capped at exact 100 x 100 = 10,000)
   const squareCfg = {
     hasShapePoints: false,
     shapeAspect: 1,
     imageWidthGreaterOrEqualHeight: true,
     imageAspectNormalized: 1,
   };
-  const squareMax = computeMaxPieceSliderValue(6000, 6000, minRes, squareCfg);
+  const squareMax = computeMaxPieceSliderValue(10000, 10000, minRes, squareCfg, maxPieces);
   const squareGrid = computePuzzleGrid(squareMax, squareCfg);
-  assert.deepEqual(squareGrid, { nx: 120, ny: 120 });
-  assert.equal(squareGrid.nx * squareGrid.ny, 14400);
+  assert.deepEqual(squareGrid, { nx: 100, ny: 100 });
+  assert.equal(squareGrid.nx * squareGrid.ny, 10000);
+  const squareNext = computePuzzleGrid(squareMax + 1, squareCfg);
+  assert.ok(violatesLimit(10000, 10000, squareNext.nx, squareNext.ny));
 
-  // 4. Rounding boundary (999 x 501, minRes = 50): neither rx nor ry may drop below 50
+  // 2. High-res rectangular landscape, 4:3, and portrait (all capped strictly <= 10,000)
+  for (const [w, h] of [
+    [10000, 8000],
+    [12000, 9000],
+    [6000, 10000],
+  ]) {
+    const isLandscape = w >= h;
+    const cfg = {
+      hasShapePoints: false,
+      shapeAspect: isLandscape ? w / h : h / w,
+      imageWidthGreaterOrEqualHeight: isLandscape,
+      imageAspectNormalized: isLandscape ? w / h : h / w,
+    };
+    const maxVal = computeMaxPieceSliderValue(w, h, minRes, cfg, maxPieces);
+    const g = computePuzzleGrid(maxVal, cfg);
+    assert.ok(g.nx * g.ny <= maxPieces, `expected ${w}x${h} -> ${g.nx}x${g.ny} <= ${maxPieces}`);
+    assert.ok(Math.floor(w / g.nx) >= minRes && Math.floor(h / g.ny) >= minRes);
+    const gNext = computePuzzleGrid(maxVal + 1, cfg);
+    assert.ok(violatesLimit(w, h, gNext.nx, gNext.ny));
+  }
+
+  // 3. Rounding boundary (999 x 501, minRes = 50): neither rx nor ry may drop below 50
   const boundCfg = {
     hasShapePoints: false,
     shapeAspect: 999 / 501,
     imageWidthGreaterOrEqualHeight: true,
     imageAspectNormalized: 999 / 501,
   };
-  const boundMax = computeMaxPieceSliderValue(999, 501, minRes, boundCfg);
+  const boundMax = computeMaxPieceSliderValue(999, 501, minRes, boundCfg, maxPieces);
   const boundGrid = computePuzzleGrid(boundMax, boundCfg);
   assert.ok(Math.floor(999 / boundGrid.nx) >= minRes && Math.floor(501 / boundGrid.ny) >= minRes);
   const boundNext = computePuzzleGrid(boundMax + 1, boundCfg);
-  assert.ok(Math.floor(999 / boundNext.nx) < minRes || Math.floor(501 / boundNext.ny) < minRes);
+  assert.ok(violatesLimit(999, 501, boundNext.nx, boundNext.ny));
 
-  // 5. Woodcut outer shapes with shapeAspect >= 1 (4/3 and 2.5) and zoomed crop
-  for (const aspect of [4 / 3, 2.5]) {
-    const crop = computeCropSourceRect(4000, 3000, aspect, 1.5, 0, 0);
+  // 4. Woodcut outer shapes (aspect >= 1 and < 1, incl. 0.25 clamp)
+  for (const aspect of [4 / 3, 2.5, 0.8, 0.2]) {
+    // Medium zoomed crop (bounded by minRes)
+    const baseW = aspect >= 1 ? 4000 : 3000;
+    const baseH = aspect >= 1 ? 3000 : 4000;
+    const crop = computeCropSourceRect(baseW, baseH, aspect, aspect >= 1 ? 1.5 : 1.0, 0, 0);
     const effW = Math.max(1, Math.round(crop.sw));
     const effH = Math.max(1, Math.round(crop.sh));
     const shapeCfg = {
       hasShapePoints: true,
       shapeAspect: aspect,
-      imageWidthGreaterOrEqualHeight: true,
-      imageAspectNormalized: 4000 / 3000,
+      imageWidthGreaterOrEqualHeight: aspect >= 1,
+      imageAspectNormalized: 4 / 3,
     };
-    const maxVal = computeMaxPieceSliderValue(effW, effH, minRes, shapeCfg);
-    const g = computePuzzleGrid(maxVal, shapeCfg);
-    assert.ok(Math.floor(effW / g.nx) >= minRes && Math.floor(effH / g.ny) >= minRes);
-    const gNext = computePuzzleGrid(maxVal + 1, shapeCfg);
-    assert.ok(Math.floor(effW / gNext.nx) < minRes || Math.floor(effH / gNext.ny) < minRes);
+    const medMax = computeMaxPieceSliderValue(effW, effH, minRes, shapeCfg, maxPieces);
+    const medG = computePuzzleGrid(medMax, shapeCfg);
+    assert.ok(medG.nx * medG.ny <= maxPieces);
+    assert.ok(Math.floor(effW / medG.nx) >= minRes && Math.floor(effH / medG.ny) >= minRes);
+    const medNext = computePuzzleGrid(medMax + 1, shapeCfg);
+    assert.ok(violatesLimit(effW, effH, medNext.nx, medNext.ny));
+
+    // High-res 10000 x 10000 (bounded by maxPieces = 10,000)
+    const hiMax = computeMaxPieceSliderValue(10000, 10000, minRes, shapeCfg, maxPieces);
+    const hiG = computePuzzleGrid(hiMax, shapeCfg);
+    assert.ok(hiG.nx * hiG.ny <= maxPieces, `expected shape aspect ${aspect} -> ${hiG.nx}x${hiG.ny} <= ${maxPieces}`);
+    assert.ok(Math.floor(10000 / hiG.nx) >= minRes && Math.floor(10000 / hiG.ny) >= minRes);
+    const hiNext = computePuzzleGrid(hiMax + 1, shapeCfg);
+    assert.ok(violatesLimit(10000, 10000, hiNext.nx, hiNext.ny));
   }
 
-  // 6. Woodcut outer shapes with shapeAspect < 1 (0.8 and 0.2 hitting the 0.25 clamp)
-  for (const aspect of [0.8, 0.2]) {
-    const crop = computeCropSourceRect(3000, 4000, aspect, 1.0, 0, 0);
-    const effW = Math.max(1, Math.round(crop.sw));
-    const effH = Math.max(1, Math.round(crop.sh));
-    const shapeCfg = {
-      hasShapePoints: true,
-      shapeAspect: aspect,
-      imageWidthGreaterOrEqualHeight: false,
-      imageAspectNormalized: 4000 / 3000,
-    };
-    const maxVal = computeMaxPieceSliderValue(effW, effH, minRes, shapeCfg);
-    const g = computePuzzleGrid(maxVal, shapeCfg);
-    assert.ok(Math.floor(effW / g.nx) >= minRes && Math.floor(effH / g.ny) >= minRes);
-    const gNext = computePuzzleGrid(maxVal + 1, shapeCfg);
-    assert.ok(Math.floor(effW / gNext.nx) < minRes || Math.floor(effH / gNext.ny) < minRes);
-  }
-
-  // 7. Small image floor (80 x 80 -> maxVal = 2)
-  assert.equal(computeMaxPieceSliderValue(80, 80, minRes, squareCfg), 2);
+  // 5. Small image floor (80 x 80 -> maxVal = 2)
+  assert.equal(computeMaxPieceSliderValue(80, 80, minRes, squareCfg, maxPieces), 2);
 });
 

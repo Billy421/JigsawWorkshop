@@ -141,6 +141,7 @@ export class Settings {
   public readonly mediumPieceResolution = 100;
   public readonly goodPieceResolution = 150;
   public readonly defaultPieceResolution = 180;
+  public readonly maxPieces = 10000;
 
   private constructor() {
     this.load();
