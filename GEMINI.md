@@ -1,4 +1,4 @@
-# Projekt-Regeln für JigsawWeb
+# Projekt-Regeln für Jigsaw Workshop
 
 ## 1. Git-Befehle
 - Führe `git commit` oder `git push` **nur nach expliziter Aufforderung** durch den Benutzer aus (niemals eigenmächtig/ungefragt).

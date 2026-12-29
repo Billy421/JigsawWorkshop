@@ -12,7 +12,7 @@ import {
   ViewMatrixTuple,
 } from './types';
 
-const DB_NAME = 'jigsaw-web-library';
+const DB_NAME = 'jigsaw-workshop-library';
 const DB_VERSION = 1;
 const STORE_IMAGES = 'images';
 const STORE_PUZZLES = 'puzzles';

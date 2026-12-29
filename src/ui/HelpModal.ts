@@ -50,7 +50,7 @@ export const HELP_SECTIONS_DE: readonly HelpSection[] = [
         bullets: [
           'Name: Vergib einen beliebigen Titel für deine Bibliothek.',
           'Stil / Form: Wähle eine der integrierten Stanzformen (z. B. Standard, Varied, Woodcut, Whimsies, Octagon, Triangles) und prüfe die Live-Teile-Vorschau. Bei aktiven Whimsies kannst du zusätzlich ein Whimsy-Thema pro Puzzle wählen (Gemischt, Natur & Wald, Meer & Küste, Tiere, Himmel & Kosmos, Märchen & Magie, Jahreszeiten & Feste, Musik & Alltag). Mit „↻ Neu“ würfelst du neue Beispielformen, Positionen und Drehwinkel, mit „Form…“ passt du die Stanzform im Editor an.',
-          'Außenform (Holzschnitt): Bei Holzschnitt-Stilen (Woodcut, Ornate, Whimsies) kannst du zusätzlich eine besondere Außenform wählen (z. B. Kreis, Oval, Herz, Stern, Eule, Bär, Schmetterling, Tannenbaum, Mondsichel) oder über „SVG…“ eine eigene geschlossene .svg-Kontur laden. Bei freigestellten PNG/WebP-Bildern mit transparentem Hintergrund erkennt JigsawWeb die Motiv-Kontur automatisch über den Alpha-Kanal („Aus Bildtransparenz (Alpha)“) und bietet Regler für Kontur-Glättung und Rand-Abstand. Bei normalen Fotos ohne Transparenz kannst du über „✂ Freistellen“ das Hauptmotiv direkt im Browser freistellen und zwischen drei Verfahren wählen: „Schnell (Farbflutung)“ für einfache/einfarbige Hintergründe, „GrabCut (Kanten & Farbe)“ für ein klassisches Graph-Cut-Verfahren mit Farbmodellierung sowie „Interaktive KI (SAM)“ (lädt bei Bedarf ein lokales Segment-Anything-Modell im Browser, gesteuert über Klickpunkte mit „+ Motiv behalten“ und „− Hintergrund“). Alle Verfahren lassen sich per Toleranz, Kontur-Glättung, Rand-Abstand, Auswahl für Rest-Hintergrund (Original, Birkenholz oder Transparent) sowie Pinsel- bzw. Punkt-Nachbesserung oder direkte manuelle Kontur-Bearbeitung („✎ Kontur“: Punkte verschieben, per Klick auf die Linie einfügen und per Doppelklick oder Shift+Klick löschen — alles inkl. Vorschau-Zoom bis 1200 % per Mausrad/Regler, „⤢ Groß“-Ansicht, Verschieben mit rechter Maustaste und Undo/Redo mit ↶/↷ oder Strg+Z/Y) verfeinern. Im interaktiven Ausschnitt-Editor lässt sich das Motiv per Ziehen und Mausrad/Zoom-Regler exakt in vorgegebene Formen einpassen; das optionale Vorschaubild auf dem Tisch wird ebenfalls auf die gewählte Kontur geclippt.',
+          'Außenform (Holzschnitt): Bei Holzschnitt-Stilen (Woodcut, Ornate, Whimsies) kannst du zusätzlich eine besondere Außenform wählen (z. B. Kreis, Oval, Herz, Stern, Eule, Bär, Schmetterling, Tannenbaum, Mondsichel) oder über „SVG…“ eine eigene geschlossene .svg-Kontur laden. Bei freigestellten PNG/WebP-Bildern mit transparentem Hintergrund erkennt Jigsaw Workshop die Motiv-Kontur automatisch über den Alpha-Kanal („Aus Bildtransparenz (Alpha)“) und bietet Regler für Kontur-Glättung und Rand-Abstand. Bei normalen Fotos ohne Transparenz kannst du über „✂ Freistellen“ das Hauptmotiv direkt im Browser freistellen und zwischen drei Verfahren wählen: „Schnell (Farbflutung)“ für einfache/einfarbige Hintergründe, „GrabCut (Kanten & Farbe)“ für ein klassisches Graph-Cut-Verfahren mit Farbmodellierung sowie „Interaktive KI (SAM)“ (lädt bei Bedarf ein lokales Segment-Anything-Modell im Browser, gesteuert über Klickpunkte mit „+ Motiv behalten“ und „− Hintergrund“). Alle Verfahren lassen sich per Toleranz, Kontur-Glättung, Rand-Abstand, Auswahl für Rest-Hintergrund (Original, Birkenholz oder Transparent) sowie Pinsel- bzw. Punkt-Nachbesserung oder direkte manuelle Kontur-Bearbeitung („✎ Kontur“: Punkte verschieben, per Klick auf die Linie einfügen und per Doppelklick oder Shift+Klick löschen — alles inkl. Vorschau-Zoom bis 1200 % per Mausrad/Regler, „⤢ Groß“-Ansicht, Verschieben mit rechter Maustaste und Undo/Redo mit ↶/↷ oder Strg+Z/Y) verfeinern. Im interaktiven Ausschnitt-Editor lässt sich das Motiv per Ziehen und Mausrad/Zoom-Regler exakt in vorgegebene Formen einpassen; das optionale Vorschaubild auf dem Tisch wird ebenfalls auf die gewählte Kontur geclippt.',
           'Teileanzahl: Stelle per Schieberegler die gewünschte Größe ein. Die maximale Teilezahl richtet sich nach der effektiven Bildauflösung (mindestens 50 px pro Teil) sowie der absoluten Obergrenze von 10.000 Teilen und wird beim Wechsel der Außenform oder des Bildausschnitts automatisch neu berechnet. Die Auflösungsanzeige informiert dich zusätzlich, ob die Bildschärfe für die gewählte Teilezahl ausreicht.',
           'Optionen: „Im Raster anordnen“ legt die Teile ordentlich nebeneinander statt auf einen Haufen; „Teile zufällig drehen“ erhöht den Schwierigkeitsgrad.',
         ],
@@ -207,7 +207,7 @@ export const HELP_SECTIONS_DE: readonly HelpSection[] = [
       {
         heading: 'Wie Sortierboxen funktionieren',
         paragraphs: [
-          'JigsawWeb startet mit 9 farblich gekennzeichneten Sortierboxen (1–9) sowie der freien Spielfläche (0). Über den „+“-Button am Ende der Boxenleiste kannst du bei Bedarf weitere Boxen mit Buchstaben (A, B, C, … bis Z) hinzufügen. Damit kannst du z. B. Randteile, Himmel, Gebäude oder bestimmte Farben sauber trennen.',
+          'Jigsaw Workshop startet mit 9 farblich gekennzeichneten Sortierboxen (1–9) sowie der freien Spielfläche (0). Über den „+“-Button am Ende der Boxenleiste kannst du bei Bedarf weitere Boxen mit Buchstaben (A, B, C, … bis Z) hinzufügen. Damit kannst du z. B. Randteile, Himmel, Gebäude oder bestimmte Farben sauber trennen.',
         ],
         bullets: [
           'Weitere Boxen hinzufügen (+): Klicke rechts neben den Box-Buttons auf „+“, um eine neue Sortierbox (A, B, C, … bis maximal Z) anzulegen. Zusätzliche Boxen bleiben automatisch im Spielstand (.jgw / .jgwz) gespeichert.',
@@ -247,10 +247,10 @@ export const HELP_SECTIONS_DE: readonly HelpSection[] = [
           'Dein Fortschritt wird automatisch lokal im Browser (IndexedDB) gesichert. Du musst nichts manuell hochladen und benötigst kein Benutzerkonto.',
         ],
         bullets: [
-          'Ein-/Ausschalten: Über das Disketten-Symbol rechts in der Werkzeugleiste kannst du Auto-Save jederzeit deaktivieren oder wieder aktivieren. Ist Auto-Save ausgeschaltet, speichert JigsawWeb nicht automatisch im Hintergrund und warnt vor ungespeicherten Änderungen beim Schließen des Tabs oder beim Wechseln des Puzzles.',
+          'Ein-/Ausschalten: Über das Disketten-Symbol rechts in der Werkzeugleiste kannst du Auto-Save jederzeit deaktivieren oder wieder aktivieren. Ist Auto-Save ausgeschaltet, speichert Jigsaw Workshop nicht automatisch im Hintergrund und warnt vor ungespeicherten Änderungen beim Schließen des Tabs oder beim Wechseln des Puzzles.',
           'Bei aktivem Auto-Save startet 30 Sekunden nach deiner ersten ungespeicherten Änderung automatisch ein Speichervorgang (rechts in der Leiste als Countdown sichtbar). Beim Fertigstellen, Tab-Wechsel oder Schließen der Seite wird ebenfalls automatisch gesichert.',
           'Sofort speichern: Klicke auf die Statusanzeige neben dem Disketten-Symbol („In … s“, „Speichern“, „✓ Auto“ oder „Aus“) oder drücke Strg+S, um jederzeit manuell zu speichern.',
-          'Beim nächsten Öffnen von JigsawWeb wird automatisch dein zuletzt gespieltes Puzzle geladen.',
+          'Beim nächsten Öffnen von Jigsaw Workshop wird automatisch dein zuletzt gespieltes Puzzle geladen.',
         ],
       },
       {
@@ -269,7 +269,7 @@ export const HELP_SECTIONS_DE: readonly HelpSection[] = [
         heading: 'Dateiformate (.jgwz und .jgw)',
         bullets: [
           '.jgwz (Empfohlen): Enthält Spielstand, Originalbild, Kameraposition, Stanzform-Einstellungen sowie Spielstatistik & Durchläufe in einer einzigen Datei – ideal für Backups oder zum Weiterspielen auf einem anderen Gerät.',
-          '.jgw (Klassisch): Enthält nur den Spielstand ohne eingebettetes Bild. Beim Import sucht JigsawWeb das zugehörige Bild automatisch in deiner Bibliothek oder fragt nach der Bilddatei.',
+          '.jgw (Klassisch): Enthält nur den Spielstand ohne eingebettetes Bild. Beim Import sucht Jigsaw Workshop das zugehörige Bild automatisch in deiner Bibliothek oder fragt nach der Bilddatei.',
           'Einfacher Import: Ziehe .jgwz-, .jgw- oder Bilddateien einfach irgendwo ins Browserfenster – oder nutze „Import (.jgwz / .jgw)…“ in der Bibliothek.',
         ],
         tip: 'Beim Import einer .jgw-Datei kannst du die .jgw-Datei und das zugehörige Bild gleichzeitig markieren und zusammen ins Fenster ziehen.',
@@ -299,7 +299,7 @@ export const HELP_SECTIONS_DE: readonly HelpSection[] = [
       {
         heading: 'Erweiterte Hilfsmittel (URL-Optionen)',
         paragraphs: [
-          'JigsawWeb unterstützt optionale URL-Parameter für zusätzliche Hilfs- und Analysefunktionen. Hänge sie einfach an die Adresse im Browser an:',
+          'Jigsaw Workshop unterstützt optionale URL-Parameter für zusätzliche Hilfs- und Analysefunktionen. Hänge sie einfach an die Adresse im Browser an:',
         ],
         bullets: [
           '?lang=de / ?lang=en – Überschreibt die Sprache der Oberfläche und Online-Hilfe für die aktuelle Sitzung (ohne die gespeicherte Sprachauswahl zu ändern).',
@@ -564,7 +564,7 @@ export const HELP_SECTIONS_EN: readonly HelpSection[] = [
       {
         heading: 'How sorting boxes work',
         paragraphs: [
-          'JigsawWeb starts with 9 color-coded sorting boxes (1–9) plus the open board (0). Click the “+” button at the end of the box bar to add extra lettered boxes (A, B, C, … up to Z).',
+          'Jigsaw Workshop starts with 9 color-coded sorting boxes (1–9) plus the open board (0). Click the “+” button at the end of the box bar to add extra lettered boxes (A, B, C, … up to Z).',
         ],
         bullets: [
           'Add extra boxes (+): Extra boxes A–Z are saved automatically inside your .jgw / .jgwz file.',
@@ -604,10 +604,10 @@ export const HELP_SECTIONS_EN: readonly HelpSection[] = [
           'Progress is stored automatically and locally in your browser (IndexedDB). No upload or account is required.',
         ],
         bullets: [
-          'Toggle: Click the floppy icon on the right of the toolbar to pause or resume auto-save. When off, JigsawWeb warns before discarding unsaved changes.',
+          'Toggle: Click the floppy icon on the right of the toolbar to pause or resume auto-save. When off, Jigsaw Workshop warns before discarding unsaved changes.',
           'With auto-save enabled, saving starts 30 seconds after your first change (shown as a countdown) and also runs on completion, tab switch, or page close.',
           'Save now: Click the status button beside the floppy icon or press Ctrl+S anytime.',
-          'On your next visit, JigsawWeb automatically reopens your last played puzzle.',
+          'On your next visit, Jigsaw Workshop automatically reopens your last played puzzle.',
         ],
       },
       {
@@ -626,7 +626,7 @@ export const HELP_SECTIONS_EN: readonly HelpSection[] = [
         heading: 'File formats (.jgwz and .jgw)',
         bullets: [
           '.jgwz (Recommended): Bundles save state, original image, camera view, background, box names, cut settings, and play statistics in a single portable file.',
-          '.jgw (Classic): Save state only without embedded image. On import, JigsawWeb checks your library first or prompts for the matching image.',
+          '.jgw (Classic): Save state only without embedded image. On import, Jigsaw Workshop checks your library first or prompts for the matching image.',
           'Easy import: Drag & drop .jgwz, .jgw, or image files anywhere onto the window — or use “Import (.jgwz / .jgw)…” in the Library.',
         ],
         tip: 'You can select or drop a .jgw file and its matching image together in one step.',

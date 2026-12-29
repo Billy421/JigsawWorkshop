@@ -1,6 +1,6 @@
 export type ApiKeyProvider = 'pexels' | 'pixabay';
 
-const STORAGE_KEY = 'JigsawWeb.ImageApiKeys.v1';
+const STORAGE_KEY = 'JigsawWorkshop.ImageApiKeys.v1';
 
 const memoryFallback = new Map<ApiKeyProvider, string>();
 

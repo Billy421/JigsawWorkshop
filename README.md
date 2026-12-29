@@ -1,4 +1,4 @@
-# JigsawWeb
+# Jigsaw Workshop
 
 A client-side **TypeScript + WebGL 2** jigsaw puzzle web application that runs completely locally in your browser — no backend or account required.
 
@@ -83,7 +83,7 @@ Optional query parameters can be appended to the URL (and combined, e.g. `?cheat
 
 ## Privacy & External Requests
 
-- **Local-first storage:** Your own images, saved puzzles, statistics, settings, and optional Pexels/Pixabay API keys are stored exclusively in your browser (`IndexedDB` / `localStorage`). Nothing is uploaded to any JigsawWeb server, and there is no tracking or analytics.
+- **Local-first storage:** Your own images, saved puzzles, statistics, settings, and optional Pexels/Pixabay API keys are stored exclusively in your browser (`IndexedDB` / `localStorage`). Nothing is uploaded to any Jigsaw Workshop server, and there is no tracking or analytics.
 - **External requests (on demand only):**
   - Online image searches connect directly from your browser to the selected provider (Wikimedia Commons, SMK, NASA via Wikimedia, Pexels, or Pixabay).
   - The optional interactive AI cutout (**SAM**) loads `@huggingface/transformers@3.5.1` from jsDelivr CDN and the `Xenova/slimsam-77-uniform` model only when explicitly activated.

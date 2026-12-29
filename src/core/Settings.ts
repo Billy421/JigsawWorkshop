@@ -7,7 +7,7 @@ import {
 import { DEFAULT_BOX_COUNT, MAX_BOX_COUNT } from './Box';
 import { Color, rgba } from './types';
 
-const STORAGE_KEY = 'JigsawWeb.Settings.v1';
+const STORAGE_KEY = 'JigsawWorkshop.Settings.v1';
 
 const LEGACY_DEFAULT_BOX_COLORS: readonly Color[] = [
   rgba(0, 0, 127, 31),
