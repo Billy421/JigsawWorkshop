@@ -26,6 +26,7 @@ import {
   recordProgressSample,
 } from './core/PuzzleStats';
 import { Settings } from './core/Settings';
+import { applyDomTranslations, getLocale, initLocale, onLocaleChange, t } from './i18n';
 import { Sound } from './core/Sound';
 import { Tile } from './core/Tile';
 import { TileGroup } from './core/TileGroup';
@@ -198,6 +199,9 @@ class JigsawApp {
   private lastDropTargetCursorKey = '';
 
   constructor() {
+    initLocale(Settings.instance.language);
+    applyDomTranslations(document);
+
     this.canvas = document.getElementById('gl-canvas') as HTMLCanvasElement;
     const gl = this.canvas.getContext('webgl2', {
       antialias: true,
@@ -207,8 +211,8 @@ class JigsawApp {
     });
     if (!gl) {
       void appDialog.alert({
-        title: 'WebGL 2 nicht verfügbar',
-        message: 'WebGL 2 wird von diesem Browser nicht unterstützt.',
+        title: t('app.webglTitle'),
+        message: t('app.webglMsg'),
         tone: 'error',
       });
       throw new Error('WebGL 2 not supported');
@@ -376,6 +380,27 @@ class JigsawApp {
       onVisibilityChanged: () => this.syncTimerEnvironment(),
     });
     appDialog.setOnVisibilityChanged(() => this.syncTimerEnvironment());
+
+    onLocaleChange(() => {
+      this.displayPopover.refresh();
+      this.backgroundPopover.refreshLocale();
+      this.soundPopover.refresh();
+      this.autoSave.refreshLocale();
+      this.referencePanel.refreshLocale();
+      this.boxPreviewPopover.hide();
+      this.helpModal.refreshLocale();
+      this.newPuzzleModal.refreshLocale();
+      this.pathEditorModal.refreshLocale();
+      this.libraryModal.refreshLocale();
+      this.statsModal.refreshLocale();
+      this.colorsModal.refreshLocale();
+      this.replayModal.refreshLocale();
+      this.lastBoxButtonsKey = '';
+      this.adjustBoxButtons();
+      this.updateStatus();
+      this.updateStatusTimer();
+      void this.refreshEmptyRecentList();
+    });
 
     this.initUI();
     this.initEvents();
@@ -713,16 +738,16 @@ class JigsawApp {
       return true;
     }
     return appDialog.confirm({
-      title: 'Ungespeicherte Änderungen',
-      message: `Automatisches Speichern ist deaktiviert und es gibt ungespeicherte Änderungen am aktuellen Puzzle.\n\nUngespeicherte Änderungen verwerfen und ${actionLabel}?`,
-      confirmLabel: 'Verwerfen',
-      cancelLabel: 'Abbrechen',
+      title: t('app.unsavedTitle'),
+      message: t('app.unsavedMsg', { action: actionLabel }),
+      confirmLabel: t('common.discard'),
+      cancelLabel: t('common.cancel'),
       danger: true,
     });
   }
 
   private async createAndStorePuzzle(req: CreatePuzzleRequest): Promise<boolean> {
-    if (!(await this.confirmDiscardUnsavedChanges('ein neues Puzzle erstellen'))) {
+    if (!(await this.confirmDiscardUnsavedChanges(t('app.action.createNew')))) {
       return false;
     }
     await this.autoSave.flush();
@@ -807,7 +832,7 @@ class JigsawApp {
         croppedBlob = await encodeCanvas('image/jpeg', 0.92);
       }
       if (!croppedBlob) {
-        throw new Error('Ausschnitt konnte nicht kodiert werden.');
+        throw new Error(t('app.error.cropEncode'));
       }
       const baseTitle = sanitizeFileName(req.title, 'puzzle');
       const cropFileName = `${baseTitle}-${req.shapeId ?? 'shape'}.${cropExt}`;
@@ -884,7 +909,7 @@ class JigsawApp {
   }
 
   private async openStoredPuzzle(puzzleId: string, alertOnFail = true): Promise<boolean> {
-    if (alertOnFail && !(await this.confirmDiscardUnsavedChanges('das ausgewählte Puzzle öffnen'))) {
+    if (alertOnFail && !(await this.confirmDiscardUnsavedChanges(t('app.action.openSelected')))) {
       return false;
     }
     await this.autoSave.flush();
@@ -892,8 +917,8 @@ class JigsawApp {
     if (!loaded) {
       if (alertOnFail) {
         await appDialog.alert({
-          title: 'Fehler',
-          message: 'Puzzle konnte nicht aus der Bibliothek geladen werden.',
+          title: t('common.error'),
+          message: t('app.error.loadLibrary'),
           tone: 'error',
         });
       }
@@ -944,8 +969,8 @@ class JigsawApp {
     } catch (err) {
       if (alertOnFail) {
         await appDialog.alert({
-          title: 'Fehler',
-          message: 'Fehler beim Öffnen des Puzzles: ' + (err as Error).message,
+          title: t('common.error'),
+          message: t('app.error.openPuzzle', { msg: (err as Error).message }),
           tone: 'error',
         });
       }
@@ -989,7 +1014,7 @@ class JigsawApp {
   }
 
   private async importJgwzFile(file: File): Promise<void> {
-    if (!(await this.confirmDiscardUnsavedChanges('die .jgwz-Datei importieren'))) return;
+    if (!(await this.confirmDiscardUnsavedChanges(t('app.action.importJgwz')))) return;
     await this.autoSave.flush();
     try {
       const buffer = await file.arrayBuffer();
@@ -1048,8 +1073,8 @@ class JigsawApp {
       this.autoSave.reset('saved');
     } catch (err) {
       await appDialog.alert({
-        title: 'Import fehlgeschlagen',
-        message: 'Fehler beim Importieren der .jgwz-Datei: ' + (err as Error).message,
+        title: t('app.error.importTitle'),
+        message: t('app.error.importJgwz', { msg: (err as Error).message }),
         tone: 'error',
       });
     }
@@ -1084,12 +1109,12 @@ class JigsawApp {
     const hintEl = document.getElementById('jgw-image-hint')!;
     hintEl.replaceChildren();
     const line1 = document.createElement('div');
-    line1.textContent = `Spielstand: ${jgwFileName}`;
+    line1.textContent = t('jgw.hintSave', { name: jgwFileName });
     hintEl.appendChild(line1);
     if (expectedPicture) {
       const line2 = document.createElement('div');
       line2.className = 'jgw-expected-name';
-      line2.textContent = `Erwartetes Bild: ${expectedPicture}`;
+      line2.textContent = t('jgw.hintExpected', { name: expectedPicture });
       hintEl.appendChild(line2);
     }
 
@@ -1168,8 +1193,8 @@ class JigsawApp {
       await this.importJgwWithStoredImage(jgwFileName, buffer, storedImage);
     } catch (err) {
       await appDialog.alert({
-        title: 'Import fehlgeschlagen',
-        message: 'Fehler beim Importieren der .jgw-Datei: ' + (err as Error).message,
+        title: t('app.error.importTitle'),
+        message: t('app.error.importJgw', { msg: (err as Error).message }),
         tone: 'error',
       });
     }
@@ -1180,7 +1205,7 @@ class JigsawApp {
     buffer: ArrayBuffer,
     storedImage: StoredImage
   ): Promise<void> {
-    if (!(await this.confirmDiscardUnsavedChanges('die .jgw-Datei importieren'))) return;
+    if (!(await this.confirmDiscardUnsavedChanges(t('app.action.importJgw')))) return;
     await this.autoSave.flush();
     try {
       const img = await blobToImage(storedImage.blob);
@@ -1223,8 +1248,8 @@ class JigsawApp {
       this.autoSave.reset('saved');
     } catch (err) {
       await appDialog.alert({
-        title: 'Import fehlgeschlagen',
-        message: 'Fehler beim Laden der .jgw-Datei: ' + (err as Error).message,
+        title: t('app.error.importTitle'),
+        message: t('app.error.loadJgw', { msg: (err as Error).message }),
         tone: 'error',
       });
     }
@@ -1362,8 +1387,8 @@ class JigsawApp {
     const loaded = await this.repo.loadPuzzle(puzzleId);
     if (!loaded) {
       await appDialog.alert({
-        title: 'Fehler',
-        message: 'Puzzle konnte nicht gefunden werden.',
+        title: t('common.error'),
+        message: t('app.error.notFound'),
         tone: 'error',
       });
       return;
@@ -1379,7 +1404,7 @@ class JigsawApp {
   }
 
   private async replayPuzzleWithSamePieces(puzzleId: string, options: ReplayOptions): Promise<void> {
-    if (!(await this.confirmDiscardUnsavedChanges('das Puzzle neu starten'))) return;
+    if (!(await this.confirmDiscardUnsavedChanges(t('app.action.replay')))) return;
     await this.autoSave.flush();
     const now = Date.now();
 
@@ -1437,8 +1462,8 @@ class JigsawApp {
     const loaded = await this.repo.loadPuzzle(puzzleId);
     if (!loaded) {
       await appDialog.alert({
-        title: 'Fehler',
-        message: 'Puzzle konnte nicht aus der Bibliothek geladen werden.',
+        title: t('common.error'),
+        message: t('app.error.loadLibrary'),
         tone: 'error',
       });
       return;
@@ -1462,7 +1487,7 @@ class JigsawApp {
         nextMeta = {
           ...loaded.meta,
           id: copyId,
-          title: `${loaded.meta.title} (Wiederholung)`,
+          title: t('replay.copySuffix', { title: loaded.meta.title }),
           totalTiles,
           groupsLeft,
           progress: calculateProgress(totalTiles, groupsLeft),
@@ -1499,8 +1524,8 @@ class JigsawApp {
       this.autoSave.reset('saved');
     } catch (err) {
       await appDialog.alert({
-        title: 'Fehler',
-        message: 'Fehler beim Neustart mit gleichen Teilen: ' + (err as Error).message,
+        title: t('common.error'),
+        message: t('app.error.replay', { msg: (err as Error).message }),
         tone: 'error',
       });
     }
@@ -1542,7 +1567,7 @@ class JigsawApp {
     if (!method) return;
     this.pathEditorModal.open({
       initialMethod: method,
-      contextLabel: `Gespeicherte Stanzform von „${title}“ – „Übernehmen“ aktiviert sie für neue Puzzles.`,
+      contextLabel: t('path.contextBanner', { title }),
     });
   }
 
@@ -1640,7 +1665,11 @@ class JigsawApp {
           : (item.stats?.currentRun.elapsedMs ?? 0) > 0
             ? ` · ${formatDuration(item.stats!.currentRun.elapsedMs)}`
             : '';
-        meta.textContent = `${item.totalTiles} Teile · ${isDone ? 'Fertig ✓' : `${pct}%`}${timePart}`;
+        meta.textContent = t('empty.recentMeta', {
+          tiles: item.totalTiles,
+          status: isDone ? t('toolbar.statusDone') : `${pct}%`,
+          time: timePart,
+        });
         info.append(title, meta);
 
         chip.appendChild(info);
@@ -1806,14 +1835,18 @@ class JigsawApp {
     this.statusPiecesEl.classList.remove('hidden');
     this.statusProgressEl.classList.remove('hidden');
 
+    const pieceCountText = total === 1 ? t('count.pieceOne') : t('count.pieceMany', { n: total });
     this.statusTitleEl.textContent = name;
-    this.statusPiecesEl.textContent = `${total} Teile`;
-    this.statusProgressEl.textContent = isDone ? 'Fertig ✓' : `${pct}%`;
+    this.statusPiecesEl.textContent = pieceCountText;
+    this.statusProgressEl.textContent = isDone ? t('toolbar.statusDone') : `${pct}%`;
     this.statusProgressEl.classList.toggle('done', isDone);
     const pieceLabel = this.jigsaw.nx * this.jigsaw.ny === total
-      ? `${this.jigsaw.nx}×${this.jigsaw.ny} (${total} Teile)`
-      : `${total} Teile`;
-    this.statusText.title = `${name} · ${pieceLabel} · ${left} ${left === 1 ? 'Gruppe' : 'Gruppen'} übrig`;
+      ? `${this.jigsaw.nx}×${this.jigsaw.ny} (${pieceCountText})`
+      : pieceCountText;
+    const groupWord = left === 1
+      ? t('count.groupOne').replace(/^1 /, '')
+      : t('count.groupMany', { n: left }).replace(/^\d+ /, '');
+    this.statusText.title = t('toolbar.statusTooltip', { name, pieces: pieceLabel, left, groupWord });
   }
 
   private setDropTargetBox(boxId: number | null): void {
@@ -1938,7 +1971,7 @@ class JigsawApp {
     const looseCount = this.jigsaw.getTileGroupsCount();
     const backColor = Settings.instance.getEffectiveBackColor();
     const counts = this.jigsaw.getBoxCounts();
-    let key = `drop:${this.dropTargetBoxId ?? ''}|0:${looseCount}:${backColor.r},${backColor.g},${backColor.b};`;
+    let key = `${getLocale()}|drop:${this.dropTargetBoxId ?? ''}|0:${looseCount}:${backColor.r},${backColor.g},${backColor.b};`;
     for (let i = 0; i < counts.length; i++) {
       const c = this.jigsaw.getBoxColor(i + 1);
       const name = this.jigsaw.getBoxName(i + 1);
@@ -1950,11 +1983,15 @@ class JigsawApp {
     this.boxButtonsContainer.replaceChildren();
     {
       const isEmpty = looseCount <= 0;
-      const countLabel = isEmpty ? 'leer' : `${looseCount} ${looseCount === 1 ? 'Gruppe' : 'Gruppen'}`;
+      const countLabel = isEmpty
+        ? t('common.emptyLower')
+        : looseCount === 1
+          ? t('count.groupOne')
+          : t('count.groupMany', { n: looseCount });
       const isDropTarget = this.dropTargetBoxId === 0;
       const title = isDropTarget
-        ? `Freie Teile (${countLabel}) · Aktiv: angeklickte/verschobene Teile werden aus Boxen gelöst (Rechts-/Mittelklick zum Beenden)`
-        : `Freie Teile (${countLabel}) · Rechts-/Mittelklick: angeklickte/verschobene Teile aus Boxen lösen`;
+        ? t('box.btn.freeTarget', { count: countLabel })
+        : t('box.btn.free', { count: countLabel });
       this.boxButtonsContainer.appendChild(
         this.createBoxButton(
           0,
@@ -1980,13 +2017,19 @@ class JigsawApp {
       const label = getBoxLabel(boxId);
       const c = this.jigsaw.getBoxColor(boxId);
       const isEmpty = counts[i] <= 0;
-      const countLabel = isEmpty ? 'leer' : `${counts[i]} ${counts[i] === 1 ? 'Gruppe' : 'Gruppen'}`;
+      const countLabel = isEmpty
+        ? t('common.emptyLower')
+        : counts[i] === 1
+          ? t('count.groupOne')
+          : t('count.groupMany', { n: counts[i] });
       const isDropTarget = this.dropTargetBoxId === boxId;
       const customName = this.jigsaw.getBoxName(boxId);
-      const boxTitle = customName ? `Box ${label} · ${customName}` : `Box ${label}`;
+      const boxTitle = customName
+        ? t('box.labelWithName', { label, name: customName })
+        : t('box.label', { label });
       const title = isDropTarget
-        ? `${boxTitle} (${countLabel}) · Aktiv: angeklickte/verschobene Teile landen hier (Rechts-/Mittelklick zum Beenden)`
-        : `${boxTitle} (${countLabel}) · Rechts-/Mittelklick: angeklickte/verschobene Teile hier ablegen`;
+        ? t('box.btn.boxTarget', { box: boxTitle, count: countLabel })
+        : t('box.btn.box', { box: boxTitle, count: countLabel });
       this.boxButtonsContainer.appendChild(
         this.createBoxButton(
           boxId,
@@ -2013,7 +2056,7 @@ class JigsawApp {
       addBtn.type = 'button';
       addBtn.className = 'box-btn box-btn-add';
       addBtn.textContent = '+';
-      addBtn.title = `Weitere Sortierbox hinzufügen (Box ${nextLabel})`;
+      addBtn.title = t('box.btn.addTitle', { label: nextLabel });
       addBtn.setAttribute('aria-label', addBtn.title);
       addBtn.addEventListener('click', () => {
         if (this.jigsaw?.addBox()) {
@@ -2278,11 +2321,11 @@ class JigsawApp {
     const label = getBoxLabel(boxId);
     const currentName = jigsaw.getBoxName(boxId);
     const next = await appDialog.prompt({
-      title: `Box ${label} benennen`,
-      message: 'Optionaler Name für diese Sortierbox (leer lassen zum Entfernen):',
+      title: t('box.rename.title', { label }),
+      message: t('box.rename.message'),
       defaultValue: currentName,
-      placeholder: 'z. B. Rand, Himmel, Gebäude…',
-      confirmLabel: 'Speichern',
+      placeholder: t('box.rename.placeholder'),
+      confirmLabel: t('common.save'),
       maxLength: MAX_BOX_NAME_LENGTH,
     });
     if (next === null || this.jigsaw !== jigsaw) return;

@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { sanitizeFileName } from '../storage/ImageUtils';
 import { ImageAttribution, ImageProvider } from '../storage/types';
 import {
@@ -139,10 +140,26 @@ export const WIKIMEDIA_PRESET_TOPICS: readonly ImageTopicPreset[] = [
 
 export class WikimediaSource implements ImageSource {
   public readonly id: ImageProvider = 'wikimedia';
-  public readonly name: string = 'Wikimedia Commons';
-  public readonly topics: readonly ImageTopicPreset[] = WIKIMEDIA_PRESET_TOPICS;
-  public readonly featuredToggleLabel: string = 'Nur Qualitätsbilder';
-  public readonly searchPlaceholder: string = 'Suchbegriff (z. B. alps, castle, van gogh, forest)…';
+  public get name(): string {
+    return t('src.wikimedia.name');
+  }
+  public get topics(): readonly ImageTopicPreset[] {
+    return [
+      { label: t('src.wikimedia.topic.highlights'), query: '', featuredOnly: true },
+      { label: t('src.wikimedia.topic.landscapes'), query: 'landscape mountain lake', featuredOnly: true },
+      { label: t('src.wikimedia.topic.architecture'), query: 'architecture castle cathedral', featuredOnly: true },
+      { label: t('src.wikimedia.topic.art'), query: 'oil painting', featuredOnly: true },
+      { label: t('src.wikimedia.topic.animals'), query: 'wildlife bird animal', featuredOnly: true },
+      { label: t('src.wikimedia.topic.cities'), query: 'cityscape skyline bridge', featuredOnly: true },
+      { label: t('src.wikimedia.topic.flowers'), query: 'flowers garden forest', featuredOnly: true },
+    ];
+  }
+  public get featuredToggleLabel(): string {
+    return t('src.wikimedia.featured');
+  }
+  public get searchPlaceholder(): string {
+    return t('src.wikimedia.placeholder');
+  }
   protected readonly idPrefix: string = 'wiki';
 
   protected buildSearchParams(filter: ImageSearchFilter): URLSearchParams {
@@ -162,12 +179,12 @@ export class WikimediaSource implements ImageSource {
       signal,
     });
     if (!response.ok) {
-      throw new Error(`Wikimedia-Suche fehlgeschlagen (HTTP ${response.status}).`);
+      throw new Error(t('src.wikimedia.error', { status: response.status }));
     }
 
     const json = (await response.json()) as WikiQueryResponse;
     if (json.error) {
-      throw new Error(`Wikimedia-API-Fehler: ${json.error.info || json.error.code || 'Unbekannt'}`);
+      throw new Error(t('src.wikimedia.apiError', { info: json.error.info || json.error.code || 'Unknown' }));
     }
     const pages = Object.values(json.query?.pages ?? {});
     const minPieces = filter.minPieces ?? 0;
@@ -269,7 +286,7 @@ export class WikimediaSource implements ImageSource {
         }
       }
       if (downloadUrl === candidate.fullUrl && !SUPPORTED_MIMES.has(candidate.mimeType)) {
-        throw new Error('Das Bild konnte nicht in ein browserkompatibles Format konvertiert werden.');
+        throw new Error(t('src.wikimedia.transcodeError'));
       }
     }
 

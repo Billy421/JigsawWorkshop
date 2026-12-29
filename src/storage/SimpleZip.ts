@@ -1,3 +1,5 @@
+import { t } from '../i18n';
+
 /**
  * Minimal, zero-dependency ZIP archive writer (STORE method 0) and reader (STORE + DEFLATE via DecompressionStream).
  * Used for portable .jgwz puzzle bundles containing manifest.json, puzzle.jgw, and the puzzle image.
@@ -134,7 +136,7 @@ function isSafeZipEntryName(name: string): boolean {
 
 async function inflateRaw(compressed: Uint8Array, maxBytes: number): Promise<Uint8Array> {
   if (typeof DecompressionStream === 'undefined') {
-    throw new Error('Komprimierte ZIP-Einträge werden von diesem Browser nicht unterstützt.');
+    throw new Error(t('error.zipNoDecompress'));
   }
   const stream = new Blob([compressed as BufferSource])
     .stream()
@@ -150,7 +152,7 @@ async function inflateRaw(compressed: Uint8Array, maxBytes: number): Promise<Uin
       totalBytes += value.byteLength;
       if (totalBytes > maxBytes) {
         await reader.cancel();
-        throw new Error('ZIP-Eintrag überschreitet die maximal zulässige Größe.');
+        throw new Error(t('error.zipEntryTooLarge'));
       }
       chunks.push(value);
     }
@@ -176,7 +178,7 @@ export async function parseZip(
 
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
   if (bytes.length < 22) {
-    throw new Error('Ungültige .jgwz-Datei (zu kurz).');
+    throw new Error(t('error.zipTooShort'));
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
@@ -193,19 +195,19 @@ export async function parseZip(
     }
   }
   if (eocdPos < 0) {
-    throw new Error('Ungültige .jgwz-Datei (kein ZIP-Verzeichnis gefunden).');
+    throw new Error(t('error.zipNoEocd'));
   }
 
   const entryCount = view.getUint16(eocdPos + 10, true);
   const centralOffset = view.getUint32(eocdPos + 16, true);
   if (entryCount === 0xffff || centralOffset === 0xffffffff) {
-    throw new Error('ZIP64-Archive werden nicht unterstützt.');
+    throw new Error(t('error.zip64Unsupported'));
   }
   if (entryCount > maxEntries) {
-    throw new Error(`ZIP-Archiv enthält zu viele Einträge (${entryCount} > ${maxEntries}).`);
+    throw new Error(t('error.zipTooManyEntries', { count: entryCount, max: maxEntries }));
   }
   if (centralOffset > eocdPos) {
-    throw new Error('Beschädigter ZIP-Verzeichnis-Offset.');
+    throw new Error(t('error.zipBadOffset'));
   }
 
   const decoder = new TextDecoder();
@@ -215,11 +217,11 @@ export async function parseZip(
   let pos = centralOffset;
   for (let i = 0; i < entryCount; i++) {
     if (pos + 46 > bytes.length || view.getUint32(pos, true) !== 0x02014b50) {
-      throw new Error('Beschädigter ZIP-Verzeichniseintrag.');
+      throw new Error(t('error.zipBadEntry'));
     }
     const flags = view.getUint16(pos + 8, true);
     if ((flags & 1) !== 0) {
-      throw new Error('Verschlüsselte ZIP-Einträge werden nicht unterstützt.');
+      throw new Error(t('error.zipEncrypted'));
     }
     const method = view.getUint16(pos + 10, true);
     const expectedCrc = view.getUint32(pos + 16, true);
@@ -232,53 +234,53 @@ export async function parseZip(
 
     const centralEnd = pos + 46 + nameLen + extraLen + commentLen;
     if (centralEnd > bytes.length) {
-      throw new Error('Beschädigter ZIP-Verzeichniseintrag (ungültige Länge).');
+      throw new Error(t('error.zipBadEntryLen'));
     }
     const name = decoder.decode(bytes.subarray(pos + 46, pos + 46 + nameLen));
     pos = centralEnd;
 
     if (!isSafeZipEntryName(name)) {
-      throw new Error(`Ungültiger Dateiname im ZIP-Archiv: "${name}".`);
+      throw new Error(t('error.zipBadName', { name }));
     }
     if (uncompressedSize > maxEntrySize || totalDecompressed + uncompressedSize > maxTotalSize) {
-      throw new Error(`ZIP-Eintrag "${name}" überschreitet die maximal zulässige Größe.`);
+      throw new Error(t('error.zipNamedTooLarge', { name }));
     }
     if (method === 0 && compressedSize !== uncompressedSize) {
-      throw new Error(`Ungültige Dateigröße für unkomprimierten Eintrag "${name}".`);
+      throw new Error(t('error.zipBadStoredSize', { name }));
     }
 
     if (localOffset + 30 > bytes.length || view.getUint32(localOffset, true) !== 0x04034b50) {
-      throw new Error(`Beschädigter ZIP-Header für Eintrag "${name}".`);
+      throw new Error(t('error.zipBadHeader', { name }));
     }
     const localNameLen = view.getUint16(localOffset + 26, true);
     const localExtraLen = view.getUint16(localOffset + 28, true);
     const dataStart = localOffset + 30 + localNameLen + localExtraLen;
     const dataEnd = dataStart + compressedSize;
     if (dataStart < localOffset || dataEnd < dataStart || dataEnd > bytes.length) {
-      throw new Error(`Beschädigter ZIP-Datenbereich für Eintrag "${name}".`);
+      throw new Error(t('error.zipBadData', { name }));
     }
     const rawSlice = bytes.subarray(dataStart, dataEnd);
 
     let data: Uint8Array;
     if (method === 0) {
       if (compressedSize > maxEntrySize || totalDecompressed + compressedSize > maxTotalSize) {
-        throw new Error(`ZIP-Eintrag "${name}" überschreitet die maximal zulässige Größe.`);
+        throw new Error(t('error.zipNamedTooLarge', { name }));
       }
       data = new Uint8Array(rawSlice);
     } else if (method === 8) {
       const remainingBudget = Math.min(maxEntrySize, maxTotalSize - totalDecompressed);
       data = await inflateRaw(rawSlice, remainingBudget);
     } else {
-      throw new Error(`Nicht unterstützte ZIP-Kompression (${method}) in "${name}".`);
+      throw new Error(t('error.zipBadMethod', { method, name }));
     }
 
     if (data.length > maxEntrySize || totalDecompressed + data.length > maxTotalSize) {
-      throw new Error(`ZIP-Eintrag "${name}" überschreitet die maximal zulässige Größe.`);
+      throw new Error(t('error.zipNamedTooLarge', { name }));
     }
     totalDecompressed += data.length;
 
     if (crc32(data) !== expectedCrc) {
-      throw new Error(`Prüfsummenfehler in "${name}".`);
+      throw new Error(t('error.zipBadCrc', { name }));
     }
     result.set(name, data);
   }

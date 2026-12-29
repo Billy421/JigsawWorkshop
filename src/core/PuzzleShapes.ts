@@ -1,3 +1,4 @@
+import { getLocale, Locale, MessageKey, t, tFor } from '../i18n';
 import { polygonSignedArea } from './PolygonClip';
 import { WhimsyThemeId } from './WhimsyShapes';
 import { Point } from './types';
@@ -286,6 +287,13 @@ export const PUZZLE_SHAPES: readonly PuzzleShapeDef[] = [
 
 export function getPuzzleShapeById(id: string): PuzzleShapeDef | undefined {
   return PUZZLE_SHAPES.find((s) => s.id === id);
+}
+
+export function getPuzzleShapeName(
+  id: PuzzleShapeDef['id'],
+  locale: Locale = getLocale()
+): string {
+  return tFor(locale, `shape.${id}` as MessageKey);
 }
 
 /**
@@ -698,7 +706,7 @@ function extractSvgElements(svgText: string): SimpleSvgTag[] {
   if (typeof DOMParser !== 'undefined') {
     const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
     if (doc.querySelector('parsererror')) {
-      throw new Error('Ungültige SVG-Datei.');
+      throw new Error(t('error.svgInvalid'));
     }
     const els = Array.from(doc.querySelectorAll('path, polygon, polyline, rect, circle, ellipse')).filter(
       (el) => !el.closest('defs, clipPath, mask, symbol, pattern')
@@ -737,7 +745,7 @@ function extractSvgElements(svgText: string): SimpleSvgTag[] {
  */
 export function parseSvgOutline(
   svgText: string,
-  fallbackName = 'Eigene SVG-Form'
+  fallbackName = t('shape.customSvgDefault')
 ): { points: Point[]; aspect: number; name: string } {
   const elements = extractSvgElements(svgText);
   const candidates: Point[][] = [];
@@ -805,7 +813,7 @@ export function parseSvgOutline(
   }
 
   if (!best || bestArea <= 1e-6) {
-    throw new Error('Keine gültige geschlossene Kontur in der SVG-Datei gefunden.');
+    throw new Error(t('error.svgNoContour'));
   }
 
   let minX = Infinity;
@@ -822,7 +830,7 @@ export function parseSvgOutline(
   const aspect = Math.max(0.35, Math.min(2.8, rawAspect));
   const normalized = normalizeOutline(best, 0.008);
   if (normalized.length < 3) {
-    throw new Error('SVG-Kontur enthält nach Vereinfachung zu wenige Punkte.');
+    throw new Error(t('error.svgTooFewPoints'));
   }
 
   return {

@@ -1,4 +1,5 @@
 import { Jigsaw } from '../core/Jigsaw';
+import { getIntlLocale, t } from '../i18n';
 import {
   describeCutConfigParameters,
   formatCutConfigSummary,
@@ -54,7 +55,7 @@ function svgEl<K extends keyof SVGElementTagNameMap>(
 
 function formatDateTime(ts?: number): string {
   if (!ts || !Number.isFinite(ts)) return '—';
-  return new Date(ts).toLocaleString('de-DE', {
+  return new Date(ts).toLocaleString(getIntlLocale(), {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -65,9 +66,9 @@ function formatDateTime(ts?: number): string {
 
 function formatHelpersText(run: PuzzleRunStats): string | null {
   const parts: string[] = [];
-  if (run.hintsUsed > 0) parts.push(`${run.hintsUsed}× Hinweis`);
-  if (run.usedEdgeSort) parts.push('Ränder → 9');
-  if (run.usedUnrotate) parts.push('Ausrichten');
+  if (run.hintsUsed > 0) parts.push(t('stats.details.hintCount', { n: run.hintsUsed }));
+  if (run.usedEdgeSort) parts.push(t('toolbar.edges'));
+  if (run.usedUnrotate) parts.push(t('toolbar.unrotate'));
   return parts.length > 0 ? parts.join(', ') : null;
 }
 
@@ -105,7 +106,7 @@ export function buildProgressChartSvg(
     viewBox: `0 0 ${W} ${H}`,
     class: 'stats-chart-svg',
     role: 'img',
-    'aria-label': 'Fortschritt über aktive Spielzeit',
+    'aria-label': t('stats.chart.aria'),
   });
 
   // Grid lines & Y axis labels
@@ -215,6 +216,15 @@ export class StatsModal {
     this.callbacks.onVisibilityChanged?.();
   }
 
+  public refreshLocale(): void {
+    if (!this.isOpen()) return;
+    if (this.activeTab === 'current') {
+      this.renderCurrentTab();
+    } else {
+      void this.renderOverviewTab();
+    }
+  }
+
   public close(): void {
     if (!this.isOpen()) return;
     this.celebrationMode = false;
@@ -297,7 +307,7 @@ export class StatsModal {
     if (!ctx) {
       const empty = document.createElement('div');
       empty.className = 'stats-empty';
-      empty.textContent = 'Aktuell ist kein Puzzle geöffnet. Wähle ein Puzzle in der Gesamtübersicht oder in der Bibliothek.';
+      empty.textContent = t('stats.emptyCurrent');
       container.appendChild(empty);
       return;
     }
@@ -327,19 +337,22 @@ export class StatsModal {
       banner.className = 'stats-celebration-banner';
       const title = document.createElement('div');
       title.className = 'stats-celebration-title';
-      title.textContent = `🎉 Puzzle gelöst! — ${meta.title}`;
+      title.textContent = t('stats.celebrationTitle', { title: meta.title });
       const sub = document.createElement('div');
       sub.className = 'stats-celebration-sub';
       if (currentRun && !isUntrackedLegacyCompletedRun(currentRun)) {
-        sub.textContent = `Du hast alle ${totalTiles} Teile in ${formatDurationLong(currentRun.elapsedMs)} zusammengesetzt.`;
+        sub.textContent = t('stats.celebrationSubTimed', {
+          total: totalTiles,
+          duration: formatDurationLong(currentRun.elapsedMs),
+        });
       } else {
-        sub.textContent = `Du hast alle ${totalTiles} Teile zusammengesetzt.`;
+        sub.textContent = t('stats.celebrationSub', { total: totalTiles });
       }
       banner.append(title, sub);
       if (isNewBest) {
         const badge = document.createElement('span');
         badge.className = 'stats-badge-best';
-        badge.textContent = '🏆 Neue Bestzeit!';
+        badge.textContent = t('stats.newBestBadge');
         banner.appendChild(badge);
       }
       container.appendChild(banner);
@@ -351,9 +364,10 @@ export class StatsModal {
       titleEl.textContent = meta.title;
       const metaEl = document.createElement('div');
       metaEl.className = 'stats-puzzle-meta';
-      const attemptText = currentRun ? `Durchlauf #${currentRun.attempt}` : 'Durchlauf #1';
+      const attemptText = t('stats.attempt', { n: currentRun ? currentRun.attempt : 1 });
       const cutPart = meta.cutConfig ? ` · ${formatCutConfigSummary(meta.cutConfig)}` : '';
-      metaEl.textContent = `${totalTiles} Teile${cutPart} · ${attemptText}${isDone ? ' · Fertig ✓' : ''}`;
+      const pieceWord = totalTiles === 1 ? t('count.pieceOne') : t('count.pieceMany', { n: totalTiles });
+      metaEl.textContent = `${pieceWord}${cutPart} · ${attemptText}${isDone ? ` · ${t('toolbar.statusDone')}` : ''}`;
       headingRow.append(titleEl, metaEl);
       container.appendChild(headingRow);
     }
@@ -361,8 +375,7 @@ export class StatsModal {
     if (!currentRun || isUntrackedLegacyCompletedRun(currentRun)) {
       const notice = document.createElement('div');
       notice.className = 'stats-notice';
-      notice.textContent =
-        'Für diesen älteren Spielstand wurde keine Lösungszeit aufgezeichnet. Starte das Puzzle mit exakt den gleichen Teilen neu, um ab sofort Zeit und Verlauf zu messen.';
+      notice.textContent = t('stats.legacyNotice');
       container.appendChild(notice);
       if (meta.cutConfig) {
         this.renderCutConfigSection(container, meta);
@@ -374,15 +387,15 @@ export class StatsModal {
     const kpiGrid = document.createElement('div');
     kpiGrid.className = 'stats-kpi-grid';
 
-    const timeLabel = isDone ? 'Lösungszeit' : 'Aktive Spielzeit';
+    const timeLabel = isDone ? t('stats.kpi.solveTime') : t('stats.kpi.activeTime');
     const timeSub =
       currentRun.trackedFromProgress !== undefined && currentRun.trackedFromProgress < 1
-        ? `Gemessen ab ${Math.round(currentRun.trackedFromProgress * 100)} %`
+        ? t('stats.kpi.trackedFrom', { pct: Math.round(currentRun.trackedFromProgress * 100) })
         : isDone
           ? formatDurationLong(currentRun.elapsedMs)
           : ctx.timerRunning
-            ? 'Timer läuft'
-            : 'Pausiert (bei Inaktivität)';
+            ? t('stats.kpi.timerRunning')
+            : t('stats.kpi.timerPaused');
     kpiGrid.appendChild(
       this.createKpiCard(
         timeLabel,
@@ -392,28 +405,31 @@ export class StatsModal {
       )
     );
 
+    const groupWord = groupsLeft === 1 ? t('count.groupOne').replace(/^1 /, '') : t('count.groupMany', { n: groupsLeft }).replace(/^\d+ /, '');
     const progressSub =
       groupsLeft <= 1
-        ? `Alle ${totalTiles} Teile verbunden`
-        : `${groupsLeft} ${groupsLeft === 1 ? 'Gruppe' : 'Gruppen'} übrig`;
-    kpiGrid.appendChild(this.createKpiCard('Fortschritt', `${pct} %`, progressSub));
+        ? t('stats.kpi.allConnected', { total: totalTiles })
+        : t('stats.kpi.groupsLeft', { left: groupsLeft, groupWord });
+    kpiGrid.appendChild(this.createKpiCard(t('stats.kpi.progress'), `${pct} %`, progressSub));
 
     const pace = computePaceMetrics(currentRun, totalTiles, groupsLeft);
-    const paceVal = pace.mergesPerMinute !== null ? `${pace.mergesPerMinute.toFixed(1)} / Min.` : '—';
+    const paceVal = pace.mergesPerMinute !== null ? t('stats.kpi.paceVal', { val: pace.mergesPerMinute.toFixed(1) }) : '—';
     const paceSub =
       pace.avgSecondsPerMerge !== null
-        ? `Ø ${pace.avgSecondsPerMerge.toFixed(1)} Sek. je Verbindung`
-        : 'Noch keine Verbindung';
-    kpiGrid.appendChild(this.createKpiCard('Tempo', paceVal, paceSub));
+        ? t('stats.kpi.paceSub', { sec: pace.avgSecondsPerMerge.toFixed(1) })
+        : t('stats.kpi.paceNone');
+    kpiGrid.appendChild(this.createKpiCard(t('stats.kpi.pace'), paceVal, paceSub));
 
     const bestVal = bestRun ? formatDuration(bestRun.elapsedMs) : '—';
     const bestSub = bestRun
       ? isNewBest
-        ? `Durchlauf #${bestRun.attempt} · Neu!`
-        : `Durchlauf #${bestRun.attempt}${allCompleted.length > 1 ? ` von ${allCompleted.length}` : ''}`
-      : 'Noch kein Abschluss';
+        ? t('stats.kpi.bestNew', { n: bestRun.attempt })
+        : allCompleted.length > 1
+          ? t('stats.kpi.bestOf', { n: bestRun.attempt, total: allCompleted.length })
+          : t('stats.kpi.bestSingle', { n: bestRun.attempt })
+      : t('stats.kpi.bestNone');
     kpiGrid.appendChild(
-      this.createKpiCard('Bestzeit (gleiche Teile)', bestVal, bestSub, isNewBest ? 'is-best' : '')
+      this.createKpiCard(t('stats.kpi.bestTime'), bestVal, bestSub, isNewBest ? 'is-best' : '')
     );
     container.appendChild(kpiGrid);
 
@@ -424,7 +440,7 @@ export class StatsModal {
     chartHeader.className = 'stats-chart-header';
     const chartTitle = document.createElement('span');
     chartTitle.className = 'stats-section-title';
-    chartTitle.textContent = 'Spielverlauf (Fortschritt über Zeit)';
+    chartTitle.textContent = t('stats.chart.title');
     chartHeader.appendChild(chartTitle);
 
     const compareRun =
@@ -457,14 +473,14 @@ export class StatsModal {
     } else {
       const placeholder = document.createElement('div');
       placeholder.className = 'stats-chart-empty';
-      placeholder.textContent = 'Sobald die ersten Teile einrasten, erscheint hier das Verlaufsdiagramm.';
+      placeholder.textContent = t('stats.chart.empty');
       chartCard.appendChild(placeholder);
     }
 
     if (currentRun.trackedFromProgress !== undefined && currentRun.trackedFromProgress < 1) {
       const note = document.createElement('div');
       note.className = 'stats-chart-note';
-      note.textContent = `Hinweis: Dieses Puzzle wurde ab ${Math.round(currentRun.trackedFromProgress * 100)} % Fortschritt aufgezeichnet.`;
+      note.textContent = t('stats.chart.note', { pct: Math.round(currentRun.trackedFromProgress * 100) });
       chartCard.appendChild(note);
     }
     container.appendChild(chartCard);
@@ -472,24 +488,24 @@ export class StatsModal {
     // Detail Metrics Grid
     const detailsTitle = document.createElement('div');
     detailsTitle.className = 'stats-section-title';
-    detailsTitle.textContent = 'Details zum aktuellen Durchlauf';
+    detailsTitle.textContent = t('stats.details.title');
     container.appendChild(detailsTitle);
 
     const detailsGrid = document.createElement('div');
     detailsGrid.className = 'stats-details-grid';
     const detailItems: [string, string][] = [
-      ['Verbindungen', `${pace.completedMerges} / ${pace.totalMerges}`],
-      ['Züge', String(currentRun.moves)],
-      ['Drehungen', String(currentRun.rotations)],
-      ['Box-Sortierungen', String(currentRun.boxMoves)],
-      ['Rückgängig', String(currentRun.undos)],
-      ['Sitzungen', String(currentRun.sessions)],
-      ['Gestartet am', formatDateTime(currentRun.startedAt)],
-      [isDone ? 'Gelöst am' : 'Zuletzt gespielt', formatDateTime(isDone ? currentRun.completedAt : meta.updatedAt)],
+      [t('stats.details.merges'), `${pace.completedMerges} / ${pace.totalMerges}`],
+      [t('stats.details.moves'), String(currentRun.moves)],
+      [t('stats.details.rotations'), String(currentRun.rotations)],
+      [t('stats.details.boxMoves'), String(currentRun.boxMoves)],
+      [t('stats.details.undos'), String(currentRun.undos)],
+      [t('stats.details.sessions'), String(currentRun.sessions)],
+      [t('stats.details.startedAt'), formatDateTime(currentRun.startedAt)],
+      [isDone ? t('stats.details.completedAt') : t('stats.details.lastPlayed'), formatDateTime(isDone ? currentRun.completedAt : meta.updatedAt)],
     ];
     const helpersText = formatHelpersText(currentRun);
     if (helpersText !== null) {
-      detailItems.push(['Hilfen', helpersText]);
+      detailItems.push([t('stats.details.helpers'), helpersText]);
     }
     for (const [k, v] of detailItems) {
       const row = document.createElement('div');
@@ -513,7 +529,7 @@ export class StatsModal {
     if (stats && (stats.completedRuns.length > 0 || (isDone && allCompleted.length > 0))) {
       const historyTitle = document.createElement('div');
       historyTitle.className = 'stats-section-title stats-section-spaced';
-      historyTitle.textContent = 'Bisherige Durchläufe (gleiche Teile)';
+      historyTitle.textContent = t('stats.history.title');
       container.appendChild(historyTitle);
 
       const tableWrap = document.createElement('div');
@@ -522,7 +538,15 @@ export class StatsModal {
       table.className = 'stats-table';
       const thead = document.createElement('thead');
       const headRow = document.createElement('tr');
-      for (const h of ['#', 'Abgeschlossen', 'Zeit', 'Züge', 'Drehungen', 'Rückgängig', '']) {
+      for (const h of [
+        '#',
+        t('stats.history.colCompleted'),
+        t('stats.history.colTime'),
+        t('stats.history.colMoves'),
+        t('stats.history.colRotations'),
+        t('stats.history.colUndos'),
+        '',
+      ]) {
         const th = document.createElement('th');
         th.textContent = h;
         headRow.appendChild(th);
@@ -554,11 +578,11 @@ export class StatsModal {
         if (isBest) {
           const b = document.createElement('span');
           b.className = 'stats-badge-best';
-          b.textContent = '🏆 Bestzeit';
+          b.textContent = t('stats.bestBadge');
           tdBadge.appendChild(b);
         } else if (r.trackedFromProgress !== undefined) {
           tdBadge.className = 'stats-td-muted';
-          tdBadge.textContent = 'Altstand';
+          tdBadge.textContent = t('stats.history.legacyTag');
         }
         tr.append(tdAttempt, tdDate, tdTime, tdMoves, tdRot, tdUndo, tdBadge);
         tbody.appendChild(tr);
@@ -578,14 +602,14 @@ export class StatsModal {
 
     const title = document.createElement('div');
     title.className = 'stats-section-title';
-    title.textContent = 'Stanzform & Form-Editor';
+    title.textContent = t('stats.cut.title');
     header.appendChild(title);
 
     if (this.callbacks.onInspectCutConfig) {
       const openBtn = document.createElement('button');
       openBtn.type = 'button';
       openBtn.className = 'btn btn-xs';
-      openBtn.textContent = 'Im Form-Editor öffnen';
+      openBtn.textContent = t('stats.cut.openBtn');
       openBtn.addEventListener('click', () => {
         this.close();
         this.callbacks.onInspectCutConfig?.(meta.title, cutConfig);
@@ -617,7 +641,7 @@ export class StatsModal {
 
     const loading = document.createElement('div');
     loading.className = 'stats-empty';
-    loading.textContent = 'Statistiken werden geladen…';
+    loading.textContent = t('stats.overview.loading');
     container.appendChild(loading);
 
     const puzzles = await this.repo.listPuzzles();
@@ -627,7 +651,7 @@ export class StatsModal {
     if (puzzles.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'stats-empty';
-      empty.textContent = 'Noch keine Puzzles in der Bibliothek vorhanden.';
+      empty.textContent = t('stats.overview.empty');
       container.appendChild(empty);
       return;
     }
@@ -637,13 +661,13 @@ export class StatsModal {
     kpiGrid.className = 'stats-kpi-grid';
     kpiGrid.append(
       this.createKpiCard(
-        'Puzzles gesamt',
+        t('stats.overview.kpiTotal'),
         String(overview.totalPuzzles),
-        `${overview.completedPuzzles} gelöst · ${overview.activePuzzles} in Arbeit`
+        t('stats.overview.kpiTotalSub', { done: overview.completedPuzzles, active: overview.activePuzzles })
       ),
-      this.createKpiCard('Durchläufe gelöst', String(overview.totalCompletedRuns), 'Inkl. Wiederholungen'),
-      this.createKpiCard('Gesamte Spielzeit', formatDuration(overview.totalElapsedMs), formatDurationLong(overview.totalElapsedMs)),
-      this.createKpiCard('Gelöste Teile', String(overview.totalTilesSolved), 'Über alle abgeschlossenen Läufe')
+      this.createKpiCard(t('stats.overview.kpiRuns'), String(overview.totalCompletedRuns), t('stats.overview.kpiRunsSub')),
+      this.createKpiCard(t('stats.overview.kpiTime'), formatDuration(overview.totalElapsedMs), formatDurationLong(overview.totalElapsedMs)),
+      this.createKpiCard(t('stats.overview.kpiTiles'), String(overview.totalTilesSolved), t('stats.overview.kpiTilesSub'))
     );
     container.appendChild(kpiGrid);
 
@@ -653,7 +677,14 @@ export class StatsModal {
     table.className = 'stats-table';
     const thead = document.createElement('thead');
     const headRow = document.createElement('tr');
-    for (const h of ['Puzzle', 'Teile', 'Status', 'Zeit / Bestzeit', 'Läufe', 'Aktionen']) {
+    for (const h of [
+      t('stats.overview.colPuzzle'),
+      t('stats.overview.colPieces'),
+      t('stats.overview.colStatus'),
+      t('stats.overview.colTime'),
+      t('stats.overview.colRuns'),
+      t('stats.overview.colActions'),
+    ]) {
       const th = document.createElement('th');
       th.textContent = h;
       headRow.appendChild(th);
@@ -679,7 +710,7 @@ export class StatsModal {
       const isDone = p.groupsLeft <= 1;
       const badge = document.createElement('span');
       badge.className = `stats-status-pill ${isDone ? 'done' : 'active'}`;
-      badge.textContent = isDone ? 'Fertig ✓' : `${Math.round(p.progress * 100)} %`;
+      badge.textContent = isDone ? t('toolbar.statusDone') : `${Math.round(p.progress * 100)} %`;
       tdStatus.appendChild(badge);
 
       const tdTime = document.createElement('td');
@@ -703,7 +734,7 @@ export class StatsModal {
       const btnOpen = document.createElement('button');
       btnOpen.type = 'button';
       btnOpen.className = 'btn btn-xs';
-      btnOpen.textContent = p.id === currentId ? 'Aktiv' : 'Öffnen';
+      btnOpen.textContent = p.id === currentId ? t('common.active') : t('common.open');
       btnOpen.disabled = p.id === currentId;
       btnOpen.addEventListener('click', async () => {
         this.close();
@@ -714,7 +745,7 @@ export class StatsModal {
       btnReplay.type = 'button';
       btnReplay.className = 'btn btn-xs';
       btnReplay.textContent = '↻';
-      btnReplay.title = 'Mit exakt den gleichen Teilen noch einmal spielen';
+      btnReplay.title = t('lib.replayTitle');
       btnReplay.addEventListener('click', () => {
         this.close();
         this.callbacks.onReplayPuzzle(p.id);

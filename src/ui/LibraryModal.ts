@@ -1,5 +1,6 @@
 import { formatCutConfigSummary, PuzzleCutConfig } from '../core/PuzzleCutConfig';
 import { formatDuration, getAllCompletedRuns, getBestCompletedRun } from '../core/PuzzleStats';
+import { getLocale, t } from '../i18n';
 import { evaluateImageSuitability } from '../images/ImageSource';
 import { formatBytes, formatRelativeTime } from '../storage/ImageUtils';
 import { PuzzleRepository } from '../storage/PuzzleRepository';
@@ -41,6 +42,7 @@ export class LibraryModal {
   private readonly imagesGrid = document.getElementById('lib-images-grid')!;
   private readonly importInput = document.getElementById('file-import-puzzle') as HTMLInputElement;
 
+  private activeTab: LibraryTab = 'puzzles';
   private allPuzzles: StoredPuzzleListItem[] = [];
   private activeObjectUrls: string[] = [];
 
@@ -110,7 +112,18 @@ export class LibraryModal {
     });
   }
 
+  public refreshLocale(): void {
+    if (!this.isOpen()) return;
+    void this.refreshStorageEstimate();
+    if (this.activeTab === 'puzzles') {
+      this.renderPuzzlesFiltered();
+    } else {
+      void this.loadImages();
+    }
+  }
+
   private switchTab(tab: LibraryTab): void {
+    this.activeTab = tab;
     for (const btn of this.tabButtons) {
       btn.classList.toggle('active', btn.dataset.tab === tab);
     }
@@ -128,11 +141,13 @@ export class LibraryModal {
   private async refreshStorageEstimate(): Promise<void> {
     const est = await this.repo.getStorageEstimate();
     if (!est) {
-      this.storageInfoEl.textContent = 'Browser-Speicher aktiv';
+      this.storageInfoEl.textContent = t('lib.storageActive');
       return;
     }
-    this.storageInfoEl.textContent = `Speicher: ${formatBytes(est.usage)}`;
-    this.storageInfoEl.title = `Genutzt: ${formatBytes(est.usage)} von ca. ${formatBytes(est.quota)} (lokal im Browser gespeichert)`;
+    const usage = formatBytes(est.usage);
+    const quota = formatBytes(est.quota);
+    this.storageInfoEl.textContent = t('lib.storageUsed', { usage });
+    this.storageInfoEl.title = t('lib.storageTooltip', { usage, quota });
   }
 
   private async loadPuzzles(): Promise<void> {
@@ -164,7 +179,7 @@ export class LibraryModal {
     });
 
     list = list.toSorted((a, b) => {
-      if (sort === 'name') return a.title.localeCompare(b.title, 'de', { sensitivity: 'base' });
+      if (sort === 'name') return a.title.localeCompare(b.title, getLocale(), { sensitivity: 'base' });
       if (sort === 'progress') return b.progress - a.progress;
       return b.updatedAt - a.updatedAt;
     });
@@ -174,8 +189,8 @@ export class LibraryModal {
       empty.className = 'library-empty';
       empty.textContent =
         this.allPuzzles.length === 0
-          ? 'Noch keine Puzzles gespeichert. Erstelle ein neues Puzzle oder importiere eine .jgw / .jgwz Datei.'
-          : 'Keine Puzzles entsprechen dem aktuellen Filter.';
+          ? t('lib.emptyPuzzles')
+          : t('lib.emptyFilter');
       this.puzzlesGrid.appendChild(empty);
       return;
     }
@@ -207,13 +222,13 @@ export class LibraryModal {
       const isDone = item.groupsLeft <= 1;
       const statusBadge = document.createElement('span');
       statusBadge.className = `status-badge ${isDone ? 'done' : 'active'}`;
-      statusBadge.textContent = isDone ? 'Fertig ✓' : `${pct}%`;
+      statusBadge.textContent = isDone ? t('lib.badgeDone') : `${pct}%`;
       thumbWrap.appendChild(statusBadge);
 
       if (item.id === activeId) {
         const activeTag = document.createElement('span');
         activeTag.className = 'active-badge';
-        activeTag.textContent = 'Geöffnet';
+        activeTag.textContent = t('lib.badgeOpen');
         thumbWrap.appendChild(activeTag);
       }
 
@@ -227,9 +242,10 @@ export class LibraryModal {
 
       const subEl = document.createElement('div');
       subEl.className = 'puzzle-card-sub';
+      const totalLabel = item.totalTiles === 1 ? t('count.pieceOne') : t('count.pieceMany', { n: item.totalTiles });
       const pieceLabel = item.nx * item.ny === item.totalTiles
-        ? `${item.nx}×${item.ny} (${item.totalTiles} Teile)`
-        : `${item.totalTiles} Teile`;
+        ? `${item.nx}×${item.ny} (${totalLabel})`
+        : totalLabel;
       const bestRun = getBestCompletedRun(item.stats);
       const completedCount = item.stats ? getAllCompletedRuns(item.stats).length : (isDone ? 1 : 0);
       const timePart = isDone
@@ -254,7 +270,7 @@ export class LibraryModal {
       const btnPlay = document.createElement('button');
       btnPlay.type = 'button';
       btnPlay.className = 'btn btn-primary btn-xs';
-      btnPlay.textContent = item.id === activeId ? 'Aktiv' : 'Spielen';
+      btnPlay.textContent = item.id === activeId ? t('common.active') : t('common.play');
       btnPlay.addEventListener('click', async () => {
         this.close();
         await this.callbacks.onOpenPuzzle(item.id);
@@ -264,7 +280,7 @@ export class LibraryModal {
       btnReplaySame.type = 'button';
       btnReplaySame.className = 'btn btn-xs';
       btnReplaySame.textContent = '↻';
-      btnReplaySame.title = 'Mit exakt den gleichen Teilen noch einmal spielen';
+      btnReplaySame.title = t('lib.replayTitle');
       btnReplaySame.addEventListener('click', () => {
         this.close();
         this.callbacks.onReplaySamePieces(item.id);
@@ -273,8 +289,8 @@ export class LibraryModal {
       const btnRestart = document.createElement('button');
       btnRestart.type = 'button';
       btnRestart.className = 'btn btn-xs';
-      btnRestart.textContent = 'Neu';
-      btnRestart.title = 'Gleiches Bild mit neuer Teilezahl / Stanzform starten';
+      btnRestart.textContent = t('common.new');
+      btnRestart.title = t('lib.restartTitle');
       btnRestart.addEventListener('click', async () => {
         const img = await this.repo.getImage(item.imageId);
         if (img) {
@@ -287,14 +303,14 @@ export class LibraryModal {
       btnRename.type = 'button';
       btnRename.className = 'btn btn-xs';
       btnRename.textContent = '✎';
-      btnRename.title = 'Umbenennen';
+      btnRename.title = t('common.rename');
       btnRename.addEventListener('click', async () => {
         const next = await appDialog.prompt({
-          title: 'Puzzle umbenennen',
-          message: 'Neuer Name für das Puzzle:',
+          title: t('lib.renameTitle'),
+          message: t('lib.renameMessage'),
           defaultValue: item.title,
-          placeholder: 'Puzzle-Name',
-          confirmLabel: 'Umbenennen',
+          placeholder: t('lib.renamePlaceholder'),
+          confirmLabel: t('common.rename'),
         });
         if (next && next.trim() && next.trim() !== item.title) {
           await this.repo.renamePuzzle(item.id, next.trim());
@@ -307,7 +323,7 @@ export class LibraryModal {
       btnExport.type = 'button';
       btnExport.className = 'btn btn-xs';
       btnExport.textContent = '↓';
-      btnExport.title = 'Als portables .jgwz-Paket exportieren';
+      btnExport.title = t('lib.exportTitle');
       btnExport.addEventListener('click', () => {
         void this.callbacks.onExportPuzzle(item.id);
       });
@@ -316,12 +332,12 @@ export class LibraryModal {
       btnDelete.type = 'button';
       btnDelete.className = 'btn btn-xs btn-danger';
       btnDelete.textContent = '🗑';
-      btnDelete.title = 'Puzzle löschen';
+      btnDelete.title = t('lib.deletePuzzleTitle');
       btnDelete.addEventListener('click', async () => {
         const confirmed = await appDialog.confirm({
-          title: 'Puzzle löschen',
-          message: `Puzzle „${item.title}“ wirklich aus der Bibliothek löschen?`,
-          confirmLabel: 'Löschen',
+          title: t('lib.deletePuzzleTitle'),
+          message: t('lib.deletePuzzleMsg', { title: item.title }),
+          confirmLabel: t('common.delete'),
           danger: true,
         });
         if (!confirmed) return;
@@ -340,7 +356,7 @@ export class LibraryModal {
         cutBtn.type = 'button';
         cutBtn.className = 'puzzle-card-cut';
         cutBtn.textContent = `🧩 ${cutSummary}`;
-        cutBtn.title = `${cutSummary}\nKlicken, um die genauen Einstellungen im Form-Editor anzuzeigen`;
+        cutBtn.title = t('lib.cutConfigTitle', { summary: cutSummary });
         cutBtn.addEventListener('click', () => {
           this.close();
           this.callbacks.onInspectCutConfig?.(item.title, cutConfig);
@@ -361,7 +377,7 @@ export class LibraryModal {
     if (images.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'library-empty';
-      empty.textContent = 'Noch keine Bilder gespeichert. Lade eigene Bilder oder lizenzfreie Bilder über „Neu…“.';
+      empty.textContent = t('lib.emptyImages');
       this.imagesGrid.appendChild(empty);
       return;
     }
@@ -399,7 +415,12 @@ export class LibraryModal {
 
     const sub = document.createElement('div');
     sub.className = 'puzzle-card-sub';
-    sub.textContent = `${imgSum.width}×${imgSum.height} px · ${formatBytes(imgSum.byteSize)} · ${imgSum.puzzleCount} Puzzle(s)`;
+    sub.textContent = t('lib.imageMeta', {
+      w: imgSum.width,
+      h: imgSum.height,
+      size: formatBytes(imgSum.byteSize),
+      count: imgSum.puzzleCount,
+    });
 
     const attrLine = document.createElement('div');
     attrLine.className = 'puzzle-card-attr';
@@ -415,7 +436,7 @@ export class LibraryModal {
     const btnUse = document.createElement('button');
     btnUse.type = 'button';
     btnUse.className = 'btn btn-primary btn-xs';
-    btnUse.textContent = 'Neues Puzzle';
+    btnUse.textContent = t('lib.imageUseBtn');
     btnUse.addEventListener('click', async () => {
       const full = await this.repo.getImage(imgSum.id);
       if (full) {
@@ -427,16 +448,16 @@ export class LibraryModal {
     const btnDel = document.createElement('button');
     btnDel.type = 'button';
     btnDel.className = 'btn btn-xs btn-danger';
-    btnDel.textContent = 'Löschen';
+    btnDel.textContent = t('common.delete');
     btnDel.addEventListener('click', async () => {
       const msg =
         imgSum.puzzleCount > 0
-          ? `Dieses Bild wird von ${imgSum.puzzleCount} Puzzle(s) verwendet. Bild inkl. dieser Puzzles löschen?`
-          : `Bild „${title.textContent}“ aus dem Browser-Speicher löschen?`;
+          ? t('lib.deleteImageMsgUsed', { count: imgSum.puzzleCount })
+          : t('lib.deleteImageMsg', { title: title.textContent ?? '' });
       const confirmed = await appDialog.confirm({
-        title: 'Bild löschen',
+        title: t('lib.deleteImageTitle'),
         message: msg,
-        confirmLabel: 'Löschen',
+        confirmLabel: t('common.delete'),
         danger: true,
       });
       if (!confirmed) return;

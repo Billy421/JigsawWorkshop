@@ -1,4 +1,5 @@
 import { Settings } from '../core/Settings';
+import { getLocale, setLocale } from '../i18n';
 import { computeAnchoredPopoverPosition } from './PopoverPosition';
 
 export interface DisplayPopoverCallbacks {
@@ -22,6 +23,8 @@ export class DisplayPopover {
   private readonly chkBoxNames = document.getElementById('chk-boxnames') as HTMLInputElement;
   private readonly chkVignette = document.getElementById('chk-bg-vignette') as HTMLInputElement;
   private readonly chkAuto = document.getElementById('chk-bg-autocontrast') as HTMLInputElement;
+  private readonly btnLangDe = document.getElementById('btn-lang-de') as HTMLButtonElement | null;
+  private readonly btnLangEn = document.getElementById('btn-lang-en') as HTMLButtonElement | null;
   private readonly btnBoxes = document.getElementById('btn-display-boxes') as HTMLButtonElement;
   private readonly btnReset = document.getElementById('btn-display-reset') as HTMLButtonElement;
 
@@ -65,6 +68,16 @@ export class DisplayPopover {
     this.chkBoxNames.checked = settings.showBoxNames;
     this.chkVignette.checked = settings.backgroundVignette;
     this.chkAuto.checked = settings.autoContrastBackground;
+
+    const locale = getLocale();
+    if (this.btnLangDe) {
+      this.btnLangDe.classList.toggle('active', locale === 'de');
+      this.btnLangDe.setAttribute('aria-pressed', String(locale === 'de'));
+    }
+    if (this.btnLangEn) {
+      this.btnLangEn.classList.toggle('active', locale === 'en');
+      this.btnLangEn.setAttribute('aria-pressed', String(locale === 'en'));
+    }
 
     this.btnReset.disabled =
       settings.showCutLines &&
@@ -152,6 +165,18 @@ export class DisplayPopover {
 
     this.chkAuto.addEventListener('change', () => {
       Settings.instance.autoContrastBackground = this.chkAuto.checked;
+      this.refresh();
+    });
+
+    this.btnLangDe?.addEventListener('click', () => {
+      Settings.instance.language = 'de';
+      setLocale('de');
+      this.refresh();
+    });
+
+    this.btnLangEn?.addEventListener('click', () => {
+      Settings.instance.language = 'en';
+      setLocale('en');
       this.refresh();
     });
 

@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { calculateProgress } from '../storage/ImageUtils';
 
 export interface ProgressSample {
@@ -295,11 +296,11 @@ export function getProgressChartLegendLabels(
   );
   return {
     currentLabel: currentIsBest
-      ? `Durchlauf #${currentRun.attempt} (Bestzeit)`
-      : `Durchlauf #${currentRun.attempt}`,
+      ? t('stats.attemptBest', { n: currentRun.attempt })
+      : t('stats.attempt', { n: currentRun.attempt }),
     compareLabel: currentIsBest
-      ? `Vorherige Bestzeit (#${compareRun.attempt})`
-      : `Bestzeit (#${compareRun.attempt})`,
+      ? t('stats.comparePrevBest', { n: compareRun.attempt })
+      : t('stats.compareBest', { n: compareRun.attempt }),
   };
 }
 
@@ -381,14 +382,16 @@ export function formatDuration(ms: number): string {
 export function formatDurationLong(ms: number): string {
   const safeMs = Number.isFinite(ms) && ms > 0 ? ms : 0;
   const totalSec = Math.floor(safeMs / 1000);
-  if (totalSec < 60) return `${totalSec} Sek.`;
+  if (totalSec < 60) return t('stats.dur.sec', { s: totalSec });
   const h = Math.floor(totalSec / 3600);
   const m = Math.floor((totalSec % 3600) / 60);
   const s = totalSec % 60;
   if (h > 0) {
-    return s > 0 && h < 10 ? `${h} Std. ${m} Min. ${s} Sek.` : `${h} Std. ${m} Min.`;
+    return s > 0 && h < 10
+      ? t('stats.dur.hrMinSec', { h, m, s })
+      : t('stats.dur.hrMin', { h, m });
   }
-  return s > 0 ? `${m} Min. ${s} Sek.` : `${m} Min.`;
+  return s > 0 ? t('stats.dur.minSec', { m, s }) : t('stats.dur.min', { m });
 }
 
 export interface StatusTimerDisplay {
@@ -405,14 +408,12 @@ export function getStatusTimerDisplay(
   if (isDone) {
     return {
       text: `✓ ${formatted}`,
-      title: 'Lösungszeit – klicken für Spielstatistik',
+      title: t('stats.timer.doneTitle'),
     };
   }
   return {
     text: formatted,
-    title: isRunning
-      ? 'Aktive Spielzeit – klicken für Spielstatistik'
-      : 'Spielzeit pausiert – klicken für Spielstatistik',
+    title: isRunning ? t('stats.timer.runningTitle') : t('stats.timer.pausedTitle'),
   };
 }
 

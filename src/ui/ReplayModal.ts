@@ -1,5 +1,6 @@
 import { PuzzleStats } from '../core/PuzzleStats';
 import { Settings } from '../core/Settings';
+import { t } from '../i18n';
 
 export interface ReplayOptions {
   moveToGrid: boolean;
@@ -49,12 +50,27 @@ export class ReplayModal {
     this.chkRotate.checked = Settings.instance.rotateTiles;
     this.chkCopy.checked = false;
 
-    const isDone = target.groupsLeft <= 1;
-    const pct = Math.round(target.progress * 100);
-    this.summaryEl.textContent = `${target.title} · ${target.totalTiles} Teile · ${isDone ? 'Fertig ✓' : `${pct} % gelöst`}`;
+    this.renderSummary();
     this.updateNotice();
     this.modal.classList.remove('hidden');
     this.callbacks.onVisibilityChanged?.();
+  }
+
+  public refreshLocale(): void {
+    if (!this.isOpen() || !this.target) return;
+    this.renderSummary();
+    this.updateNotice();
+  }
+
+  private renderSummary(): void {
+    if (!this.target) return;
+    const isDone = this.target.groupsLeft <= 1;
+    const pct = Math.round(this.target.progress * 100);
+    this.summaryEl.textContent = t('replay.summary', {
+      title: this.target.title,
+      tiles: this.target.totalTiles,
+      status: isDone ? t('toolbar.statusDone') : t('replay.statusSolved', { pct }),
+    });
   }
 
   public close(): void {
@@ -75,20 +91,16 @@ export class ReplayModal {
     this.noticeEl.classList.remove('is-warning', 'is-info');
     if (asCopy) {
       this.noticeEl.classList.add('is-info');
-      this.noticeEl.textContent =
-        'Es wird ein neuer Eintrag mit exakt denselben Stanzteilen in deiner Bibliothek angelegt. Der aktuelle Spielstand bleibt unverändert.';
+      this.noticeEl.textContent = t('replay.noticeCopy');
     } else if (!isDone && pct > 0) {
       this.noticeEl.classList.add('is-warning');
-      this.noticeEl.textContent =
-        `Dein aktueller Fortschritt (${pct} %) wird zurückgesetzt und alle Teile werden neu gemischt. Aktiviere „Als neue Kopie speichern“, wenn du den Stand behalten möchtest.`;
+      this.noticeEl.textContent = t('replay.noticeActive', { pct });
     } else if (isDone) {
       this.noticeEl.classList.add('is-info');
-      this.noticeEl.textContent =
-        'Der abgeschlossene Durchlauf und deine Bestzeit bleiben in der Statistik gespeichert. Alle exakt gleichen Teile werden neu gemischt.';
+      this.noticeEl.textContent = t('replay.noticeDone');
     } else {
       this.noticeEl.classList.add('is-info');
-      this.noticeEl.textContent =
-        'Alle exakt gleichen Stanzteile werden getrennt, aus den Boxen genommen und neu gemischt.';
+      this.noticeEl.textContent = t('replay.noticeFresh');
     }
   }
 

@@ -1,10 +1,12 @@
 import {
   BACKGROUND_PRESETS,
-  getBackgroundPreset,
+  getBackgroundPresetDescription,
+  getBackgroundPresetLabel,
   recommendBackgroundPresetForImage,
 } from '../core/Background';
 import { Settings } from '../core/Settings';
 import { colorToHex, hexToColor } from '../core/types';
+import { t } from '../i18n';
 import { computeAnchoredPopoverPosition } from './PopoverPosition';
 
 export interface BackgroundPopoverCallbacks {
@@ -45,6 +47,11 @@ export class BackgroundPopover {
     this.btn.setAttribute('aria-expanded', 'false');
   }
 
+  public refreshLocale(): void {
+    if (this.hintEl) this.hintEl.textContent = '';
+    this.refresh();
+  }
+
   public isOpen(): boolean {
     return !this.popover.classList.contains('hidden');
   }
@@ -60,7 +67,7 @@ export class BackgroundPopover {
       const card = document.createElement('button');
       card.type = 'button';
       card.className = 'bg-preset-card' + (preset.id === activeId ? ' active' : '');
-      card.title = preset.description;
+      card.title = getBackgroundPresetDescription(preset.id);
 
       const swatch = document.createElement('span');
       swatch.className = 'bg-preset-swatch';
@@ -69,7 +76,7 @@ export class BackgroundPopover {
 
       const label = document.createElement('span');
       label.className = 'bg-preset-name';
-      label.textContent = preset.label;
+      label.textContent = getBackgroundPresetLabel(preset.id);
 
       card.append(swatch, label);
       card.addEventListener('click', () => {
@@ -119,10 +126,12 @@ export class BackgroundPopover {
       if (!image) return;
       const { presetId, stats } = recommendBackgroundPresetForImage(image);
       Settings.instance.backgroundPreset = presetId;
-      const preset = getBackgroundPreset(presetId);
       if (this.hintEl) {
         const lumaPct = Math.round(stats.meanLuminance * 100);
-        this.hintEl.textContent = `Bildhelligkeit ${lumaPct} % → ${preset.label} gewählt`;
+        this.hintEl.textContent = t('bg.autoHint', {
+          pct: lumaPct,
+          preset: getBackgroundPresetLabel(presetId),
+        });
       }
       this.refresh();
       this.callbacks.onChanged(true);

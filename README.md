@@ -2,7 +2,7 @@
 
 A client-side **TypeScript + WebGL 2** jigsaw puzzle web application that runs completely locally in your browser — no backend or account required.
 
-> **Note:** The application UI and built-in online help (`F1` or `?`) are currently in **German**.
+> **Languages:** The UI and built-in online help (`F1` or `?`) are available in **English and German** (detected automatically from your browser language, switchable anytime in **Display → Language**, or via `?lang=en` / `?lang=de`).
 
 ---
 
@@ -74,6 +74,7 @@ Optional query parameters can be appended to the URL (and combined, e.g. `?cheat
 
 | Parameter | Description |
 | --- | --- |
+| `?lang=en` / `?lang=de` | Overrides the interface and online-help language for the current session (without overwriting your saved preference). |
 | `?cheat` | Enables helper tools in the toolbar (hint, sort edges to box 9, unrotate, shape editor, colors, background image overlay, neighbor connections). |
 | `?perf` | Shows a compact performance overlay (FPS, CPU frame time, draw calls) in the bottom-right corner. |
 | `?debug` | Enables the debug popover with individual overlay toggles (bounding circles, polygon/clip/grid bounds, box free rectangles) and wireframe modes for tiles, die-cut bevels, and cut edges. |

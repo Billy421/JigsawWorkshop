@@ -1,6 +1,7 @@
 import { sanitizeBoxNames } from '../core/Box';
 import { PuzzleCutConfig, sanitizePuzzleCutConfig } from '../core/PuzzleCutConfig';
 import { PuzzleStats, sanitizePuzzleStats } from '../core/PuzzleStats';
+import { t } from '../i18n';
 import { extensionForMime, sanitizeFileName } from './ImageUtils';
 import { createZip, parseZip } from './SimpleZip';
 import { BoxNamesMap, ImageAttribution, PuzzleBackgroundConfig, StoredPuzzleMeta, ViewMatrixTuple } from './types';
@@ -141,21 +142,21 @@ export async function importPuzzleBundle(input: ArrayBuffer | Uint8Array): Promi
   const manifestBytes = entries.get('manifest.json');
   const jgwEntry = entries.get('puzzle.jgw');
   if (!manifestBytes || !jgwEntry) {
-    throw new Error('Ungültiges .jgwz-Paket: manifest.json oder puzzle.jgw fehlt.');
+    throw new Error(t('error.jgwzMissingFiles'));
   }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(new TextDecoder().decode(manifestBytes));
   } catch {
-    throw new Error('Ungültige manifest.json im .jgwz-Paket.');
+    throw new Error(t('error.jgwzBadManifest'));
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('Ungültige manifest.json im .jgwz-Paket.');
+    throw new Error(t('error.jgwzBadManifest'));
   }
   const raw = parsed as Record<string, unknown>;
   if (raw.formatVersion !== 1) {
-    throw new Error(`Nicht unterstützte .jgwz-Formatversion: ${String(raw.formatVersion)}`);
+    throw new Error(t('error.jgwzBadVersion', { version: String(raw.formatVersion) }));
   }
   if (
     typeof raw.title !== 'string' ||
@@ -163,7 +164,7 @@ export async function importPuzzleBundle(input: ArrayBuffer | Uint8Array): Promi
     typeof raw.ny !== 'number' || !Number.isFinite(raw.ny) ||
     typeof raw.groupsLeft !== 'number' || !Number.isFinite(raw.groupsLeft)
   ) {
-    throw new Error('Ungültige manifest.json im .jgwz-Paket: Pflichtfelder fehlen oder sind fehlerhaft.');
+    throw new Error(t('error.jgwzMissingFields'));
   }
 
   const rawViewMatrix = raw.viewMatrix;
@@ -213,7 +214,7 @@ export async function importPuzzleBundle(input: ArrayBuffer | Uint8Array): Promi
   }
 
   if (!imageEntry) {
-    throw new Error('Ungültiges .jgwz-Paket: Keine Bilddatei enthalten.');
+    throw new Error(t('error.jgwzNoImage'));
   }
 
   const manifestMime = typeof raw.imageMimeType === 'string' ? raw.imageMimeType.toLowerCase() : '';

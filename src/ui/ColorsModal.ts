@@ -1,6 +1,7 @@
 import { DEFAULT_BOX_COUNT, getBoxLabel, MAX_BOX_NAME_LENGTH } from '../core/Box';
 import { Settings } from '../core/Settings';
 import { Color, colorToHex, hexToColor, isLightColor } from '../core/types';
+import { t } from '../i18n';
 
 export interface ColorsModalCallbacks {
   onChanged: (dirty?: boolean) => void;
@@ -36,6 +37,17 @@ export class ColorsModal {
   }
 
   public open(): void {
+    this.renderBody();
+    this.modal.classList.remove('hidden');
+    this.callbacks.onVisibilityChanged?.();
+  }
+
+  public refreshLocale(): void {
+    if (!this.isOpen()) return;
+    this.renderBody();
+  }
+
+  private renderBody(): void {
     this.body.replaceChildren();
 
     const addColorRow = (label: string, get: () => Color, set: (c: Color) => void) => {
@@ -69,7 +81,7 @@ export class ColorsModal {
     };
 
     if (this.callbacks.isCheatMode?.()) {
-      addColorRow('Hintergrund / Bild-Deckkraft', () => Settings.instance.backColor, (c) => {
+      addColorRow(t('colors.backOpacity'), () => Settings.instance.backColor, (c) => {
         const prev = Settings.instance.backColor;
         const rgbChanged = c.r !== prev.r || c.g !== prev.g || c.b !== prev.b;
         Settings.instance.backColor = c;
@@ -84,7 +96,7 @@ export class ColorsModal {
     if (!hasPuzzle) {
       const hint = document.createElement('div');
       hint.className = 'colors-hint';
-      hint.textContent = 'Box-Namen und Zusatzboxen können bearbeitet werden, sobald ein Puzzle geladen ist.';
+      hint.textContent = t('colors.noPuzzleHint');
       this.body.appendChild(hint);
     }
 
@@ -109,9 +121,9 @@ export class ColorsModal {
         nameInp.type = 'text';
         nameInp.className = 'text-input box-name-input';
         nameInp.maxLength = MAX_BOX_NAME_LENGTH;
-        nameInp.placeholder = `Box ${label} (Name optional)…`;
+        nameInp.placeholder = t('colors.boxNamePlaceholder', { label });
         nameInp.value = this.callbacks.getBoxName?.(idx) ?? '';
-        nameInp.setAttribute('aria-label', `Name für Box ${label}`);
+        nameInp.setAttribute('aria-label', t('colors.boxNameAria', { label }));
         nameInp.addEventListener('input', () => {
           this.callbacks.setBoxName?.(idx, nameInp.value);
           this.callbacks.onChanged(true);
@@ -119,7 +131,7 @@ export class ColorsModal {
         nameWrap.appendChild(nameInp);
       } else {
         const span = document.createElement('span');
-        span.textContent = `Box ${label}`;
+        span.textContent = t('box.label', { label });
         nameWrap.appendChild(span);
       }
 
@@ -129,14 +141,14 @@ export class ColorsModal {
       const colorInp = document.createElement('input');
       colorInp.type = 'color';
       colorInp.value = colorToHex(currentColor);
-      colorInp.title = `Farbe für Box ${label}`;
+      colorInp.title = t('colors.boxColorTitle', { label });
 
       const alphaInp = document.createElement('input');
       alphaInp.type = 'range';
       alphaInp.min = '0';
       alphaInp.max = '255';
       alphaInp.value = String(currentColor.a);
-      alphaInp.title = 'Deckkraft der Box-Fläche';
+      alphaInp.title = t('colors.boxAlphaTitle');
 
       const updateColor = () => {
         const next = hexToColor(colorInp.value, parseInt(alphaInp.value, 10));
@@ -157,14 +169,14 @@ export class ColorsModal {
         removeBtn.textContent = '×';
         if (groupCount > 0) {
           removeBtn.disabled = true;
-          removeBtn.title = 'Box enthält noch Teile – zuerst leeren';
+          removeBtn.title = t('colors.removeDisabledTitle');
         } else {
-          removeBtn.title = `Leere Zusatzbox ${label} entfernen`;
+          removeBtn.title = t('colors.removeTitle', { label });
         }
         removeBtn.setAttribute('aria-label', removeBtn.title);
         removeBtn.addEventListener('click', () => {
           if (this.callbacks.removeExtraBox?.(idx)) {
-            this.open();
+            this.renderBody();
           }
         });
         inputs.appendChild(removeBtn);
@@ -178,13 +190,10 @@ export class ColorsModal {
     if (resetBtn) {
       resetBtn.onclick = () => {
         Settings.instance.resetBoxColors();
-        this.open();
+        this.renderBody();
         this.callbacks.onChanged(false);
       };
     }
-
-    this.modal.classList.remove('hidden');
-    this.callbacks.onVisibilityChanged?.();
   }
 
   public close(): void {

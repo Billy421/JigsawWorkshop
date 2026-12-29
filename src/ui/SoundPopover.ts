@@ -1,5 +1,6 @@
 import { Settings } from '../core/Settings';
 import { ClickSoundStyle, Sound } from '../core/Sound';
+import { t } from '../i18n';
 import { computeAnchoredPopoverPosition } from './PopoverPosition';
 
 export interface SoundPopoverCallbacks {
@@ -63,14 +64,14 @@ export class SoundPopover {
 
     this.btnMute.setAttribute('aria-pressed', String(isMuted));
     this.btnMute.title = isMuted
-      ? 'Klickton beim Zusammenfügen einschalten'
-      : 'Klickton beim Zusammenfügen stummschalten';
+      ? t('sound.unmuteTooltip')
+      : t('sound.muteTooltip');
 
-    if (this.labelEl) this.labelEl.textContent = isMuted ? 'Aus' : `${effPct} %`;
+    if (this.labelEl) this.labelEl.textContent = isMuted ? t('common.off') : `${effPct} %`;
     this.chkEnabled.checked = !isMuted;
     this.slider.value = String(settings.clickMuted ? savedPct : effPct);
     this.slider.classList.toggle('is-muted', isMuted);
-    if (this.pctEl) this.pctEl.textContent = isMuted ? 'Aus' : `${effPct} %`;
+    if (this.pctEl) this.pctEl.textContent = isMuted ? t('common.off') : `${effPct} %`;
     this.btnTest.disabled = isMuted;
   }
 

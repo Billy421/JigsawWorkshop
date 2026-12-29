@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { sanitizeFileName } from '../storage/ImageUtils';
 import { ImageAttribution } from '../storage/types';
 import { getApiKey } from './ApiKeyStore';
@@ -200,7 +201,7 @@ export function parsePixabayResponse(
     if (!matchesOrientation(asset.originalWidth, asset.originalHeight, orientation)) continue;
     if (!matchesMinPieces(asset.originalWidth, asset.originalHeight, minPieces)) continue;
 
-    const rawTitle = hit.tags?.trim() || `Pixabay Bild ${hit.id}`;
+    const rawTitle = hit.tags?.trim() || t('src.pixabay.fallbackTitle', { id: hit.id });
     const title = rawTitle.length > 90 ? rawTitle.slice(0, 87).trimEnd() + '…' : rawTitle;
     const fileName = sanitizeFileName(`${title}.jpg`, `pixabay-${hit.id}.jpg`);
     const hasLargerOriginal =
@@ -213,7 +214,7 @@ export function parsePixabayResponse(
       authorUrl: hit.user
         ? `https://pixabay.com/users/${encodeURIComponent(hit.user)}-${hit.user_id}/`
         : undefined,
-      license: 'Pixabay-Lizenz (Frei)',
+      license: t('src.pixabay.license'),
       sourceUrl: hit.pageURL,
       ...(hasLargerOriginal
         ? { originalWidth: asset.originalWidth, originalHeight: asset.originalHeight }
@@ -256,12 +257,47 @@ export function parsePixabayResponse(
 
 export class PixabaySource implements ImageSource {
   public readonly id = 'pixabay' as const;
-  public readonly name = 'Pixabay';
-  public readonly topics = PIXABAY_PRESET_TOPICS;
-  public readonly featuredToggleLabel = 'Nur Editor’s Choice';
-  public readonly searchPlaceholder = 'Suchbegriff (z. B. mountains, flowers, ocean, castle)…';
-  public readonly apiKeyHelp = PIXABAY_API_KEY_HELP;
-  public readonly attributionNotice = PIXABAY_ATTRIBUTION_NOTICE;
+  public get name(): string {
+    return t('src.pixabay.name');
+  }
+  public get topics(): readonly ImageTopicPreset[] {
+    return [
+      { label: t('src.pixabay.topic.editors'), query: '', featuredOnly: true },
+      { label: t('src.pixabay.topic.landscapes'), query: 'landscape mountain', featuredOnly: false },
+      { label: t('src.pixabay.topic.nature'), query: 'nature forest', featuredOnly: false },
+      { label: t('src.pixabay.topic.animals'), query: 'animals wildlife', featuredOnly: false },
+      { label: t('src.pixabay.topic.flowers'), query: 'flowers garden', featuredOnly: false },
+      { label: t('src.pixabay.topic.cities'), query: 'architecture city', featuredOnly: false },
+      { label: t('src.pixabay.topic.art'), query: 'illustration art', featuredOnly: false },
+    ];
+  }
+  public get featuredToggleLabel(): string {
+    return t('src.pixabay.featured');
+  }
+  public get searchPlaceholder(): string {
+    return t('src.pixabay.placeholder');
+  }
+  public get apiKeyHelp(): ApiKeyHelpInfo {
+    return {
+      provider: 'pixabay',
+      title: t('src.pixabay.helpTitle'),
+      steps: [
+        t('src.pixabay.helpStep1'),
+        t('src.pixabay.helpStep2'),
+        t('src.pixabay.helpStep3'),
+      ],
+      signupUrl: 'https://pixabay.com/api/docs/',
+      signupLabel: t('src.pixabay.helpSignup'),
+      note: t('src.pixabay.helpNote'),
+    };
+  }
+  public get attributionNotice(): SourceAttributionNotice {
+    return {
+      prefix: t('src.pixabay.noticePrefix'),
+      linkLabel: 'Pixabay',
+      url: 'https://pixabay.com',
+    };
+  }
 
   private readonly responseCache = new Map<string, { expiresAt: number; data: PixabaySearchResponse }>();
   private lastApiKey = '';
@@ -284,16 +320,16 @@ export class PixabaySource implements ImageSource {
 
     const res = await fetch(`${PIXABAY_API}?${params.toString()}`, { mode: 'cors', signal });
     if (res.status === 400) {
-      throw new Error('Pixabay-Anfrage abgelehnt (HTTP 400). Bitte API-Key oder Suchbegriff prüfen.');
+      throw new Error(t('src.pixabay.badRequest'));
     }
     if (res.status === 401 || res.status === 403) {
-      throw new Error(`Pixabay API-Key ungültig oder abgelehnt (HTTP ${res.status}). Bitte prüfe deinen Key.`);
+      throw new Error(t('src.pixabay.invalidKey', { status: res.status }));
     }
     if (res.status === 429) {
-      throw new Error('Pixabay API-Limit erreicht (max. 100 Anfragen/Minute). Bitte kurz warten.');
+      throw new Error(t('src.pixabay.rateLimit'));
     }
     if (!res.ok) {
-      throw new Error(`Pixabay-Suche fehlgeschlagen (HTTP ${res.status}).`);
+      throw new Error(t('src.pixabay.error', { status: res.status }));
     }
 
     const data = (await res.json()) as PixabaySearchResponse;
@@ -310,7 +346,7 @@ export class PixabaySource implements ImageSource {
   public async search(filter: ImageSearchFilter, signal?: AbortSignal): Promise<ImageSearchResult> {
     const apiKey = getApiKey('pixabay');
     if (!apiKey) {
-      throw new Error('Kein Pixabay API-Key hinterlegt.');
+      throw new Error(t('src.pixabay.noKey'));
     }
 
     const { params, page, perPage } = buildPixabaySearchParams(filter, apiKey);

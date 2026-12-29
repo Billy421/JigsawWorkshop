@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import {
   ForegroundSegmentOptions,
   ForegroundSegmentResult,
@@ -351,7 +352,7 @@ export class SamSegmenter {
     const mod = await this.loadTransformers();
     if (!this.modelPromise) {
       this.modelPromise = (async () => {
-        onStatus?.('KI-Modell wird geladen…');
+        onStatus?.(t('sam.loadingModel'));
         const progressMap = new Map<string, number>();
         const progress_callback = (info: Record<string, unknown>) => {
           if (info.status === 'progress' && typeof info.progress === 'number') {
@@ -360,7 +361,7 @@ export class SamSegmenter {
             let sum = 0;
             for (const v of progressMap.values()) sum += v;
             const avg = Math.round(sum / Math.max(1, progressMap.size));
-            onStatus?.(`KI-Modell wird geladen… ${avg} %`);
+            onStatus?.(t('sam.loadingModelPct', { pct: avg }));
           }
         };
 
@@ -428,7 +429,7 @@ export class SamSegmenter {
 
     this.encodePromiseKey = imageKey;
     this.encodePromise = (async () => {
-      onStatus?.(`Bild wird analysiert (${backend === 'webgpu' ? 'WebGPU' : 'WASM'})…`);
+      onStatus?.(t('sam.analyzing', { backend: backend === 'webgpu' ? 'WebGPU' : 'WASM' }));
       const rawImage = new mod.RawImage(new Uint8ClampedArray(rgba), width, height, 4);
       const imgInputs = await processor(rawImage);
       let embeddings: Record<string, unknown>;
@@ -439,7 +440,7 @@ export class SamSegmenter {
       }
       if (this.encodePromiseKey !== imageKey) {
         disposeTensorLike(embeddings);
-        throw new Error('Bild-Analyse wurde durch ein neueres Bild ersetzt.');
+        throw new Error(t('sam.superseded'));
       }
       if (this.cachedEmbedding && this.cachedEmbedding.imageKey !== imageKey) {
         disposeTensorLike(this.cachedEmbedding.embeddings);

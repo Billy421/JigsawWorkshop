@@ -1,4 +1,5 @@
 import { Settings } from '../core/Settings';
+import { t } from '../i18n';
 import { estimateRecommendedPieces } from '../storage/ImageUtils';
 import { ImageAttribution, ImageProvider } from '../storage/types';
 
@@ -73,10 +74,10 @@ export function evaluateImageSuitability(
 
   const label =
     goodPieces >= 50
-      ? `Gut bis ~${goodPieces} Teile`
+      ? t('img.suitGood', { n: goodPieces })
       : mediumPieces >= 20
-        ? `Mittel bis ~${mediumPieces} Teile`
-        : 'Niedrige Auflösung';
+        ? t('img.suitMedium', { n: mediumPieces })
+        : t('img.suitLow');
 
   return {
     recommendedGoodPieces: goodPieces,
@@ -123,25 +124,25 @@ export async function fetchBlobWithProgress(
 ): Promise<Blob> {
   const res = await fetch(url, { mode: 'cors', signal });
   if (!res.ok) {
-    throw new Error(`Bild-Download fehlgeschlagen (HTTP ${res.status}).`);
+    throw new Error(t('img.downloadFailed', { status: res.status }));
   }
 
   const rawContentType = (res.headers.get('content-type') || '').toLowerCase();
   const mimeOnly = rawContentType.split(';')[0].trim();
   if (mimeOnly && !mimeOnly.startsWith('image/') && mimeOnly !== 'application/octet-stream') {
-    throw new Error('Antwort ist keine gültige Bilddatei.');
+    throw new Error(t('img.invalidContentType'));
   }
 
   const contentLength = Number(res.headers.get('content-length') || '0');
   if (contentLength > maxBytes) {
-    throw new Error('Die Bilddatei überschreitet die maximal zulässige Größe.');
+    throw new Error(t('img.tooLarge'));
   }
   const contentType = rawContentType || 'image/jpeg';
 
   if (!res.body || !onProgress) {
     const blob = await res.blob();
     if (blob.size > maxBytes) {
-      throw new Error('Die Bilddatei überschreitet die maximal zulässige Größe.');
+      throw new Error(t('img.tooLarge'));
     }
     return blob;
   }
@@ -158,7 +159,7 @@ export async function fetchBlobWithProgress(
         received += value.byteLength;
         if (received > maxBytes) {
           await reader.cancel();
-          throw new Error('Die Bilddatei überschreitet die maximal zulässige Größe.');
+          throw new Error(t('img.tooLarge'));
         }
         chunks.push(value);
         try {

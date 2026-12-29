@@ -6,6 +6,8 @@ import {
   BACKGROUND_PRESETS,
   computeImageColorStats,
   getBackgroundPreset,
+  getBackgroundPresetDescription,
+  getBackgroundPresetLabel,
   isValidBackgroundPresetId,
   recommendBackgroundPreset,
 } from '../src/core/Background';
@@ -16,10 +18,25 @@ import {
   evaluateCompletionTimeline,
 } from '../src/core/CompletionCelebration';
 import {
+  PUZZLE_SHAPES,
   computeCropSourceRect,
   computeMaxPieceSliderValue,
   computePuzzleGrid,
+  getPuzzleShapeName,
 } from '../src/core/PuzzleShapes';
+import { WHIMSY_THEMES, getWhimsyThemeName } from '../src/core/WhimsyShapes';
+import {
+  de,
+  detectBrowserLocale,
+  en,
+  getLocale,
+  getUrlLocale,
+  normalizeLocale,
+  onLocaleChange,
+  resolveInitialLocale,
+  setLocale,
+  t,
+} from '../src/i18n';
 import { Jigsaw } from '../src/core/Jigsaw';
 import { Settings } from '../src/core/Settings';
 import { Sound } from '../src/core/Sound';
@@ -30,12 +47,13 @@ import {
   WheelRotationAccumulator,
 } from '../src/core/WheelInput';
 import {
+  buildBoxPreviewHints,
   computeBoxPreviewPosition,
   computeBoxPreviewViewport,
   formatBoxPreviewCount,
 } from '../src/ui/BoxPreviewPopover';
 import { buildDropTargetCursorCss, buildDropTargetCursorSvg } from '../src/ui/DropTargetCursor';
-import { HELP_SECTIONS } from '../src/ui/HelpModal';
+import { HELP_SECTIONS, HELP_SECTIONS_BY_LOCALE } from '../src/ui/HelpModal';
 import { AppDialog, AppDialogElementLike, AppDialogElements, AppDialogInputLike } from '../src/ui/AppDialog';
 import { computeAnchoredPopoverPosition } from '../src/ui/PopoverPosition';
 import {
@@ -459,6 +477,45 @@ test('BoxPreviewPopover viewport, positioning, and count formatting helpers', ()
   assert.equal(formatBoxPreviewCount(5, 5), '5 Teile');
   assert.equal(formatBoxPreviewCount(1, 2), '2 Teile · 1 Gruppe');
   assert.equal(formatBoxPreviewCount(3, 8), '8 Teile · 3 Gruppen');
+
+  // Structured hint rows in both German and English
+  const origLocale = getLocale();
+  try {
+    setLocale('de', { silent: true });
+    assert.deepEqual(buildBoxPreviewHints(1, true, false), [
+      { trigger: 'Taste 1', action: 'Teil in Box legen' },
+      { trigger: 'Rechts-/Mittelklick', action: 'Als Zielbox aktivieren' },
+    ]);
+    assert.deepEqual(buildBoxPreviewHints(1, false, false), [
+      { trigger: 'Klick', action: 'Box anzeigen' },
+      { trigger: 'Taste 1', action: 'Teil in Box legen' },
+      { trigger: 'Rechts-/Mittelklick', action: 'Als Zielbox aktivieren' },
+    ]);
+    assert.deepEqual(buildBoxPreviewHints(1, true, true), [
+      { trigger: 'Rechts-/Mittelklick / Esc', action: 'Zielbox beenden' },
+    ]);
+    assert.deepEqual(buildBoxPreviewHints(0, false, false), [
+      { trigger: 'Klick', action: 'Freie Teile anzeigen' },
+      { trigger: 'Taste 0', action: 'Aus Box lösen' },
+      { trigger: 'Rechts-/Mittelklick', action: 'Teile aus Boxen lösen' },
+    ]);
+
+    setLocale('en', { silent: true });
+    assert.deepEqual(buildBoxPreviewHints(1, true, false), [
+      { trigger: 'Key 1', action: 'Move piece to box' },
+      { trigger: 'Right-/middle-click', action: 'Set as drop target' },
+    ]);
+    assert.deepEqual(buildBoxPreviewHints(1, false, true), [
+      { trigger: 'Click', action: 'View box' },
+      { trigger: 'Right-/middle-click / Esc', action: 'Exit drop-target' },
+    ]);
+    assert.deepEqual(buildBoxPreviewHints(0, true, false), [
+      { trigger: 'Key 0', action: 'Remove from box' },
+      { trigger: 'Right-/middle-click', action: 'Remove from boxes' },
+    ]);
+  } finally {
+    setLocale(origLocale, { silent: true });
+  }
 });
 
 test('PathEditorModal hints have no stray comment markers and HelpModal FAQ lists all online sources', () => {
@@ -2209,6 +2266,114 @@ test('Die-cut and cut-edge wireframe helpers set uFlatColor, adapt contrast, and
     s.contactShadows = savedContact;
     s.backgroundPreset = savedPreset;
     s.backColor = savedBack;
+  }
+});
+
+test('i18n dictionaries have identical keys, non-empty values, and matching placeholders', () => {
+  const deKeys = Object.keys(de).sort();
+  const enKeys = Object.keys(en).sort();
+  assert.deepEqual(enKeys, deKeys, 'de and en dictionaries must define identical keys');
+
+  const placeholders = (text: string): string[] =>
+    Array.from(new Set([...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))).sort();
+
+  for (const key of deKeys as (keyof typeof de)[]) {
+    const deVal = de[key];
+    const enVal = en[key];
+    assert.ok(deVal.trim().length > 0, `Empty de translation for key "${key}"`);
+    assert.ok(enVal.trim().length > 0, `Empty en translation for key "${key}"`);
+    assert.deepEqual(
+      placeholders(enVal),
+      placeholders(deVal),
+      `Placeholder mismatch for key "${key}": de="${deVal}" vs en="${enVal}"`
+    );
+  }
+});
+
+test('i18n locale detection, URL override, Settings persistence, and live switching', () => {
+  const origLocale = getLocale();
+  const origSetting = Settings.instance.language;
+  try {
+    assert.equal(normalizeLocale('de-DE'), 'de');
+    assert.equal(normalizeLocale('DE_AT'.replace('_', '-')), 'de');
+    assert.equal(normalizeLocale('en-US'), 'en');
+    assert.equal(normalizeLocale('fr-FR'), null);
+    assert.equal(normalizeLocale(''), null);
+
+    assert.equal(getUrlLocale('?lang=en&cheat'), 'en');
+    assert.equal(getUrlLocale('?lang=de-CH'), 'de');
+    assert.equal(getUrlLocale('?lang=es'), null);
+    assert.equal(getUrlLocale('?cheat'), null);
+
+    assert.equal(detectBrowserLocale(['de-DE', 'en-US']), 'de');
+    assert.equal(detectBrowserLocale(['de-AT']), 'de');
+    assert.equal(detectBrowserLocale(['en-GB', 'de-DE']), 'en');
+    assert.equal(detectBrowserLocale(['fr-FR']), 'en');
+    assert.equal(detectBrowserLocale([], ''), 'en');
+
+    // Priority: URL > saved setting > browser
+    assert.equal(resolveInitialLocale('de', '?lang=en', ['de-DE']), 'en');
+    assert.equal(resolveInitialLocale('en', '', ['de-DE']), 'en');
+    assert.equal(resolveInitialLocale('de', '', ['en-US']), 'de');
+    assert.equal(resolveInitialLocale(null, '', ['de-DE']), 'de');
+    assert.equal(resolveInitialLocale(null, '', ['en-US']), 'en');
+
+    Settings.instance.language = 'en';
+    assert.equal(Settings.instance.language, 'en');
+    Settings.instance.language = 'de';
+    assert.equal(Settings.instance.language, 'de');
+    Settings.instance.language = null;
+    assert.equal(Settings.instance.language, null);
+
+    const events: string[] = [];
+    const unsubscribe = onLocaleChange((loc) => events.push(loc));
+    try {
+      setLocale('en');
+      assert.equal(getLocale(), 'en');
+      assert.equal(t('toolbar.help'), 'Help');
+      assert.equal(formatBoxPreviewCount(0, 0), 'Empty');
+      assert.equal(formatBoxPreviewCount(1, 1), '1 piece');
+      assert.equal(formatBoxPreviewCount(3, 8), '8 pieces · 3 groups');
+
+      setLocale('de');
+      assert.equal(getLocale(), 'de');
+      assert.equal(t('toolbar.help'), 'Hilfe');
+      assert.equal(formatBoxPreviewCount(0, 0), 'Leer');
+      assert.deepEqual(events, ['en', 'de']);
+    } finally {
+      unsubscribe();
+    }
+    setLocale('en');
+    assert.deepEqual(events, ['en', 'de'], 'unsubscribed listener must not be called');
+
+    // Localized metadata helpers return valid non-empty strings in both locales
+    for (const preset of BACKGROUND_PRESETS) {
+      assert.ok(getBackgroundPresetLabel(preset.id, 'de').length > 0);
+      assert.ok(getBackgroundPresetLabel(preset.id, 'en').length > 0);
+      assert.ok(getBackgroundPresetDescription(preset.id, 'de').length > 0);
+      assert.ok(getBackgroundPresetDescription(preset.id, 'en').length > 0);
+    }
+    for (const shape of PUZZLE_SHAPES) {
+      assert.ok(getPuzzleShapeName(shape.id, 'de').length > 0);
+      assert.ok(getPuzzleShapeName(shape.id, 'en').length > 0);
+    }
+    for (const theme of WHIMSY_THEMES) {
+      assert.ok(getWhimsyThemeName(theme.id, 'de').length > 0);
+      assert.ok(getWhimsyThemeName(theme.id, 'en').length > 0);
+    }
+
+    // Both German and English FAQ mention all online sources
+    for (const loc of ['de', 'en'] as const) {
+      const faq = HELP_SECTIONS_BY_LOCALE[loc].find((sec) => sec.id === 'faq');
+      assert.ok(faq, `expected faq section for ${loc}`);
+      const faqText = faq.blocks.flatMap((b) => b.paragraphs ?? []).join(' ');
+      for (const token of ['Wikimedia Commons', 'SMK', 'NASA', 'Pexels', 'Pixabay', 'SAM']) {
+        assert.ok(faqText.includes(token), `[${loc}] FAQ must mention "${token}"`);
+      }
+    }
+  } finally {
+    Settings.instance.language = origSetting;
+    setLocale(origLocale, { silent: true });
   }
 });
 

@@ -1,4 +1,5 @@
-import { getPuzzleShapeById, PuzzleShapeId } from './PuzzleShapes';
+import { t } from '../i18n';
+import { getPuzzleShapeById, getPuzzleShapeName, PuzzleShapeId } from './PuzzleShapes';
 import {
   StyleOption,
   TilePathMethod,
@@ -6,7 +7,7 @@ import {
   TilePathMethodOnePoint,
   TilePathMethodWoodcut,
 } from './TilePathMethod';
-import { WHIMSY_THEMES } from './WhimsyShapes';
+import { getWhimsyThemeName, isValidWhimsyTheme } from './WhimsyShapes';
 
 export interface PuzzleCutConfig {
   presetName?: string;
@@ -40,11 +41,12 @@ export function isValidPuzzleShapeId(value: unknown): value is PuzzleShapeId {
 }
 
 export function formatPuzzleShapeLabel(shapeId: PuzzleShapeId): string {
-  if (shapeId === 'auto-alpha') return 'Aus Bildtransparenz (Alpha)';
-  if (shapeId === 'auto-cutout') return 'Freigestellt';
-  if (shapeId === 'custom-svg') return 'Eigene SVG-Kontur';
-  if (shapeId === 'rectangle') return 'Rechteck';
-  return getPuzzleShapeById(shapeId)?.name ?? shapeId;
+  if (shapeId === 'auto-alpha') return t('shape.auto-alpha');
+  if (shapeId === 'auto-cutout') return t('shape.auto-cutout');
+  if (shapeId === 'custom-svg') return t('shape.custom-svg');
+  if (shapeId === 'rectangle') return t('shape.rectangleShort');
+  const shape = getPuzzleShapeById(shapeId);
+  return shape ? getPuzzleShapeName(shape.id) : shapeId;
 }
 
 function findPresetNameInStyles(
@@ -112,16 +114,16 @@ export function sanitizePuzzleCutConfig(raw: unknown): PuzzleCutConfig | undefin
   return clean;
 }
 
-function getWhimsyThemeName(themeId: string): string {
-  return WHIMSY_THEMES.find((t) => t.id === themeId)?.name ?? themeId;
+function localizedWhimsyThemeName(themeId: string): string {
+  return isValidWhimsyTheme(themeId) ? getWhimsyThemeName(themeId) : themeId;
 }
 
 export function formatCutConfigSummary(config: PuzzleCutConfig): string {
   const parsed = parsePuzzleCutConfigMethod(config);
-  let summary = config.presetName ? config.presetName : `Benutzerdefiniert (${config.methodName})`;
+  let summary = config.presetName ? config.presetName : t('cut.customSummary', { method: config.methodName });
 
   if (parsed instanceof TilePathMethodWoodcut && parsed._whimsies) {
-    const themeName = getWhimsyThemeName(parsed._whimsyTheme);
+    const themeName = localizedWhimsyThemeName(parsed._whimsyTheme);
     if (!config.presetName) {
       summary += parsed._whimsyTheme !== 'mix' ? ` · Whimsies: ${themeName}` : ' · Whimsies';
     } else if (parsed._whimsyTheme !== 'mix') {
@@ -149,12 +151,12 @@ function rangePct(min: number, max: number): string {
 export function describeCutConfigParameters(config: PuzzleCutConfig): { label: string; value: string }[] {
   const parsed = parsePuzzleCutConfigMethod(config);
   const rows: { label: string; value: string }[] = [
-    { label: 'Vorlage', value: config.presetName ?? 'Benutzerdefiniert' },
-    { label: 'Algorithmus', value: parsed?.name ?? config.methodName },
+    { label: t('cut.label.preset'), value: config.presetName ?? t('common.custom') },
+    { label: t('cut.label.algorithm'), value: parsed?.name ?? config.methodName },
   ];
 
   if (config.shapeId && config.shapeId !== 'rectangle') {
-    rows.push({ label: 'Außenform', value: formatPuzzleShapeLabel(config.shapeId) });
+    rows.push({ label: t('cut.label.outerShape'), value: formatPuzzleShapeLabel(config.shapeId) });
   }
 
   if (parsed) {
@@ -163,30 +165,32 @@ export function describeCutConfigParameters(config: PuzzleCutConfig): { label: s
       parsed instanceof TilePathMethodWoodcut ||
       parsed instanceof TilePathMethodOnePoint
     ) {
-      rows.push({ label: 'Nasengröße', value: pct(parsed._excess) });
-      rows.push({ label: 'Unregelmäßigkeit', value: pct(parsed._variance) });
-      rows.push({ label: 'Nasen-Versatz', value: pct(parsed._middle) });
-      rows.push({ label: 'Nasenhöhe', value: rangePct(parsed._heightMin, parsed._heightMax) });
+      rows.push({ label: t('cut.label.excess'), value: pct(parsed._excess) });
+      rows.push({ label: t('cut.label.variance'), value: pct(parsed._variance) });
+      rows.push({ label: t('cut.label.middle'), value: pct(parsed._middle) });
+      rows.push({ label: t('cut.label.height'), value: rangePct(parsed._heightMin, parsed._heightMax) });
     }
 
     if (parsed instanceof TilePathMethodClassic) {
-      rows.push({ label: 'Kopfbreite', value: rangePct(parsed._breadthMin, parsed._breadthMax) });
-      rows.push({ label: 'Kopfhöhe', value: rangePct(parsed._breadthHeightMin, parsed._breadthHeightMax) });
-      rows.push({ label: 'Einschnürung', value: rangePct(parsed._waistMin, parsed._waistMax) });
-      rows.push({ label: 'Taillenhöhe', value: rangePct(parsed._waistHeightMin, parsed._waistHeightMax) });
-      rows.push({ label: 'Fußbreite', value: rangePct(parsed._baseMin, parsed._baseMax) });
-      rows.push({ label: 'Kantenwelle (Pos.)', value: rangePct(parsed._wingMin, parsed._wingMax) });
-      rows.push({ label: 'Kantenwelle (Ausl.)', value: rangePct(parsed._flapMin, parsed._flapMax) });
+      rows.push({ label: t('cut.label.breadth'), value: rangePct(parsed._breadthMin, parsed._breadthMax) });
+      rows.push({ label: t('cut.label.breadthHeight'), value: rangePct(parsed._breadthHeightMin, parsed._breadthHeightMax) });
+      rows.push({ label: t('cut.label.waist'), value: rangePct(parsed._waistMin, parsed._waistMax) });
+      rows.push({ label: t('cut.label.waistHeight'), value: rangePct(parsed._waistHeightMin, parsed._waistHeightMax) });
+      rows.push({ label: t('cut.label.base'), value: rangePct(parsed._baseMin, parsed._baseMax) });
+      rows.push({ label: t('cut.label.wing'), value: rangePct(parsed._wingMin, parsed._wingMax) });
+      rows.push({ label: t('cut.label.flap'), value: rangePct(parsed._flapMin, parsed._flapMax) });
     } else if (parsed instanceof TilePathMethodWoodcut) {
-      rows.push({ label: 'Kopfbreite', value: rangePct(parsed._breadthMin, parsed._breadthMax) });
-      rows.push({ label: 'Einschnürung', value: rangePct(parsed._waistMin, parsed._waistMax) });
-      rows.push({ label: 'Haken-Schwung', value: pct(parsed._curl) });
-      rows.push({ label: 'Doppel-Öhrchen', value: pct(parsed._doubleChance) });
-      rows.push({ label: 'Ohne Öhrchen', value: pct(parsed._flatChance) });
-      rows.push({ label: 'Kanten-Schwung', value: pct(parsed._wave) });
+      rows.push({ label: t('cut.label.breadth'), value: rangePct(parsed._breadthMin, parsed._breadthMax) });
+      rows.push({ label: t('cut.label.waist'), value: rangePct(parsed._waistMin, parsed._waistMax) });
+      rows.push({ label: t('cut.label.curl'), value: pct(parsed._curl) });
+      rows.push({ label: t('cut.label.doubleChance'), value: pct(parsed._doubleChance) });
+      rows.push({ label: t('cut.label.flatChance'), value: pct(parsed._flatChance) });
+      rows.push({ label: t('cut.label.wave'), value: pct(parsed._wave) });
       rows.push({
-        label: 'Figurenteile (Whimsies)',
-        value: parsed._whimsies ? `Ja (${getWhimsyThemeName(parsed._whimsyTheme)})` : 'Nein',
+        label: t('cut.label.whimsies'),
+        value: parsed._whimsies
+          ? t('cut.whimsiesYes', { theme: localizedWhimsyThemeName(parsed._whimsyTheme) })
+          : t('common.no'),
       });
     }
 
@@ -196,8 +200,8 @@ export function describeCutConfigParameters(config: PuzzleCutConfig): { label: s
       parsed instanceof TilePathMethodOnePoint
     ) {
       rows.push({
-        label: 'Kanten-Abrundung',
-        value: parsed._interpolations === 0 ? '0 (Eckig)' : String(parsed._interpolations),
+        label: t('cut.label.interpolations'),
+        value: parsed._interpolations === 0 ? t('path.interpZero') : String(parsed._interpolations),
       });
     }
   }

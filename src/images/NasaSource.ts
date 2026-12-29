@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { ImageProvider } from '../storage/types';
 import { ImageSearchFilter, ImageSearchSort, ImageTopicPreset } from './ImageSource';
 import { buildWikimediaSearchParams, WikimediaSource } from './WikimediaSource';
@@ -36,10 +37,26 @@ export function buildNasaSearchParams(filter: ImageSearchFilter, requestId?: str
 
 export class NasaSource extends WikimediaSource {
   public override readonly id: ImageProvider = 'nasa';
-  public override readonly name = 'NASA / Weltraum (Wikimedia)';
-  public override readonly topics = NASA_PRESET_TOPICS;
-  public override readonly featuredToggleLabel = 'Nur Qualitätsbilder';
-  public override readonly searchPlaceholder = 'Weltraum-Suchbegriff (z. B. nebula, saturn, earth, webb)…';
+  public override get name(): string {
+    return t('src.nasa.name');
+  }
+  public override get topics(): readonly ImageTopicPreset[] {
+    return [
+      { label: t('src.nasa.topic.highlights'), query: '', featuredOnly: true },
+      { label: t('src.nasa.topic.nebula'), query: 'nebula galaxy', featuredOnly: false },
+      { label: t('src.nasa.topic.hubble'), query: 'hubble webb', featuredOnly: false },
+      { label: t('src.nasa.topic.earth'), query: 'earth from space', featuredOnly: false },
+      { label: t('src.nasa.topic.planets'), query: 'jupiter saturn mars', featuredOnly: false },
+      { label: t('src.nasa.topic.moon'), query: 'moon apollo', featuredOnly: false },
+      { label: t('src.nasa.topic.aurora'), query: 'aurora', featuredOnly: false },
+    ];
+  }
+  public override get featuredToggleLabel(): string {
+    return t('src.nasa.featured');
+  }
+  public override get searchPlaceholder(): string {
+    return t('src.nasa.placeholder');
+  }
   protected override readonly idPrefix = 'nasa';
 
   protected override buildSearchParams(filter: ImageSearchFilter): URLSearchParams {

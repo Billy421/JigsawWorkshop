@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { sanitizeFileName } from '../storage/ImageUtils';
 import { ImageAttribution } from '../storage/types';
 import { getApiKey } from './ApiKeyStore';
@@ -125,7 +126,7 @@ export function parsePexelsResponse(
     if (!matchesOrientation(photo.width, photo.height, orientation)) continue;
     if (!matchesMinPieces(photo.width, photo.height, minPieces)) continue;
 
-    const rawTitle = photo.alt?.trim() || `Pexels Foto ${photo.id}`;
+    const rawTitle = photo.alt?.trim() || t('src.pexels.fallbackTitle', { id: photo.id });
     const title = rawTitle.length > 90 ? rawTitle.slice(0, 87).trimEnd() + '…' : rawTitle;
     const fileName = sanitizeFileName(`${title}.jpg`, `pexels-${photo.id}.jpg`);
 
@@ -134,7 +135,7 @@ export function parsePexelsResponse(
       title,
       author: photo.photographer?.trim() || undefined,
       authorUrl: photo.photographer_url?.trim() || undefined,
-      license: 'Pexels-Lizenz (Frei)',
+      license: t('src.pexels.license'),
       sourceUrl: photo.url,
     };
 
@@ -163,29 +164,62 @@ export function parsePexelsResponse(
 
 export class PexelsSource implements ImageSource {
   public readonly id = 'pexels' as const;
-  public readonly name = 'Pexels';
-  public readonly topics = PEXELS_PRESET_TOPICS;
+  public get name(): string {
+    return t('src.pexels.name');
+  }
+  public get topics(): readonly ImageTopicPreset[] {
+    return [
+      { label: t('src.pexels.topic.curated'), query: '', featuredOnly: false },
+      { label: t('src.pexels.topic.landscapes'), query: 'landscape mountain lake', featuredOnly: false },
+      { label: t('src.pexels.topic.nature'), query: 'nature forest', featuredOnly: false },
+      { label: t('src.pexels.topic.cities'), query: 'city architecture', featuredOnly: false },
+      { label: t('src.pexels.topic.animals'), query: 'wildlife animal', featuredOnly: false },
+      { label: t('src.pexels.topic.flowers'), query: 'flowers garden', featuredOnly: false },
+      { label: t('src.pexels.topic.sea'), query: 'ocean coast sunset', featuredOnly: false },
+    ];
+  }
   public readonly featuredToggleLabel = undefined;
-  public readonly searchPlaceholder = 'Suchbegriff (z. B. mountains, sunset, forest, cat)…';
-  public readonly apiKeyHelp = PEXELS_API_KEY_HELP;
-  public readonly attributionNotice = PEXELS_ATTRIBUTION_NOTICE;
+  public get searchPlaceholder(): string {
+    return t('src.pexels.placeholder');
+  }
+  public get apiKeyHelp(): ApiKeyHelpInfo {
+    return {
+      provider: 'pexels',
+      title: t('src.pexels.helpTitle'),
+      steps: [
+        t('src.pexels.helpStep1'),
+        t('src.pexels.helpStep2'),
+        t('src.pexels.helpStep3'),
+      ],
+      signupUrl: 'https://www.pexels.com/api/',
+      signupLabel: t('src.pexels.helpSignup'),
+      note: t('src.pexels.helpNote'),
+    };
+  }
+  public get attributionNotice(): SourceAttributionNotice {
+    return {
+      prefix: t('src.pexels.noticePrefix'),
+      linkLabel: 'Pexels',
+      url: 'https://www.pexels.com',
+    };
+  }
 
   private checkSearchResponse(res: Response): void {
     if (res.status === 401 || res.status === 403) {
-      throw new Error(`Pexels API-Key ungültig (HTTP ${res.status}). Bitte prüfe deinen Key.`);
+      throw new Error(t('src.pexels.invalidKey', { status: res.status }));
     }
     if (res.status === 429) {
-      throw new Error('Pexels API-Limit erreicht (max. 200 Anfragen/Stunde). Bitte später erneut versuchen.');
+      throw new Error(t('src.pexels.rateLimit'));
     }
     if (!res.ok) {
-      throw new Error(`Pexels-Suche fehlgeschlagen (HTTP ${res.status}).`);
+      throw new Error(t('src.pexels.error', { status: res.status }));
     }
   }
 
   public async search(filter: ImageSearchFilter, signal?: AbortSignal): Promise<ImageSearchResult> {
     const apiKey = getApiKey('pexels');
     if (!apiKey) {
-      throw new Error('Kein Pexels API-Key hinterlegt.');
+      throw new Error(t('src.pexels.noKey'));
     }
 
     const { url, page, perPage } = buildPexelsSearchRequest(filter);

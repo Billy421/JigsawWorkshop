@@ -9,22 +9,22 @@
     <div id="app">
       <header class="toolbar">
         <div class="toolbar-group toolbar-group-file">
-          <button id="btn-new" class="btn btn-primary" title="Neues Puzzle erstellen (eigenes oder lizenzfreies Bild)">Neu…</button>
-          <button id="btn-library" class="btn" title="Gespeicherte Puzzles &amp; Bilder verwalten">Bibliothek</button>
-          <button id="btn-stats" class="btn" title="Spielstatistik &amp; Verlauf anzeigen">Statistik</button>
+          <button id="btn-new" class="btn btn-primary" data-i18n="toolbar.new" data-i18n-title="toolbar.newTitle" title="Neues Puzzle erstellen (eigenes oder lizenzfreies Bild)">Neu…</button>
+          <button id="btn-library" class="btn" data-i18n="toolbar.library" data-i18n-title="toolbar.libraryTitle" title="Gespeicherte Puzzles &amp; Bilder verwalten">Bibliothek</button>
+          <button id="btn-stats" class="btn" data-i18n="toolbar.stats" data-i18n-title="toolbar.statsTitle" title="Spielstatistik &amp; Verlauf anzeigen">Statistik</button>
         </div>
 
         <div class="toolbar-sep"></div>
 
         <div class="toolbar-group toolbar-group-history">
-          <div class="btn-segment" role="group" aria-label="Verlauf">
-            <button id="btn-undo" type="button" class="btn btn-history" title="Rückgängig (Strg+Z)" aria-label="Rückgängig" disabled>
+          <div class="btn-segment" role="group" data-i18n-aria-label="toolbar.historyAria" aria-label="Verlauf">
+            <button id="btn-undo" type="button" class="btn btn-history" data-i18n-title="toolbar.undoTitle" data-i18n-aria-label="toolbar.undo" title="Rückgängig (Strg+Z)" aria-label="Rückgängig" disabled>
               <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M4.5 6.25H10a3.5 3.5 0 1 1 0 7H7" />
                 <path d="M6.75 3.75 4.25 6.25l2.5 2.5" />
               </svg>
             </button>
-            <button id="btn-redo" type="button" class="btn btn-history" title="Wiederholen (Strg+Y / Strg+Umschalt+Z)" aria-label="Wiederholen" disabled>
+            <button id="btn-redo" type="button" class="btn btn-history" data-i18n-title="toolbar.redoTitle" data-i18n-aria-label="toolbar.redo" title="Wiederholen (Strg+Y / Strg+Umschalt+Z)" aria-label="Wiederholen" disabled>
               <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M11.5 6.25H6a3.5 3.5 0 1 0 0 7h3" />
                 <path d="M9.25 3.75 11.75 6.25l-2.5 2.5" />
@@ -36,22 +36,22 @@
         <div class="toolbar-sep"></div>
 
         <div class="toolbar-group toolbar-group-view">
-          <div class="btn-segment" role="group" aria-label="Ansicht">
-            <button id="btn-view-all" class="btn btn-view-all" title="Alles anzeigen (Übersicht)" aria-label="Alles anzeigen" disabled>
+          <div class="btn-segment" role="group" data-i18n-aria-label="toolbar.viewAria" aria-label="Ansicht">
+            <button id="btn-view-all" class="btn btn-view-all" data-i18n-title="toolbar.viewAllTitle" data-i18n-aria-label="toolbar.viewAllAria" title="Alles anzeigen (Übersicht)" aria-label="Alles anzeigen" disabled>
               <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M2.25 6V3.25c0-.55.45-1 1-1H6M10 2.25h2.75c.55 0 1 .45 1 1V6M13.75 10v2.75c0 .55-.45 1-1 1H10M6 13.75H3.25c-.55 0-1-.45-1-1V10" />
                 <rect x="5.5" y="5.5" width="5" height="5" rx="1" />
               </svg>
-              <span>Alles</span>
+              <span data-i18n="toolbar.viewAll">Alles</span>
             </button>
-            <button id="btn-view-1to1" class="btn btn-view-1to1" title="Zoom 1:1 (Originalgröße)" disabled>1:1</button>
-            <button id="btn-reference" type="button" class="btn btn-reference" title="Vorlagebild ein-/ausblenden (Leertaste)" aria-label="Vorlagebild ein-/ausblenden" aria-pressed="false" disabled>
+            <button id="btn-view-1to1" class="btn btn-view-1to1" data-i18n="toolbar.view1to1" data-i18n-title="toolbar.view1to1Title" title="Zoom 1:1 (Originalgröße)" disabled>1:1</button>
+            <button id="btn-reference" type="button" class="btn btn-reference" data-i18n-title="toolbar.referenceTitle" data-i18n-aria-label="toolbar.referenceAria" title="Vorlagebild ein-/ausblenden (Leertaste)" aria-label="Vorlagebild ein-/ausblenden" aria-pressed="false" disabled>
               <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
                 <rect x="2" y="2.75" width="12" height="10.5" rx="1.5" />
                 <circle cx="5.75" cy="6.25" r="1.15" />
                 <path d="M2.5 11.25 6 8l2.5 2.25 2-1.75 3 2.75" />
               </svg>
-              <span>Vorlage</span>
+              <span data-i18n="toolbar.reference">Vorlage</span>
             </button>
           </div>
         </div>
@@ -61,31 +61,31 @@
         <div class="toolbar-sep cheat-only"></div>
 
         <div class="toolbar-group toolbar-group-cheat cheat-only">
-          <button id="btn-hint" class="btn" title="Passendes Paar markieren" disabled>Hinweis</button>
-          <button id="btn-edges" class="btn" title="Randteile in Box 9 sortieren" disabled>Ränder → 9</button>
-          <button id="btn-unrotate" class="btn" title="Alle Teile gerade ausrichten" disabled>Ausrichten</button>
-          <button id="btn-path-editor" class="btn" title="Stanzform-Editor öffnen">Form-Editor</button>
-          <button id="btn-colors" class="btn" title="Hintergrund- und Boxfarben">Farben</button>
+          <button id="btn-hint" class="btn" data-i18n="toolbar.hint" data-i18n-title="toolbar.hintTitle" title="Passendes Paar markieren" disabled>Hinweis</button>
+          <button id="btn-edges" class="btn" data-i18n="toolbar.edges" data-i18n-title="toolbar.edgesTitle" title="Randteile in Box 9 sortieren" disabled>Ränder → 9</button>
+          <button id="btn-unrotate" class="btn" data-i18n="toolbar.unrotate" data-i18n-title="toolbar.unrotateTitle" title="Alle Teile gerade ausrichten" disabled>Ausrichten</button>
+          <button id="btn-path-editor" class="btn" data-i18n="toolbar.pathEditor" data-i18n-title="toolbar.pathEditorTitle" title="Stanzform-Editor öffnen">Form-Editor</button>
+          <button id="btn-colors" class="btn" data-i18n="toolbar.colors" data-i18n-title="toolbar.colorsTitle" title="Hintergrund- und Boxfarben">Farben</button>
         </div>
 
         <div class="toolbar-sep cheat-only"></div>
 
         <div class="toolbar-group toggles toolbar-group-cheat cheat-only">
-          <label class="toggle"><input type="checkbox" id="chk-image" /> Bild</label>
-          <label class="toggle"><input type="checkbox" id="chk-connections" /> Nachbarn</label>
+          <label class="toggle"><input type="checkbox" id="chk-image" /> <span data-i18n="toolbar.toggleImage">Bild</span></label>
+          <label class="toggle"><input type="checkbox" id="chk-connections" /> <span data-i18n="toolbar.toggleConnections">Nachbarn</span></label>
         </div>
 
         <div class="toolbar-break" aria-hidden="true"></div>
         <div id="status-text" class="status-text">
-          <span id="status-empty" class="status-empty">Kein Puzzle geladen</span>
+          <span id="status-empty" class="status-empty" data-i18n="toolbar.statusEmpty">Kein Puzzle geladen</span>
           <span id="status-title" class="status-title hidden"></span>
           <span id="status-pieces" class="status-pieces hidden"></span>
           <span id="status-progress" class="status-progress hidden"></span>
-          <span id="status-timer" class="status-timer hidden" role="button" tabindex="0" title="Aktive Spielzeit – klicken für Spielstatistik"></span>
+          <span id="status-timer" class="status-timer hidden" role="button" tabindex="0" data-i18n-title="stats.timer.runningTitle" title="Aktive Spielzeit – klicken für Spielstatistik"></span>
         </div>
         <div class="toolbar-group toolbar-group-utils">
-          <div id="autosave-segment" class="btn-segment autosave-segment" role="group" aria-label="Automatisches Speichern">
-            <button id="btn-autosave-toggle" type="button" class="btn btn-autosave-toggle" title="Automatisches Speichern ein-/ausschalten" aria-label="Automatisches Speichern ein-/ausschalten" aria-pressed="false">
+          <div id="autosave-segment" class="btn-segment autosave-segment" role="group" data-i18n-aria-label="toolbar.autosaveAria" aria-label="Automatisches Speichern">
+            <button id="btn-autosave-toggle" type="button" class="btn btn-autosave-toggle" data-i18n-title="toolbar.autosaveToggleTitle" data-i18n-aria-label="toolbar.autosaveToggleAria" title="Automatisches Speichern ein-/ausschalten" aria-label="Automatisches Speichern ein-/ausschalten" aria-pressed="false">
               <svg class="btn-icon autosave-icon" viewBox="0 0 16 16" aria-hidden="true">
                 <path class="autosave-disk" d="M3.25 2.25h7.35l3.15 3.15v7.35a1 1 0 0 1-1 1h-9.5a1 1 0 0 1-1-1v-9.5a1 1 0 0 1 1-1Z" />
                 <path class="autosave-slot" d="M5.25 2.25v3.25h4.5V2.25" />
@@ -93,35 +93,35 @@
                 <path class="autosave-off-slash" d="M2.5 2.5 13.5 13.5" />
               </svg>
             </button>
-            <button id="btn-autosave-save" type="button" class="btn btn-autosave-save" title="Spielstand sofort speichern (Strg+S)" disabled>
+            <button id="btn-autosave-save" type="button" class="btn btn-autosave-save" data-i18n-title="toolbar.autosaveSaveTitle" title="Spielstand sofort speichern (Strg+S)" disabled>
               <span id="autosave-status-label">Auto</span>
             </button>
           </div>
-          <button id="btn-debug" type="button" class="btn btn-debug debug-only" title="Debug-Ansicht &amp; Wireframe einstellen" aria-label="Debug" aria-haspopup="dialog" aria-expanded="false">
+          <button id="btn-debug" type="button" class="btn btn-debug debug-only" data-i18n-title="toolbar.debugTitle" data-i18n-aria-label="toolbar.debug" title="Debug-Ansicht &amp; Wireframe einstellen" aria-label="Debug" aria-haspopup="dialog" aria-expanded="false">
             <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
               <rect x="5" y="5" width="6" height="7" rx="3" />
               <path d="M6.2 5V3.9a1.8 1.8 0 0 1 3.6 0V5M2.5 7.5H5M11 7.5h2.5M2.5 10.5H5M11 10.5h2.5M3.3 4.7 5.2 5.9M12.7 4.7l-1.9 1.2M3.3 13l1.9-1.2M12.7 13l-1.9-1.2" />
             </svg>
-            <span>Debug</span>
+            <span data-i18n="toolbar.debug">Debug</span>
           </button>
-          <button id="btn-display" type="button" class="btn btn-display" title="Darstellung, Effekte &amp; Auto-Kontrast einstellen" aria-label="Darstellung" aria-haspopup="dialog" aria-expanded="false">
+          <button id="btn-display" type="button" class="btn btn-display" data-i18n-title="toolbar.displayTitle" data-i18n-aria-label="toolbar.display" title="Darstellung, Effekte &amp; Auto-Kontrast einstellen" aria-label="Darstellung" aria-haspopup="dialog" aria-expanded="false">
             <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M2.5 4.25h11M2.5 8h11M2.5 11.75h11" />
               <circle cx="5.5" cy="4.25" r="1.4" fill="var(--bg)" />
               <circle cx="10.5" cy="8" r="1.4" fill="var(--bg)" />
               <circle cx="6.5" cy="11.75" r="1.4" fill="var(--bg)" />
             </svg>
-            <span>Darstellung</span>
+            <span data-i18n="toolbar.display">Darstellung</span>
           </button>
-          <button id="btn-background" type="button" class="btn btn-background" title="Tischoberfläche &amp; Hintergrundfarbe wählen" aria-label="Unterlage" aria-haspopup="dialog" aria-expanded="false">
+          <button id="btn-background" type="button" class="btn btn-background" data-i18n-title="toolbar.backgroundTitle" data-i18n-aria-label="toolbar.background" title="Tischoberfläche &amp; Hintergrundfarbe wählen" aria-label="Unterlage" aria-haspopup="dialog" aria-expanded="false">
             <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
               <rect x="2" y="2.5" width="12" height="11" rx="1.75" />
               <path d="M2.5 8.5 8.5 2.5M4.5 13.5 13.5 4.5M10 13.5 13.5 10" />
             </svg>
-            <span>Unterlage</span>
+            <span data-i18n="toolbar.background">Unterlage</span>
           </button>
-          <div id="sound-segment" class="btn-segment sound-segment" role="group" aria-label="Klickton">
-            <button id="btn-sound-mute" type="button" class="btn btn-sound-mute" title="Klickton beim Zusammenfügen ein-/ausschalten" aria-label="Klickton ein-/ausschalten" aria-pressed="false">
+          <div id="sound-segment" class="btn-segment sound-segment" role="group" data-i18n-aria-label="toolbar.soundAria" aria-label="Klickton">
+            <button id="btn-sound-mute" type="button" class="btn btn-sound-mute" data-i18n-title="toolbar.soundMuteTitle" data-i18n-aria-label="toolbar.soundMuteAria" title="Klickton beim Zusammenfügen ein-/ausschalten" aria-label="Klickton ein-/ausschalten" aria-pressed="false">
               <svg class="btn-icon sound-icon" viewBox="0 0 16 16" aria-hidden="true">
                 <path class="sound-speaker" d="M2.5 6.25h2.4l3.1-2.6v8.7l-3.1-2.6H2.5a.75.75 0 0 1-.75-.75V7a.75.75 0 0 1 .75-.75Z" />
                 <path class="sound-wave-low" d="M10.4 6.1a2.7 2.7 0 0 1 0 3.8" />
@@ -129,235 +129,248 @@
                 <path class="sound-mute-x" d="M10.5 6l3.5 4M14 6l-3.5 4" />
               </svg>
             </button>
-            <button id="btn-sound-volume" type="button" class="btn btn-sound-volume" title="Lautstärke des Klicktons einstellen" aria-haspopup="dialog" aria-expanded="false">
+            <button id="btn-sound-volume" type="button" class="btn btn-sound-volume" data-i18n-title="toolbar.soundVolumeTitle" title="Lautstärke des Klicktons einstellen" aria-haspopup="dialog" aria-expanded="false">
               <span id="sound-volume-label">100 %</span>
             </button>
           </div>
-          <button id="btn-help" type="button" class="btn btn-help" title="Online-Hilfe öffnen (F1 oder ?)" aria-label="Hilfe">
+          <button id="btn-help" type="button" class="btn btn-help" data-i18n-title="toolbar.helpTitle" data-i18n-aria-label="toolbar.help" title="Online-Hilfe öffnen (F1 oder ?)" aria-label="Hilfe">
             <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
               <circle cx="8" cy="8" r="6" />
               <path d="M6.2 6.1a1.9 1.9 0 0 1 3.65.65c0 1.2-1.85 1.5-1.85 2.6" />
               <circle cx="8" cy="11.65" r="0.65" fill="currentColor" stroke="none" />
             </svg>
-            <span>Hilfe</span>
+            <span data-i18n="toolbar.help">Hilfe</span>
           </button>
         </div>
       </header>
 
-      <div id="display-popover" class="bg-popover display-popover hidden" role="dialog" aria-label="Darstellung &amp; Effekte">
+      <div id="display-popover" class="bg-popover display-popover hidden" role="dialog" data-i18n-aria-label="display.dialogAria" aria-label="Darstellung &amp; Effekte">
         <div class="bg-popover-header">
-          <span>Darstellung</span>
-          <button type="button" id="btn-display-close" class="bg-popover-close" aria-label="Schließen">×</button>
+          <span data-i18n="display.title">Darstellung</span>
+          <button type="button" id="btn-display-close" class="bg-popover-close" data-i18n-aria-label="common.close" aria-label="Schließen">×</button>
         </div>
         <div class="display-section">
-          <div class="display-section-title">Puzzleteile &amp; Effekte</div>
+          <div class="display-section-title" data-i18n="display.section.pieces">Puzzleteile &amp; Effekte</div>
           <label class="display-switch-row">
             <span class="display-switch-text">
-              <span class="display-switch-title">Plastische Stanzkanten</span>
-              <span class="display-switch-desc">Licht- und Schattenkanten an den Teilen</span>
+              <span class="display-switch-title" data-i18n="display.cutLines.title">Plastische Stanzkanten</span>
+              <span class="display-switch-desc" data-i18n="display.cutLines.desc">Licht- und Schattenkanten an den Teilen</span>
             </span>
             <input type="checkbox" id="chk-cutlines" class="display-switch-input" checked />
             <span class="display-switch-track" aria-hidden="true"></span>
           </label>
           <label class="display-switch-row">
             <span class="display-switch-text">
-              <span class="display-switch-title">Sichtbare Schnittkanten</span>
-              <span class="display-switch-desc">Dreidimensionale Teiledicke am Rand</span>
+              <span class="display-switch-title" data-i18n="display.cutEdge.title">Sichtbare Schnittkanten</span>
+              <span class="display-switch-desc" data-i18n="display.cutEdge.desc">Dreidimensionale Teiledicke am Rand</span>
             </span>
             <input type="checkbox" id="chk-bg-cut-edge-thickness" class="display-switch-input" />
             <span class="display-switch-track" aria-hidden="true"></span>
           </label>
           <label class="display-switch-row">
             <span class="display-switch-text">
-              <span class="display-switch-title">Kontaktschatten</span>
-              <span class="display-switch-desc">Weicher Schatten liegender Teile</span>
+              <span class="display-switch-title" data-i18n="display.contactShadows.title">Kontaktschatten</span>
+              <span class="display-switch-desc" data-i18n="display.contactShadows.desc">Weicher Schatten liegender Teile</span>
             </span>
             <input type="checkbox" id="chk-bg-contact-shadows" class="display-switch-input" />
             <span class="display-switch-track" aria-hidden="true"></span>
           </label>
           <label class="display-switch-row">
             <span class="display-switch-text">
-              <span class="display-switch-title">Schatten beim Greifen</span>
-              <span class="display-switch-desc">Schatten angehobener Teile &amp; Boxen</span>
+              <span class="display-switch-title" data-i18n="display.liftedShadows.title">Schatten beim Greifen</span>
+              <span class="display-switch-desc" data-i18n="display.liftedShadows.desc">Schatten angehobener Teile &amp; Boxen</span>
             </span>
             <input type="checkbox" id="chk-bg-lifted-shadows" class="display-switch-input" />
             <span class="display-switch-track" aria-hidden="true"></span>
           </label>
           <label class="display-switch-row">
             <span class="display-switch-text">
-              <span class="display-switch-title">Lift-Animation</span>
-              <span class="display-switch-desc">Sanftes Anheben &amp; Absetzen beim Greifen</span>
+              <span class="display-switch-title" data-i18n="display.liftAnimation.title">Lift-Animation</span>
+              <span class="display-switch-desc" data-i18n="display.liftAnimation.desc">Sanftes Anheben &amp; Absetzen beim Greifen</span>
             </span>
             <input type="checkbox" id="chk-bg-lift-animation" class="display-switch-input" />
             <span class="display-switch-track" aria-hidden="true"></span>
           </label>
         </div>
         <div class="display-section">
-          <div class="display-section-title">Tisch &amp; Sortierboxen</div>
+          <div class="display-section-title" data-i18n="display.section.table">Tisch &amp; Sortierboxen</div>
           <label class="display-switch-row">
             <span class="display-switch-text">
-              <span class="display-switch-title">Sortierbox-Flächen</span>
-              <span class="display-switch-desc">Farbige Hintergründe der Boxen anzeigen</span>
+              <span class="display-switch-title" data-i18n="display.boxBg.title">Sortierbox-Flächen</span>
+              <span class="display-switch-desc" data-i18n="display.boxBg.desc">Farbige Hintergründe der Boxen anzeigen</span>
             </span>
             <input type="checkbox" id="chk-boxbg" class="display-switch-input" checked />
             <span class="display-switch-track" aria-hidden="true"></span>
           </label>
           <label class="display-switch-row">
             <span class="display-switch-text">
-              <span class="display-switch-title">Box-Namen auf Spielfläche</span>
-              <span class="display-switch-desc">Vergebene Namen neben den Box-Badges anzeigen</span>
+              <span class="display-switch-title" data-i18n="display.boxNames.title">Box-Namen auf Spielfläche</span>
+              <span class="display-switch-desc" data-i18n="display.boxNames.desc">Vergebene Namen neben den Box-Badges anzeigen</span>
             </span>
             <input type="checkbox" id="chk-boxnames" class="display-switch-input" checked />
             <span class="display-switch-track" aria-hidden="true"></span>
           </label>
           <label class="display-switch-row">
             <span class="display-switch-text">
-              <span class="display-switch-title">Tischbeleuchtung (Vignette)</span>
-              <span class="display-switch-desc">Sanfte Randabdunklung der Unterlage</span>
+              <span class="display-switch-title" data-i18n="display.vignette.title">Tischbeleuchtung (Vignette)</span>
+              <span class="display-switch-desc" data-i18n="display.vignette.desc">Sanfte Randabdunklung der Unterlage</span>
             </span>
             <input type="checkbox" id="chk-bg-vignette" class="display-switch-input" />
             <span class="display-switch-track" aria-hidden="true"></span>
           </label>
           <label class="display-switch-row">
             <span class="display-switch-text">
-              <span class="display-switch-title">Auto-Kontrast</span>
-              <span class="display-switch-desc">Passende Unterlage bei neuen Puzzles wählen</span>
+              <span class="display-switch-title" data-i18n="display.autoContrast.title">Auto-Kontrast</span>
+              <span class="display-switch-desc" data-i18n="display.autoContrast.desc">Passende Unterlage bei neuen Puzzles wählen</span>
             </span>
             <input type="checkbox" id="chk-bg-autocontrast" class="display-switch-input" />
             <span class="display-switch-track" aria-hidden="true"></span>
           </label>
         </div>
+        <div class="display-section">
+          <div class="display-section-title" data-i18n="display.section.language">Sprache</div>
+          <div class="display-lang-row">
+            <span class="display-switch-text">
+              <span class="display-switch-title" data-i18n="display.language.title">Oberflächensprache</span>
+              <span class="display-switch-desc" data-i18n="display.language.desc">Deutsch oder Englisch sofort umschalten</span>
+            </span>
+            <div class="path-segmented display-lang-segmented" role="group" data-i18n-aria-label="display.language.aria" aria-label="Sprache wählen">
+              <button type="button" id="btn-lang-de" class="path-seg-btn" aria-pressed="true">Deutsch</button>
+              <button type="button" id="btn-lang-en" class="path-seg-btn" aria-pressed="false">English</button>
+            </div>
+          </div>
+        </div>
         <div class="bg-popover-footer display-popover-footer">
-          <button type="button" id="btn-display-boxes" class="btn btn-sm">Sortierboxen &amp; Farben…</button>
-          <button type="button" id="btn-display-reset" class="btn btn-sm">Standard</button>
+          <button type="button" id="btn-display-boxes" class="btn btn-sm" data-i18n="display.boxesBtn">Sortierboxen &amp; Farben…</button>
+          <button type="button" id="btn-display-reset" class="btn btn-sm" data-i18n="common.default">Standard</button>
         </div>
       </div>
 
-      <div id="debug-popover" class="bg-popover display-popover debug-popover hidden" role="dialog" aria-label="Debug-Optionen">
+      <div id="debug-popover" class="bg-popover display-popover debug-popover hidden" role="dialog" data-i18n-aria-label="debug.dialogAria" aria-label="Debug-Optionen">
         <div class="bg-popover-header">
-          <span>Debug-Ansicht</span>
-          <button type="button" id="btn-debug-close" class="bg-popover-close" aria-label="Schließen">×</button>
+          <span data-i18n="debug.title">Debug-Ansicht</span>
+          <button type="button" id="btn-debug-close" class="bg-popover-close" data-i18n-aria-label="common.close" aria-label="Schließen">×</button>
         </div>
         <div class="display-section">
-          <div class="display-section-title">Puzzleteile</div>
+          <div class="display-section-title" data-i18n="debug.section.pieces">Puzzleteile</div>
           <label class="display-switch-row">
             <span class="display-switch-text">
-              <span class="display-switch-title">Wireframe (Dreiecksnetz)</span>
-              <span class="display-switch-desc">Puzzleteile als Drahtgitter statt Textur zeichnen</span>
+              <span class="display-switch-title" data-i18n="debug.wireframe.title">Wireframe (Dreiecksnetz)</span>
+              <span class="display-switch-desc" data-i18n="debug.wireframe.desc">Puzzleteile als Drahtgitter statt Textur zeichnen</span>
             </span>
             <input type="checkbox" id="chk-debug-wireframe" class="display-switch-input" role="switch" />
             <span class="display-switch-track" aria-hidden="true"></span>
           </label>
           <label class="display-switch-row">
             <span class="display-switch-text">
-              <span class="display-switch-title"><span class="debug-swatch debug-swatch-orange" aria-hidden="true"></span>Wireframe: Stanzkanten</span>
-              <span class="display-switch-desc">Dreiecksnetz der plastischen Stanzkanten (orange)</span>
+              <span class="display-switch-title"><span class="debug-swatch debug-swatch-orange" aria-hidden="true"></span><span data-i18n="debug.dieCutWireframe.title">Wireframe: Stanzkanten</span></span>
+              <span class="display-switch-desc" data-i18n="debug.dieCutWireframe.desc">Dreiecksnetz der plastischen Stanzkanten (orange)</span>
             </span>
             <input type="checkbox" id="chk-debug-diecut-wireframe" class="display-switch-input" role="switch" />
             <span class="display-switch-track" aria-hidden="true"></span>
           </label>
           <label class="display-switch-row">
             <span class="display-switch-text">
-              <span class="display-switch-title"><span class="debug-swatch debug-swatch-magenta" aria-hidden="true"></span>Wireframe: Schnittkanten</span>
-              <span class="display-switch-desc">Extrudiertes 2,5D-Netz der Schnittkanten (magenta)</span>
+              <span class="display-switch-title"><span class="debug-swatch debug-swatch-magenta" aria-hidden="true"></span><span data-i18n="debug.cutEdgeWireframe.title">Wireframe: Schnittkanten</span></span>
+              <span class="display-switch-desc" data-i18n="debug.cutEdgeWireframe.desc">Extrudiertes 2,5D-Netz der Schnittkanten (magenta)</span>
             </span>
             <input type="checkbox" id="chk-debug-cutedge-wireframe" class="display-switch-input" role="switch" />
             <span class="display-switch-track" aria-hidden="true"></span>
           </label>
           <label class="display-switch-row">
             <span class="display-switch-text">
-              <span class="display-switch-title"><span class="debug-swatch debug-swatch-red" aria-hidden="true"></span>Bounding Circle</span>
-              <span class="display-switch-desc">Umschließender Kreis je Teil (rot)</span>
+              <span class="display-switch-title"><span class="debug-swatch debug-swatch-red" aria-hidden="true"></span><span data-i18n="debug.boundingCircle.title">Bounding Circle</span></span>
+              <span class="display-switch-desc" data-i18n="debug.boundingCircle.desc">Umschließender Kreis je Teil (rot)</span>
             </span>
             <input type="checkbox" id="chk-debug-bounding-circle" class="display-switch-input" role="switch" />
             <span class="display-switch-track" aria-hidden="true"></span>
           </label>
           <label class="display-switch-row">
             <span class="display-switch-text">
-              <span class="display-switch-title"><span class="debug-swatch debug-swatch-green" aria-hidden="true"></span>Polygon-Bounds</span>
-              <span class="display-switch-desc">Exakte Bounding Box der Kontur (grün)</span>
+              <span class="display-switch-title"><span class="debug-swatch debug-swatch-green" aria-hidden="true"></span><span data-i18n="debug.polygonBounds.title">Polygon-Bounds</span></span>
+              <span class="display-switch-desc" data-i18n="debug.polygonBounds.desc">Exakte Bounding Box der Kontur (grün)</span>
             </span>
             <input type="checkbox" id="chk-debug-polygon-bounds" class="display-switch-input" role="switch" />
             <span class="display-switch-track" aria-hidden="true"></span>
           </label>
           <label class="display-switch-row">
             <span class="display-switch-text">
-              <span class="display-switch-title"><span class="debug-swatch debug-swatch-blue" aria-hidden="true"></span>Clip-Bounds</span>
-              <span class="display-switch-desc">Bounding Box des Bounding Circle (blau)</span>
+              <span class="display-switch-title"><span class="debug-swatch debug-swatch-blue" aria-hidden="true"></span><span data-i18n="debug.clipBounds.title">Clip-Bounds</span></span>
+              <span class="display-switch-desc" data-i18n="debug.clipBounds.desc">Bounding Box des Bounding Circle (blau)</span>
             </span>
             <input type="checkbox" id="chk-debug-clip-bounds" class="display-switch-input" role="switch" />
             <span class="display-switch-track" aria-hidden="true"></span>
           </label>
           <label class="display-switch-row">
             <span class="display-switch-text">
-              <span class="display-switch-title"><span class="debug-swatch debug-swatch-yellow" aria-hidden="true"></span>Raster-Bounds</span>
-              <span class="display-switch-desc">Ecken- bzw. Raster-Bounding-Box (gelb)</span>
+              <span class="display-switch-title"><span class="debug-swatch debug-swatch-yellow" aria-hidden="true"></span><span data-i18n="debug.gridBounds.title">Raster-Bounds</span></span>
+              <span class="display-switch-desc" data-i18n="debug.gridBounds.desc">Ecken- bzw. Raster-Bounding-Box (gelb)</span>
             </span>
             <input type="checkbox" id="chk-debug-grid-bounds" class="display-switch-input" role="switch" />
             <span class="display-switch-track" aria-hidden="true"></span>
           </label>
         </div>
         <div class="display-section">
-          <div class="display-section-title">Sortierboxen</div>
+          <div class="display-section-title" data-i18n="debug.section.boxes">Sortierboxen</div>
           <label class="display-switch-row">
             <span class="display-switch-text">
-              <span class="display-switch-title"><span class="debug-swatch debug-swatch-box" aria-hidden="true"></span>Freie Rechtecke (Boxen)</span>
-              <span class="display-switch-desc">Freie MaxRects-Flächen in Boxfarbe</span>
+              <span class="display-switch-title"><span class="debug-swatch debug-swatch-box" aria-hidden="true"></span><span data-i18n="debug.boxFreeRects.title">Freie Rechtecke (Boxen)</span></span>
+              <span class="display-switch-desc" data-i18n="debug.boxFreeRects.desc">Freie MaxRects-Flächen in Boxfarbe</span>
             </span>
             <input type="checkbox" id="chk-debug-box-freerects" class="display-switch-input" role="switch" />
             <span class="display-switch-track" aria-hidden="true"></span>
           </label>
           <label class="display-switch-row">
             <span class="display-switch-text">
-              <span class="display-switch-title"><span class="debug-swatch debug-swatch-cyan" aria-hidden="true"></span>Ziel-Rechtecke beim Ziehen</span>
-              <span class="display-switch-desc">Passende FreeRectangles für gehaltenes Teil (Cyan)</span>
+              <span class="display-switch-title"><span class="debug-swatch debug-swatch-cyan" aria-hidden="true"></span><span data-i18n="debug.heldFreeRects.title">Ziel-Rechtecke beim Ziehen</span></span>
+              <span class="display-switch-desc" data-i18n="debug.heldFreeRects.desc">Passende FreeRectangles für gehaltenes Teil (Cyan)</span>
             </span>
             <input type="checkbox" id="chk-debug-held-freerects" class="display-switch-input" role="switch" />
             <span class="display-switch-track" aria-hidden="true"></span>
           </label>
         </div>
         <div class="bg-popover-footer display-popover-footer">
-          <button type="button" id="btn-debug-none" class="btn btn-sm">Alle aus</button>
-          <button type="button" id="btn-debug-reset" class="btn btn-sm">Standard</button>
+          <button type="button" id="btn-debug-none" class="btn btn-sm" data-i18n="debug.allOff">Alle aus</button>
+          <button type="button" id="btn-debug-reset" class="btn btn-sm" data-i18n="common.default">Standard</button>
         </div>
       </div>
 
-      <div id="background-popover" class="bg-popover hidden" role="dialog" aria-label="Tischoberfläche &amp; Hintergrund">
+      <div id="background-popover" class="bg-popover hidden" role="dialog" data-i18n-aria-label="bg.dialogAria" aria-label="Tischoberfläche &amp; Hintergrund">
         <div class="bg-popover-header">
-          <span>Tischoberfläche</span>
-          <button type="button" id="btn-bg-close" class="bg-popover-close" aria-label="Schließen">×</button>
+          <span data-i18n="bg.title">Tischoberfläche</span>
+          <button type="button" id="btn-bg-close" class="bg-popover-close" data-i18n-aria-label="common.close" aria-label="Schließen">×</button>
         </div>
         <div id="bg-preset-grid" class="bg-preset-grid"></div>
         <div id="bg-solid-row" class="bg-solid-row hidden">
-          <label for="bg-solid-color">Hintergrundfarbe</label>
+          <label for="bg-solid-color" data-i18n="bg.solidColorLabel">Hintergrundfarbe</label>
           <input type="color" id="bg-solid-color" />
         </div>
         <div class="bg-popover-footer">
-          <button type="button" id="btn-bg-auto-now" class="btn btn-sm">Auto-Kontrast für aktuelles Bild</button>
+          <button type="button" id="btn-bg-auto-now" class="btn btn-sm" data-i18n="bg.autoContrastNow">Auto-Kontrast für aktuelles Bild</button>
           <span id="bg-auto-hint" class="bg-auto-hint"></span>
         </div>
       </div>
 
-      <div id="sound-popover" class="bg-popover sound-popover hidden" role="dialog" aria-label="Klickton &amp; Lautstärke">
+      <div id="sound-popover" class="bg-popover sound-popover hidden" role="dialog" data-i18n-aria-label="sound.dialogAria" aria-label="Klickton &amp; Lautstärke">
         <div class="bg-popover-header">
-          <span>Klickton</span>
-          <button type="button" id="btn-sound-close" class="bg-popover-close" aria-label="Schließen">×</button>
+          <span data-i18n="sound.title">Klickton</span>
+          <button type="button" id="btn-sound-close" class="bg-popover-close" data-i18n-aria-label="common.close" aria-label="Schließen">×</button>
         </div>
         <div class="sound-popover-body">
           <label class="check-field compact">
             <input type="checkbox" id="chk-sound-enabled" checked />
-            Klickton beim Zusammenfügen
+            <span data-i18n="sound.enabled">Klickton beim Zusammenfügen</span>
           </label>
           <div class="sound-slider-row">
             <div class="sound-slider-header">
-              <label for="sound-volume-slider">Lautstärke</label>
+              <label for="sound-volume-slider" data-i18n="sound.volume">Lautstärke</label>
               <span id="sound-popover-pct" class="sound-popover-pct">100 %</span>
             </div>
             <input type="range" id="sound-volume-slider" class="sound-volume-slider" min="0" max="100" step="1" value="100" />
           </div>
         </div>
         <div class="bg-popover-footer sound-popover-footer">
-          <button type="button" id="btn-sound-test" class="btn btn-sm">Klick testen</button>
+          <button type="button" id="btn-sound-test" class="btn btn-sm" data-i18n="sound.test">Klick testen</button>
         </div>
       </div>
 
@@ -366,7 +379,7 @@
           <div class="box-preview-header-left">
             <span id="box-preview-badge" class="box-preview-badge"></span>
             <span id="box-preview-title" class="box-preview-title"></span>
-            <span id="box-preview-target" class="box-preview-target hidden">Zielbox</span>
+            <span id="box-preview-target" class="box-preview-target hidden" data-i18n="box.target">Zielbox</span>
           </div>
           <span id="box-preview-count" class="box-preview-count"></span>
         </div>
@@ -379,49 +392,49 @@
 
       <main class="canvas-wrap">
         <canvas id="gl-canvas"></canvas>
-        <aside id="reference-panel" class="reference-panel hidden" role="region" aria-label="Vorlagebild">
-          <div id="reference-panel-header" class="reference-panel-header" title="Ziehen zum Verschieben">
-            <span class="reference-panel-title">Vorlage</span>
+        <aside id="reference-panel" class="reference-panel hidden" role="region" data-i18n-aria-label="ref.aria" aria-label="Vorlagebild">
+          <div id="reference-panel-header" class="reference-panel-header" data-i18n-title="ref.headerTitle" title="Ziehen zum Verschieben">
+            <span class="reference-panel-title" data-i18n="ref.title">Vorlage</span>
             <div class="reference-panel-actions">
-              <button type="button" id="btn-ref-zoom-reset" class="btn btn-xs reference-zoom-btn hidden" title="Zoom zurücksetzen (Doppelklick)">100 %</button>
-              <button type="button" id="btn-ref-aspect" class="btn btn-xs reference-aspect-btn" title="Seitenverhältnis beim Skalieren gesperrt – klicken für freie Größe" aria-label="Seitenverhältnis beim Skalieren beibehalten" aria-pressed="true">
+              <button type="button" id="btn-ref-zoom-reset" class="btn btn-xs reference-zoom-btn hidden" data-i18n-title="ref.zoomResetTitle" title="Zoom zurücksetzen (Doppelklick)">100 %</button>
+              <button type="button" id="btn-ref-aspect" class="btn btn-xs reference-aspect-btn" data-i18n-title="ref.aspectLockedTitle" data-i18n-aria-label="ref.aspectAria" title="Seitenverhältnis beim Skalieren gesperrt – klicken für freie Größe" aria-label="Seitenverhältnis beim Skalieren beibehalten" aria-pressed="true">
                 <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
                   <rect x="2.25" y="3.5" width="11.5" height="9" rx="1.25" />
                   <path d="M5 10.25 11 5.75M8.5 5.75H11v2.5M7.5 10.25H5v-2.5" />
                 </svg>
               </button>
-              <button type="button" id="btn-ref-close" class="bg-popover-close" title="Vorlage schließen (Leertaste)" aria-label="Vorlage schließen">×</button>
+              <button type="button" id="btn-ref-close" class="bg-popover-close" data-i18n-title="ref.closeTitle" data-i18n-aria-label="ref.closeAria" title="Vorlage schließen (Leertaste)" aria-label="Vorlage schließen">×</button>
             </div>
           </div>
           <div id="reference-canvas-wrap" class="reference-canvas-wrap">
             <canvas id="reference-canvas" class="reference-canvas"></canvas>
           </div>
-          <div id="reference-resize-handle" class="reference-resize-handle" title="Ziehen zum Skalieren" aria-hidden="true"></div>
+          <div id="reference-resize-handle" class="reference-resize-handle" data-i18n-title="ref.resizeTitle" title="Ziehen zum Skalieren" aria-hidden="true"></div>
         </aside>
         <div id="drop-overlay" class="drop-overlay hidden">
-          <div class="drop-overlay-box">Bild, <code>.jgwz</code> oder <code>.jgw</code> hier ablegen</div>
+          <div class="drop-overlay-box"><span data-i18n="drop.prefix">Bild, </span><code>.jgwz</code><span data-i18n="drop.or"> oder </span><code>.jgw</code><span data-i18n="drop.suffix"> hier ablegen</span></div>
         </div>
         <div id="empty-state" class="empty-state">
           <h1>JigsawWeb</h1>
-          <p>Puzzeln direkt im Browser — alle Bilder & Spielstände bleiben privat auf deinem Gerät.</p>
+          <p data-i18n="empty.subtitle">Puzzeln direkt im Browser — alle Bilder &amp; Spielstände bleiben privat auf deinem Gerät.</p>
           <div class="empty-actions">
-            <button id="btn-empty-new" class="btn btn-primary">Neues Puzzle…</button>
-            <button id="btn-empty-stock" class="btn">Lizenzfreie Bilder</button>
-            <button id="btn-empty-library" class="btn">Bibliothek öffnen</button>
-            <button id="btn-empty-sample" class="btn">Beispielbild starten</button>
-            <button id="btn-empty-help" class="btn">Online-Hilfe</button>
+            <button id="btn-empty-new" class="btn btn-primary" data-i18n="empty.btnNew">Neues Puzzle…</button>
+            <button id="btn-empty-stock" class="btn" data-i18n="empty.btnStock">Lizenzfreie Bilder</button>
+            <button id="btn-empty-library" class="btn" data-i18n="empty.btnLibrary">Bibliothek öffnen</button>
+            <button id="btn-empty-sample" class="btn" data-i18n="empty.btnSample">Beispielbild starten</button>
+            <button id="btn-empty-help" class="btn" data-i18n="empty.btnHelp">Online-Hilfe</button>
           </div>
           <div id="empty-recent-wrap" class="empty-recent hidden">
-            <div class="empty-recent-title">Zuletzt gespielt</div>
+            <div class="empty-recent-title" data-i18n="empty.recentTitle">Zuletzt gespielt</div>
             <div id="empty-recent-list" class="empty-recent-list"></div>
           </div>
           <div class="shortcuts">
-            <span><b>Linksklick:</b> Teil/Box ziehen</span>
-            <span><b>Mausrad / ← →:</b> Drehen / Zoomen</span>
-            <span><b>Rechtsklick:</b> Verschieben</span>
-            <span><b>Shift / Mittelklick:</b> Mehrfachauswahl</span>
-            <span><b>Tasten 1–9, A–Z / 0:</b> In Box / Aus Box</span>
-            <span><b>Strg+V / Drag &amp; Drop:</b> Bild direkt laden</span>
+            <span><b data-i18n="empty.shortcut.dragKey">Linksklick:</b> <span data-i18n="empty.shortcut.dragVal">Teil/Box ziehen</span></span>
+            <span><b data-i18n="empty.shortcut.wheelKey">Mausrad / ← →:</b> <span data-i18n="empty.shortcut.wheelVal">Drehen / Zoomen</span></span>
+            <span><b data-i18n="empty.shortcut.panKey">Rechtsklick:</b> <span data-i18n="empty.shortcut.panVal">Verschieben</span></span>
+            <span><b data-i18n="empty.shortcut.selectKey">Shift / Mittelklick:</b> <span data-i18n="empty.shortcut.selectVal">Mehrfachauswahl</span></span>
+            <span><b data-i18n="empty.shortcut.boxKey">Tasten 1–9, A–Z / 0:</b> <span data-i18n="empty.shortcut.boxVal">In Box / Aus Box</span></span>
+            <span><b data-i18n="empty.shortcut.pasteKey">Strg+V / Drag &amp; Drop:</b> <span data-i18n="empty.shortcut.pasteVal">Bild direkt laden</span></span>
           </div>
         </div>
       </main>
@@ -438,27 +451,27 @@
     <div id="modal-new" class="modal hidden">
       <div class="modal-card modal-xl">
         <div class="modal-header">
-          <h2>Neues Puzzle</h2>
-          <button class="modal-close" data-close="modal-new">×</button>
+          <h2 data-i18n="new.title">Neues Puzzle</h2>
+          <button class="modal-close" data-close="modal-new" data-i18n-aria-label="common.close" aria-label="Schließen">×</button>
         </div>
         <div class="modal-body">
           <!-- Step 1: Choose Image Source -->
           <div id="new-step-source">
             <div class="tab-bar">
-              <button type="button" class="tab-btn active" data-tab="local">Eigenes Bild</button>
-              <button type="button" class="tab-btn" data-tab="stock">Lizenzfreie Bilder</button>
-              <button type="button" class="tab-btn" data-tab="saved">Gespeicherte Bilder &amp; Beispiele</button>
+              <button type="button" class="tab-btn active" data-tab="local" data-i18n="new.tab.local">Eigenes Bild</button>
+              <button type="button" class="tab-btn" data-tab="stock" data-i18n="new.tab.stock">Lizenzfreie Bilder</button>
+              <button type="button" class="tab-btn" data-tab="saved" data-i18n="new.tab.saved">Gespeicherte Bilder &amp; Beispiele</button>
             </div>
 
             <!-- Tab: Local Image -->
             <div id="new-tab-local" class="tab-panel">
               <div id="new-dropzone" class="dropzone">
                 <div class="dropzone-icon">🖼</div>
-                <div class="dropzone-title">Bild hierher ziehen oder Datei auswählen</div>
-                <div class="dropzone-sub">JPEG, PNG, WebP, AVIF · Bleibt lokal in deinem Browser (kein Server-Upload) · Tipp: Strg+V fügt Bilder aus der Zwischenablage ein</div>
+                <div class="dropzone-title" data-i18n="new.dropzone.title">Bild hierher ziehen oder Datei auswählen</div>
+                <div class="dropzone-sub" data-i18n="new.dropzone.sub">JPEG, PNG, WebP, AVIF · Bleibt lokal in deinem Browser (kein Server-Upload) · Tipp: Strg+V fügt Bilder aus der Zwischenablage ein</div>
                 <div class="dropzone-actions">
-                  <button type="button" id="btn-pick-local-image" class="btn btn-primary">Bilddatei wählen…</button>
-                  <button type="button" id="btn-new-load-sample" class="btn">Beispielbild (Herbst in Québec)</button>
+                  <button type="button" id="btn-pick-local-image" class="btn btn-primary" data-i18n="new.dropzone.pick">Bilddatei wählen…</button>
+                  <button type="button" id="btn-new-load-sample" class="btn" data-i18n="new.dropzone.sample">Beispielbild (Herbst in Québec)</button>
                 </div>
               </div>
             </div>
@@ -466,33 +479,33 @@
             <!-- Tab: License-free Stock Images -->
             <div id="new-tab-stock" class="tab-panel hidden">
               <div class="stock-toolbar">
-                <select id="stock-provider" class="select-input" title="Bildquelle">
-                  <option value="wikimedia" selected>Wikimedia Commons</option>
-                  <option value="smk">SMK Kunstmuseum (CC0)</option>
-                  <option value="nasa">NASA / Weltraum (PD)</option>
-                  <option value="pexels">Pexels (API-Key)</option>
-                  <option value="pixabay">Pixabay (API-Key)</option>
+                <select id="stock-provider" class="select-input" data-i18n-title="new.stock.providerTitle" title="Bildquelle">
+                  <option value="wikimedia" selected data-i18n="new.stock.providerWikimedia">Wikimedia Commons</option>
+                  <option value="smk" data-i18n="new.stock.providerSmk">SMK Kunstmuseum (CC0)</option>
+                  <option value="nasa" data-i18n="new.stock.providerNasa">NASA / Weltraum (PD)</option>
+                  <option value="pexels" data-i18n="new.stock.providerPexels">Pexels (API-Key)</option>
+                  <option value="pixabay" data-i18n="new.stock.providerPixabay">Pixabay (API-Key)</option>
                 </select>
                 <input type="search" id="stock-query" class="text-input" placeholder="Suchbegriff (z. B. alps, castle, van gogh, forest)…" />
-                <select id="stock-min-pieces" class="select-input" title="Mindestauflösung nach gewünschter Teilezahl">
-                  <option value="0">Alle Auflösungen</option>
-                  <option value="150">Geeignet für ≥ 150 Teile</option>
-                  <option value="300" selected>Geeignet für ≥ 300 Teile</option>
-                  <option value="500">Geeignet für ≥ 500 Teile</option>
-                  <option value="1000">Geeignet für ≥ 1000 Teile</option>
+                <select id="stock-min-pieces" class="select-input" data-i18n-title="new.stock.minPiecesTitle" title="Mindestauflösung nach gewünschter Teilezahl">
+                  <option value="0" data-i18n="new.stock.minPiecesAll">Alle Auflösungen</option>
+                  <option value="150" data-i18n="new.stock.minPieces150">Geeignet für ≥ 150 Teile</option>
+                  <option value="300" selected data-i18n="new.stock.minPieces300">Geeignet für ≥ 300 Teile</option>
+                  <option value="500" data-i18n="new.stock.minPieces500">Geeignet für ≥ 500 Teile</option>
+                  <option value="1000" data-i18n="new.stock.minPieces1000">Geeignet für ≥ 1000 Teile</option>
                 </select>
-                <select id="stock-orientation" class="select-input" title="Bildformat">
-                  <option value="any">Alle Formate</option>
-                  <option value="landscape">Querformat</option>
-                  <option value="portrait">Hochformat</option>
-                  <option value="square">Quadratisch</option>
+                <select id="stock-orientation" class="select-input" data-i18n-title="new.stock.orientationTitle" title="Bildformat">
+                  <option value="any" data-i18n="new.stock.orientationAny">Alle Formate</option>
+                  <option value="landscape" data-i18n="new.stock.orientationLandscape">Querformat</option>
+                  <option value="portrait" data-i18n="new.stock.orientationPortrait">Hochformat</option>
+                  <option value="square" data-i18n="new.stock.orientationSquare">Quadratisch</option>
                 </select>
-                <button type="button" id="btn-stock-search" class="btn btn-primary">Suchen</button>
+                <button type="button" id="btn-stock-search" class="btn btn-primary" data-i18n="new.stock.search">Suchen</button>
               </div>
               <div class="stock-subbar">
                 <div id="stock-chips" class="topic-chips"></div>
                 <div class="stock-subbar-actions">
-                  <button type="button" id="btn-stock-shuffle" class="btn btn-xs" title="Neue zufällige Bildauswahl laden">↻ Neu mischen</button>
+                  <button type="button" id="btn-stock-shuffle" class="btn btn-xs" data-i18n="new.stock.shuffle" data-i18n-title="new.stock.shuffleTitle" title="Neue zufällige Bildauswahl laden">↻ Neu mischen</button>
                   <label class="check-field compact"><input type="checkbox" id="stock-featured" checked /> <span id="stock-featured-label">Nur Qualitätsbilder</span></label>
                 </div>
               </div>
@@ -500,7 +513,7 @@
               <div id="stock-status" class="stock-status"></div>
               <div id="stock-grid" class="stock-grid"></div>
               <div class="stock-more-wrap">
-                <button type="button" id="btn-stock-more" class="btn hidden">Mehr Bilder laden</button>
+                <button type="button" id="btn-stock-more" class="btn hidden" data-i18n="new.stock.loadMore">Mehr Bilder laden</button>
               </div>
             </div>
 
@@ -513,80 +526,80 @@
           <!-- Step 2: Configure Puzzle -->
           <div id="new-step-config" class="hidden">
             <div class="config-topbar">
-              <button type="button" id="btn-new-back" class="btn">← Anderes Bild wählen</button>
-              <input type="text" id="new-title" class="text-input config-title-input" placeholder="Puzzle-Name" />
+              <button type="button" id="btn-new-back" class="btn" data-i18n="new.back">← Anderes Bild wählen</button>
+              <input type="text" id="new-title" class="text-input config-title-input" data-i18n-placeholder="new.titlePlaceholder" placeholder="Puzzle-Name" />
             </div>
             <div class="new-puzzle-grid">
               <div class="preview-box">
                 <canvas id="new-preview-canvas" width="480" height="330"></canvas>
                 <div id="new-crop-toolbar" class="crop-toolbar hidden">
                   <div class="crop-toolbar-row">
-                    <label for="new-crop-zoom">Zoom</label>
+                    <label for="new-crop-zoom" data-i18n="new.crop.zoom">Zoom</label>
                     <input type="range" id="new-crop-zoom" min="1" max="4" step="0.02" value="1" />
                     <span id="new-crop-zoom-label" class="crop-zoom-label">100 %</span>
-                    <button type="button" id="btn-new-crop-reset" class="btn btn-xs">Zurücksetzen</button>
+                    <button type="button" id="btn-new-crop-reset" class="btn btn-xs" data-i18n="common.reset">Zurücksetzen</button>
                   </div>
-                  <div class="crop-hint">Ziehen zum Verschieben · Mausrad zum Zoomen</div>
+                  <div class="crop-hint" data-i18n="new.crop.hint">Ziehen zum Verschieben · Mausrad zum Zoomen</div>
                 </div>
                 <div id="new-alpha-toolbar" class="crop-toolbar hidden">
                   <div class="crop-toolbar-row">
-                    <label for="new-alpha-smooth">Kontur-Glättung</label>
+                    <label for="new-alpha-smooth" data-i18n="new.alpha.smooth">Kontur-Glättung</label>
                     <input type="range" id="new-alpha-smooth" min="0" max="100" step="5" value="45" />
                     <span id="new-alpha-smooth-label" class="crop-zoom-label">45 %</span>
                   </div>
                   <div class="crop-toolbar-row">
-                    <label for="new-alpha-margin">Rand-Abstand</label>
+                    <label for="new-alpha-margin" data-i18n="new.alpha.margin">Rand-Abstand</label>
                     <input type="range" id="new-alpha-margin" min="0" max="16" step="1" value="4" />
                     <span id="new-alpha-margin-label" class="crop-zoom-label">4 px</span>
                   </div>
-                  <div class="crop-hint">Kontur automatisch aus Bildtransparenz (PNG/WebP) erkannt</div>
+                  <div class="crop-hint" data-i18n="new.alpha.hint">Kontur automatisch aus Bildtransparenz (PNG/WebP) erkannt</div>
                 </div>
                 <div id="new-cutout-toolbar" class="crop-toolbar hidden">
                   <div class="crop-toolbar-row">
-                    <label for="new-cutout-method">Verfahren</label>
+                    <label for="new-cutout-method" data-i18n="new.cutout.method">Verfahren</label>
                     <select id="new-cutout-method" class="select-input">
-                      <option value="mbd" selected>Schnell (Farbflutung)</option>
-                      <option value="grabcut">GrabCut (Kanten &amp; Farbe)</option>
-                      <option value="sam">Interaktive KI (SAM)</option>
+                      <option value="mbd" selected data-i18n="new.cutout.methodMbd">Schnell (Farbflutung)</option>
+                      <option value="grabcut" data-i18n="new.cutout.methodGrabcut">GrabCut (Kanten &amp; Farbe)</option>
+                      <option value="sam" data-i18n="new.cutout.methodSam">Interaktive KI (SAM)</option>
                     </select>
                   </div>
                   <div id="new-cutout-status" class="cutout-status hidden"></div>
                   <div class="crop-toolbar-row">
-                    <label for="new-cutout-tolerance">Toleranz</label>
+                    <label for="new-cutout-tolerance" data-i18n="new.cutout.tolerance">Toleranz</label>
                     <input type="range" id="new-cutout-tolerance" min="10" max="90" step="2" value="45" />
                     <span id="new-cutout-tolerance-label" class="crop-zoom-label">45 %</span>
                   </div>
                   <div class="crop-toolbar-row">
-                    <label for="new-cutout-smooth">Kontur-Glättung</label>
+                    <label for="new-cutout-smooth" data-i18n="new.cutout.smooth">Kontur-Glättung</label>
                     <input type="range" id="new-cutout-smooth" min="0" max="100" step="5" value="30" />
                     <span id="new-cutout-smooth-label" class="crop-zoom-label">30 %</span>
                   </div>
                   <div class="crop-toolbar-row">
-                    <label for="new-cutout-margin">Rand-Abstand</label>
+                    <label for="new-cutout-margin" data-i18n="new.cutout.margin">Rand-Abstand</label>
                     <input type="range" id="new-cutout-margin" min="0" max="16" step="1" value="1" />
                     <span id="new-cutout-margin-label" class="crop-zoom-label">1 px</span>
                   </div>
                   <div class="crop-toolbar-row">
-                    <label for="new-cutout-zoom">Vorschau-Zoom</label>
+                    <label for="new-cutout-zoom" data-i18n="new.cutout.zoom">Vorschau-Zoom</label>
                     <input type="range" id="new-cutout-zoom" min="1" max="12" step="0.1" value="1" />
                     <span id="new-cutout-zoom-label" class="crop-zoom-label">100 %</span>
-                    <button type="button" id="btn-cutout-expand" class="btn btn-xs" title="Vorschaubild im Dialog vergrößern / verkleinern">⤢ Groß</button>
+                    <button type="button" id="btn-cutout-expand" class="btn btn-xs" data-i18n-title="new.cutout.expandTitle" title="Vorschaubild im Dialog vergrößern / verkleinern">⤢ Groß</button>
                   </div>
                   <div class="crop-toolbar-row">
-                    <label for="new-cutout-bg-mode">Rest-Hintergrund</label>
+                    <label for="new-cutout-bg-mode" data-i18n="new.cutout.bgMode">Rest-Hintergrund</label>
                     <select id="new-cutout-bg-mode" class="select-input">
-                      <option value="original" selected>Original (Foto)</option>
-                      <option value="wood">Birkenholz</option>
-                      <option value="transparent">Transparent</option>
+                      <option value="original" selected data-i18n="new.cutout.bgOriginal">Original (Foto)</option>
+                      <option value="wood" data-i18n="new.cutout.bgWood">Birkenholz</option>
+                      <option value="transparent" data-i18n="new.cutout.bgTransparent">Transparent</option>
                     </select>
                   </div>
                   <div class="cutout-actions">
-                    <button type="button" id="btn-cutout-mode-bg" class="btn btn-xs active">− Hintergrund</button>
-                    <button type="button" id="btn-cutout-mode-fg" class="btn btn-xs">+ Motiv behalten</button>
-                    <button type="button" id="btn-cutout-mode-contour" class="btn btn-xs" title="Konturpunkte direkt verschieben, einfügen oder löschen">✎ Kontur</button>
-                    <button type="button" id="btn-cutout-undo" class="btn btn-xs" title="Rückgängig (Strg+Z)" disabled>↶</button>
-                    <button type="button" id="btn-cutout-redo" class="btn btn-xs" title="Wiederherstellen (Strg+Y)" disabled>↷</button>
-                    <button type="button" id="btn-cutout-reset" class="btn btn-xs">Zurücksetzen</button>
+                    <button type="button" id="btn-cutout-mode-bg" class="btn btn-xs active" data-i18n="new.cutout.modeBg">− Hintergrund</button>
+                    <button type="button" id="btn-cutout-mode-fg" class="btn btn-xs" data-i18n="new.cutout.modeFg">+ Motiv behalten</button>
+                    <button type="button" id="btn-cutout-mode-contour" class="btn btn-xs" data-i18n="new.cutout.modeContour" data-i18n-title="new.cutout.modeContourTitle" title="Konturpunkte direkt verschieben, einfügen oder löschen">✎ Kontur</button>
+                    <button type="button" id="btn-cutout-undo" class="btn btn-xs" data-i18n-title="new.cutout.undoTitle" title="Rückgängig (Strg+Z)" disabled>↶</button>
+                    <button type="button" id="btn-cutout-redo" class="btn btn-xs" data-i18n-title="new.cutout.redoTitle" title="Wiederherstellen (Strg+Y)" disabled>↷</button>
+                    <button type="button" id="btn-cutout-reset" class="btn btn-xs" data-i18n="common.reset">Zurücksetzen</button>
                   </div>
                   <div id="new-cutout-hint" class="crop-hint">Linksklick: Punkt/Malen · Mausrad: Zoomen · Rechtsklick: Verschieben · Strg+Z/Y: Undo/Redo</div>
                 </div>
@@ -594,37 +607,37 @@
               </div>
               <div class="form-col">
                 <div class="field">
-                  <span>Stil / Form</span>
+                  <span data-i18n="new.styleLabel">Stil / Form</span>
                   <div class="style-row">
                     <select id="new-style"></select>
-                    <button type="button" id="btn-new-style-edit" class="btn" title="Stanzform im Editor anpassen">Form…</button>
+                    <button type="button" id="btn-new-style-edit" class="btn" data-i18n="new.styleEdit" data-i18n-title="new.styleEditTitle" title="Stanzform im Editor anpassen">Form…</button>
                   </div>
                 </div>
                 <div id="new-whimsy-theme-field" class="field hidden">
-                  <span>Whimsy-Thema</span>
+                  <span data-i18n="new.whimsyThemeLabel">Whimsy-Thema</span>
                   <select id="new-whimsy-theme"></select>
                 </div>
                 <div id="new-shape-field" class="field hidden">
-                  <span>Außenform (Holzschnitt)</span>
+                  <span data-i18n="new.shapeLabel">Außenform (Holzschnitt)</span>
                   <div class="style-row">
                     <select id="new-shape"></select>
-                    <button type="button" id="btn-new-shape-svg" class="btn" title="Eigene Außenkontur als SVG laden">SVG…</button>
-                    <button type="button" id="btn-new-shape-cutout" class="btn" title="Motiv aus normalem Foto automatisch freistellen">✂ Freistellen</button>
+                    <button type="button" id="btn-new-shape-svg" class="btn" data-i18n="new.shapeSvg" data-i18n-title="new.shapeSvgTitle" title="Eigene Außenkontur als SVG laden">SVG…</button>
+                    <button type="button" id="btn-new-shape-cutout" class="btn" data-i18n="new.cutout.btn" data-i18n-title="new.cutout.btnTitle" title="Motiv aus normalem Foto automatisch freistellen">✂ Freistellen</button>
                   </div>
                 </div>
                 <div class="pieces-preview-wrap">
                   <div class="pieces-preview-header">
-                    <span>Teile-Vorschau</span>
-                    <button type="button" id="btn-new-reroll" class="btn btn-xs" title="Neue Beispielformen würfeln">↻ Neu</button>
+                    <span data-i18n="new.piecesPreview">Teile-Vorschau</span>
+                    <button type="button" id="btn-new-reroll" class="btn btn-xs" data-i18n="new.piecesReroll" data-i18n-title="new.piecesRerollTitle" title="Neue Beispielformen würfeln">↻ Neu</button>
                   </div>
                   <canvas id="new-pieces-preview-canvas" class="pieces-preview-canvas" width="360" height="192"></canvas>
                 </div>
                 <div class="config-checks">
-                  <label class="check-field"><input type="checkbox" id="new-grid" checked /> Im Raster anordnen</label>
-                  <label class="check-field"><input type="checkbox" id="new-rotate" checked /> Teile zufällig drehen</label>
+                  <label class="check-field"><input type="checkbox" id="new-grid" checked /> <span data-i18n="new.grid">Im Raster anordnen</span></label>
+                  <label class="check-field"><input type="checkbox" id="new-rotate" checked /> <span data-i18n="new.rotate">Teile zufällig drehen</span></label>
                 </div>
                 <label class="field">
-                  <span>Teileanzahl: <b id="new-count-label">10 × 7 = 70</b></span>
+                  <span><span data-i18n="new.countLabel">Teileanzahl: </span><b id="new-count-label">10 × 7 = 70</b></span>
                   <input type="range" id="new-pieces" min="2" max="50" value="7" />
                 </label>
                 <div id="new-res-info" class="piece-summary"></div>
@@ -633,8 +646,8 @@
           </div>
         </div>
         <div id="new-footer-config" class="modal-footer hidden">
-          <button class="btn" data-close="modal-new">Abbrechen</button>
-          <button id="btn-create-puzzle" class="btn btn-primary">Puzzle erstellen</button>
+          <button class="btn" data-close="modal-new" data-i18n="common.cancel">Abbrechen</button>
+          <button id="btn-create-puzzle" class="btn btn-primary" data-i18n="new.create">Puzzle erstellen</button>
         </div>
       </div>
     </div>
@@ -644,30 +657,30 @@
       <div class="modal-card modal-xl">
         <div class="modal-header">
           <div class="modal-header-left">
-            <h2>Puzzle-Bibliothek</h2>
+            <h2 data-i18n="lib.title">Puzzle-Bibliothek</h2>
             <span id="library-storage-info" class="storage-pill"></span>
           </div>
-          <button class="modal-close" data-close="modal-library">×</button>
+          <button class="modal-close" data-close="modal-library" data-i18n-aria-label="common.close" aria-label="Schließen">×</button>
         </div>
         <div class="modal-body">
           <div class="tab-bar">
-            <button type="button" class="tab-btn active" data-tab="puzzles">Meine Puzzles</button>
-            <button type="button" class="tab-btn" data-tab="images">Meine Bilder</button>
+            <button type="button" class="tab-btn active" data-tab="puzzles" data-i18n="lib.tab.puzzles">Meine Puzzles</button>
+            <button type="button" class="tab-btn" data-tab="images" data-i18n="lib.tab.images">Meine Bilder</button>
           </div>
 
           <!-- Tab: Puzzles -->
           <div id="lib-tab-puzzles" class="tab-panel">
             <div class="lib-toolbar">
-              <input type="search" id="lib-search" class="text-input" placeholder="Puzzles durchsuchen…" />
+              <input type="search" id="lib-search" class="text-input" data-i18n-placeholder="lib.searchPlaceholder" placeholder="Puzzles durchsuchen…" />
               <select id="lib-filter" class="select-input">
-                <option value="all">Alle Status</option>
-                <option value="active">In Arbeit</option>
-                <option value="done">Fertig</option>
+                <option value="all" data-i18n="lib.filter.all">Alle Status</option>
+                <option value="active" data-i18n="lib.filter.active">In Arbeit</option>
+                <option value="done" data-i18n="lib.filter.done">Fertig</option>
               </select>
               <select id="lib-sort" class="select-input">
-                <option value="recent">Zuletzt gespielt</option>
-                <option value="name">Name (A–Z)</option>
-                <option value="progress">Fortschritt</option>
+                <option value="recent" data-i18n="lib.sort.recent">Zuletzt gespielt</option>
+                <option value="name" data-i18n="lib.sort.name">Name (A–Z)</option>
+                <option value="progress" data-i18n="lib.sort.progress">Fortschritt</option>
               </select>
             </div>
             <div id="lib-puzzles-grid" class="library-grid"></div>
@@ -680,10 +693,10 @@
         </div>
         <div class="modal-footer modal-footer-split">
           <div class="modal-footer-left">
-            <button type="button" id="btn-lib-import" class="btn">Import (.jgwz / .jgw)…</button>
-            <button type="button" id="btn-lib-new" class="btn btn-primary">Neues Puzzle…</button>
+            <button type="button" id="btn-lib-import" class="btn" data-i18n="lib.import">Import (.jgwz / .jgw)…</button>
+            <button type="button" id="btn-lib-new" class="btn btn-primary" data-i18n="lib.newPuzzle">Neues Puzzle…</button>
           </div>
-          <button type="button" class="btn" data-close="modal-library">Schließen</button>
+          <button type="button" class="btn" data-close="modal-library" data-i18n="common.close">Schließen</button>
         </div>
       </div>
     </div>
@@ -692,28 +705,27 @@
     <div id="modal-jgw-image" class="modal hidden">
       <div class="modal-card modal-wide">
         <div class="modal-header">
-          <h2>Zugehöriges Bild für .jgw wählen</h2>
-          <button class="modal-close" data-close="modal-jgw-image">×</button>
+          <h2 data-i18n="jgw.title">Zugehöriges Bild für .jgw wählen</h2>
+          <button class="modal-close" data-close="modal-jgw-image" data-i18n-aria-label="common.close" aria-label="Schließen">×</button>
         </div>
         <div class="modal-body jgw-image-body">
           <div id="jgw-image-hint" class="jgw-image-hint"></div>
           <div id="jgw-image-dropzone" class="dropzone dropzone-compact">
-            <div class="dropzone-title">Bilddatei hierher ziehen oder auswählen</div>
+            <div class="dropzone-title" data-i18n="jgw.dropzone.title">Bilddatei hierher ziehen oder auswählen</div>
             <div class="dropzone-sub">
-              Aus Sicherheitsgründen dürfen Browser Nachbardateien nicht automatisch von der Festplatte lesen.
-              Tipp: Du kannst <code>.jgw</code> und Bild beim Import auch direkt zusammen auswählen oder ins Fenster ziehen.
+              <span data-i18n="jgw.dropzone.sub1">Aus Sicherheitsgründen dürfen Browser Nachbardateien nicht automatisch von der Festplatte lesen. Tipp: Du kannst </span><code>.jgw</code><span data-i18n="jgw.dropzone.sub2"> und Bild beim Import auch direkt zusammen auswählen oder ins Fenster ziehen.</span>
             </div>
             <div class="dropzone-actions">
-              <button type="button" id="btn-jgw-pick-image" class="btn btn-primary">Bilddatei wählen…</button>
+              <button type="button" id="btn-jgw-pick-image" class="btn btn-primary" data-i18n="jgw.pickImage">Bilddatei wählen…</button>
             </div>
           </div>
           <div id="jgw-saved-wrap" class="jgw-saved-wrap hidden">
-            <div class="jgw-saved-title">Oder aus gespeicherten Bildern wählen:</div>
+            <div class="jgw-saved-title" data-i18n="jgw.savedTitle">Oder aus gespeicherten Bildern wählen:</div>
             <div id="jgw-saved-grid" class="jgw-saved-grid"></div>
           </div>
         </div>
         <div class="modal-footer">
-          <button type="button" class="btn" data-close="modal-jgw-image">Abbrechen</button>
+          <button type="button" class="btn" data-close="modal-jgw-image" data-i18n="common.cancel">Abbrechen</button>
         </div>
       </div>
     </div>
@@ -722,37 +734,37 @@
     <div id="modal-path" class="modal hidden">
       <div class="modal-card modal-path-card">
         <div class="modal-header">
-          <h2>Stanzform-Editor</h2>
-          <button type="button" id="btn-path-close" class="modal-close" aria-label="Schließen">×</button>
+          <h2 data-i18n="path.title">Stanzform-Editor</h2>
+          <button type="button" id="btn-path-close" class="modal-close" data-i18n-aria-label="common.close" aria-label="Schließen">×</button>
         </div>
         <div id="path-context-banner" class="path-context-banner hidden"></div>
         <div class="modal-body path-editor-grid">
           <div class="preview-box path-preview-col">
-            <div class="path-segmented" role="group" aria-label="Vorschau-Ansicht">
-              <button type="button" id="btn-path-view-grid" class="path-seg-btn" aria-pressed="false">2×2 Verbund</button>
-              <button type="button" id="btn-path-view-grid3" class="path-seg-btn active" aria-pressed="true">3×3 Verbund</button>
-              <button type="button" id="btn-path-view-single" class="path-seg-btn" aria-pressed="false">Einzelteil</button>
+            <div class="path-segmented" role="group" data-i18n-aria-label="path.viewAria" aria-label="Vorschau-Ansicht">
+              <button type="button" id="btn-path-view-grid" class="path-seg-btn" aria-pressed="false" data-i18n="path.viewGrid2">2×2 Verbund</button>
+              <button type="button" id="btn-path-view-grid3" class="path-seg-btn active" aria-pressed="true" data-i18n="path.viewGrid3">3×3 Verbund</button>
+              <button type="button" id="btn-path-view-single" class="path-seg-btn" aria-pressed="false" data-i18n="path.viewSingle">Einzelteil</button>
             </div>
             <canvas id="path-preview-canvas" width="320" height="320"></canvas>
-            <div id="path-hover-hint" class="path-hover-hint">Fahre über einen Regler, um den Bereich in der Vorschau hervorzuheben.</div>
+            <div id="path-hover-hint" class="path-hover-hint" data-i18n="path.hint.default">Fahre über einen Regler, um den Bereich in der Vorschau hervorzuheben.</div>
             <div class="preview-actions">
-              <button type="button" id="btn-path-random" class="btn">↻ Neu würfeln</button>
-              <button type="button" id="btn-path-default" class="btn">Standard</button>
-              <button type="button" id="btn-path-import" class="btn">Import .jpt</button>
-              <button type="button" id="btn-path-export" class="btn">Export .jpt</button>
+              <button type="button" id="btn-path-random" class="btn" data-i18n="path.random">↻ Neu würfeln</button>
+              <button type="button" id="btn-path-default" class="btn" data-i18n="common.default">Standard</button>
+              <button type="button" id="btn-path-import" class="btn" data-i18n="path.import">Import .jpt</button>
+              <button type="button" id="btn-path-export" class="btn" data-i18n="path.export">Export .jpt</button>
             </div>
           </div>
           <div class="form-col path-controls-col">
             <div class="path-topbar">
               <label class="field path-preset-field">
-                <span>Vorlage</span>
+                <span data-i18n="path.presetLabel">Vorlage</span>
                 <select id="path-preset"></select>
               </label>
               <div class="field path-mode-field">
-                <span>Ansicht</span>
-                <div class="path-segmented" role="group" aria-label="Editor-Modus">
-                  <button type="button" id="btn-path-mode-simple" class="path-seg-btn active" aria-pressed="true">Einfach</button>
-                  <button type="button" id="btn-path-mode-advanced" class="path-seg-btn" aria-pressed="false">Erweitert</button>
+                <span data-i18n="path.modeLabel">Ansicht</span>
+                <div class="path-segmented" role="group" data-i18n-aria-label="path.modeAria" aria-label="Editor-Modus">
+                  <button type="button" id="btn-path-mode-simple" class="path-seg-btn active" aria-pressed="true" data-i18n="path.modeSimple">Einfach</button>
+                  <button type="button" id="btn-path-mode-advanced" class="path-seg-btn" aria-pressed="false" data-i18n="path.modeAdvanced">Erweitert</button>
                 </div>
               </div>
             </div>
@@ -760,8 +772,8 @@
           </div>
         </div>
         <div class="modal-footer">
-          <button type="button" id="btn-path-cancel" class="btn">Abbrechen</button>
-          <button type="button" id="btn-path-apply" class="btn btn-primary">Übernehmen</button>
+          <button type="button" id="btn-path-cancel" class="btn" data-i18n="common.cancel">Abbrechen</button>
+          <button type="button" id="btn-path-apply" class="btn btn-primary" data-i18n="common.apply">Übernehmen</button>
         </div>
       </div>
     </div>
@@ -770,13 +782,13 @@
     <div id="modal-colors" class="modal hidden">
       <div class="modal-card modal-colors-card">
         <div class="modal-header">
-          <h2>Sortierboxen &amp; Farben</h2>
-          <button class="modal-close" data-close="modal-colors">×</button>
+          <h2 data-i18n="colors.title">Sortierboxen &amp; Farben</h2>
+          <button class="modal-close" data-close="modal-colors" data-i18n-aria-label="common.close" aria-label="Schließen">×</button>
         </div>
         <div class="modal-body" id="colors-body"></div>
         <div class="modal-footer modal-footer-split">
-          <button type="button" id="btn-colors-reset" class="btn">Standardfarben</button>
-          <button class="btn btn-primary" data-close="modal-colors">Fertig</button>
+          <button type="button" id="btn-colors-reset" class="btn" data-i18n="colors.reset">Standardfarben</button>
+          <button class="btn btn-primary" data-close="modal-colors" data-i18n="common.done">Fertig</button>
         </div>
       </div>
     </div>
@@ -785,23 +797,23 @@
     <div id="modal-stats" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="stats-modal-title">
       <div class="modal-card modal-xl modal-stats-card">
         <div class="modal-header">
-          <h2 id="stats-modal-title">Spielstatistik</h2>
-          <button type="button" class="modal-close" data-close="modal-stats" aria-label="Schließen">×</button>
+          <h2 id="stats-modal-title" data-i18n="stats.title">Spielstatistik</h2>
+          <button type="button" class="modal-close" data-close="modal-stats" data-i18n-aria-label="common.close" aria-label="Schließen">×</button>
         </div>
         <div class="modal-body">
           <div class="tab-bar">
-            <button type="button" class="tab-btn active" data-tab="current">Aktuelles Puzzle</button>
-            <button type="button" class="tab-btn" data-tab="overview">Gesamtübersicht</button>
+            <button type="button" class="tab-btn active" data-tab="current" data-i18n="stats.tab.current">Aktuelles Puzzle</button>
+            <button type="button" class="tab-btn" data-tab="overview" data-i18n="stats.tab.overview">Gesamtübersicht</button>
           </div>
           <div id="stats-tab-current" class="tab-panel"></div>
           <div id="stats-tab-overview" class="tab-panel hidden"></div>
         </div>
         <div class="modal-footer modal-footer-split">
           <div class="modal-footer-left">
-            <button type="button" id="btn-stats-replay" class="btn">↻ Nochmal spielen (gleiche Teile)</button>
-            <button type="button" id="btn-stats-new" class="btn">Neues Puzzle…</button>
+            <button type="button" id="btn-stats-replay" class="btn" data-i18n="stats.replay">↻ Nochmal spielen (gleiche Teile)</button>
+            <button type="button" id="btn-stats-new" class="btn" data-i18n="stats.newPuzzle">Neues Puzzle…</button>
           </div>
-          <button type="button" class="btn btn-primary" data-close="modal-stats">Schließen</button>
+          <button type="button" class="btn btn-primary" data-close="modal-stats" data-i18n="common.close">Schließen</button>
         </div>
       </div>
     </div>
@@ -810,21 +822,21 @@
     <div id="modal-replay" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="replay-modal-title">
       <div class="modal-card modal-replay-card">
         <div class="modal-header">
-          <h2 id="replay-modal-title">Mit gleichen Teilen neu starten</h2>
-          <button type="button" class="modal-close" data-close="modal-replay" aria-label="Schließen">×</button>
+          <h2 id="replay-modal-title" data-i18n="replay.title">Mit gleichen Teilen neu starten</h2>
+          <button type="button" class="modal-close" data-close="modal-replay" data-i18n-aria-label="common.close" aria-label="Schließen">×</button>
         </div>
         <div class="modal-body replay-body">
           <div id="replay-summary" class="replay-summary"></div>
           <div id="replay-notice" class="replay-notice"></div>
           <div class="replay-options">
-            <label class="check-field"><input type="checkbox" id="replay-grid" checked /> Teile im Raster anordnen</label>
-            <label class="check-field"><input type="checkbox" id="replay-rotate" checked /> Teile zufällig drehen</label>
-            <label class="check-field"><input type="checkbox" id="replay-copy" /> Als neue Kopie in Bibliothek speichern</label>
+            <label class="check-field"><input type="checkbox" id="replay-grid" checked /> <span data-i18n="replay.grid">Teile im Raster anordnen</span></label>
+            <label class="check-field"><input type="checkbox" id="replay-rotate" checked /> <span data-i18n="replay.rotate">Teile zufällig drehen</span></label>
+            <label class="check-field"><input type="checkbox" id="replay-copy" /> <span data-i18n="replay.copy">Als neue Kopie in Bibliothek speichern</span></label>
           </div>
         </div>
         <div class="modal-footer">
-          <button type="button" class="btn" data-close="modal-replay">Abbrechen</button>
-          <button type="button" id="btn-replay-confirm" class="btn btn-primary">↻ Neu mischen &amp; starten</button>
+          <button type="button" class="btn" data-close="modal-replay" data-i18n="common.cancel">Abbrechen</button>
+          <button type="button" id="btn-replay-confirm" class="btn btn-primary" data-i18n="replay.confirm">↻ Neu mischen &amp; starten</button>
         </div>
       </div>
     </div>
@@ -834,7 +846,7 @@
       <div class="modal-card modal-xl modal-help-card">
         <div class="modal-header">
           <div class="modal-header-left">
-            <h2 id="help-modal-title">Online-Hilfe</h2>
+            <h2 id="help-modal-title" data-i18n="help.title">Online-Hilfe</h2>
           </div>
           <div class="help-header-right">
             <div class="help-search-wrap">
@@ -842,21 +854,23 @@
                 type="search"
                 id="help-search"
                 class="text-input help-search-input"
+                data-i18n-placeholder="help.searchPlaceholder"
+                data-i18n-aria-label="help.searchAria"
                 placeholder="Hilfe durchsuchen (z. B. Box, Zoom, .jgwz)…"
                 aria-label="Hilfe durchsuchen"
               />
-              <button type="button" id="btn-help-search-clear" class="help-search-clear hidden" title="Suche leeren">×</button>
+              <button type="button" id="btn-help-search-clear" class="help-search-clear hidden" data-i18n-title="help.searchClearTitle" title="Suche leeren">×</button>
             </div>
-            <button type="button" class="modal-close" data-close="modal-help" aria-label="Hilfe schließen">×</button>
+            <button type="button" class="modal-close" data-close="modal-help" data-i18n-aria-label="help.closeAria" aria-label="Hilfe schließen">×</button>
           </div>
         </div>
         <div class="modal-body help-body">
-          <nav id="help-nav" class="help-nav" aria-label="Hilfe-Kapitel"></nav>
+          <nav id="help-nav" class="help-nav" data-i18n-aria-label="help.navAria" aria-label="Hilfe-Kapitel"></nav>
           <div id="help-content" class="help-content"></div>
         </div>
         <div class="modal-footer modal-footer-split">
-          <span class="help-footer-hint">Tipp: Mit <kbd>F1</kbd> oder <kbd>?</kbd> öffnest du diese Hilfe jederzeit.</span>
-          <button type="button" class="btn btn-primary" data-close="modal-help">Schließen</button>
+          <span class="help-footer-hint"><span data-i18n="help.footerPrefix">Tipp: Mit </span><kbd>F1</kbd><span data-i18n="help.footerMid"> oder </span><kbd>?</kbd><span data-i18n="help.footerSuffix"> öffnest du diese Hilfe jederzeit.</span></span>
+          <button type="button" class="btn btn-primary" data-close="modal-help" data-i18n="common.close">Schließen</button>
         </div>
       </div>
     </div>
@@ -865,8 +879,8 @@
     <div id="modal-app-dialog" class="modal modal-app-dialog hidden" role="dialog" aria-modal="true" aria-labelledby="app-dialog-title">
       <div class="modal-card modal-dialog-card">
         <div class="modal-header">
-          <h2 id="app-dialog-title">Hinweis</h2>
-          <button type="button" id="btn-app-dialog-close" class="modal-close" aria-label="Schließen">×</button>
+          <h2 id="app-dialog-title" data-i18n="common.notice">Hinweis</h2>
+          <button type="button" id="btn-app-dialog-close" class="modal-close" data-i18n-aria-label="common.close" aria-label="Schließen">×</button>
         </div>
         <form id="app-dialog-form">
           <div class="modal-body app-dialog-body">
@@ -874,8 +888,8 @@
             <input type="text" id="app-dialog-input" class="text-input app-dialog-input hidden" autocomplete="off" />
           </div>
           <div class="modal-footer">
-            <button type="button" id="btn-app-dialog-cancel" class="btn hidden">Abbrechen</button>
-            <button type="submit" id="btn-app-dialog-confirm" class="btn btn-primary">OK</button>
+            <button type="button" id="btn-app-dialog-cancel" class="btn hidden" data-i18n="common.cancel">Abbrechen</button>
+            <button type="submit" id="btn-app-dialog-confirm" class="btn btn-primary" data-i18n="common.ok">OK</button>
           </div>
         </form>
       </div>

@@ -11,8 +11,10 @@ import {
   WHIMSY_THEMES,
   WhimsyThemeId,
   getWhimsyShapesForTheme,
+  getWhimsyThemeName,
   transformWhimsyPolygon,
 } from '../core/WhimsyShapes';
+import { MessageKey, t } from '../i18n';
 import { Point } from '../core/types';
 import { appDialog } from './AppDialog';
 
@@ -50,27 +52,25 @@ type HighlightFeature =
   | 'variation'
   | null;
 
-const DEFAULT_HINT = 'Fahre über einen Regler, um den Bereich in der Vorschau hervorzuheben.';
-
-const FEATURE_HINTS: Record<Exclude<HighlightFeature, null>, string> = {
-  excess: 'Nasengröße: Wie weit Nasen in benachbarte Teile hineinragen dürfen.',
-  variance: 'Unregelmäßigkeit: Wie stark die Eckpunkte vom geraden Raster abweichen.',
-  middle: 'Nasen-Versatz: Wie weit die Nase aus der Kantenmitte verschoben sein darf.',
-  height: 'Nasenhöhe: Wie tief oder flach die Nase zwischen den Teilen ausfällt.',
-  breadth: 'Kopfbreite: Breite des abgerundeten Kopfes der Puzzle-Nase.',
-  breadthHeight: 'Kopfhöhe: Wo die breiteste Stelle des Nasenkopfes liegt.',
-  waist: 'Einschnürung: Schmaler Hals zwischen Fuß und Kopf der Nase.',
-  waistHeight: 'Taillenhöhe: Position der engsten Einschnürung entlang der Nase.',
-  base: 'Fußbreite: Abstand der Ansatzpunkte an der Grundlinie der Kante.',
-  wing: 'Kantenwelle (Position): Wo sich die leichte Welle zwischen Ecke und Nase befindet.',
-  flap: 'Kantenwelle (Auslenkung): Wie stark sich die Kante neben der Nase wölbt.',
-  interpolations: 'Kanten-Abrundung: 0 = eckige Linien, höhere Werte = glatte Kurven.',
-  curl: 'Haken-Schwung: Wie stark sich die Nasen im Holzpuzzle-Stil zur Seite neigen.',
-  doubleChance: 'Doppel-Öhrchen: Anteil der Kanten mit zwei gegenläufigen oder doppelten Öhrchen.',
-  flatChance: 'Ohne Öhrchen: Anteil der Kanten ohne Nase (gerade oder sanft geschwungen je nach Kanten-Schwung).',
-  wave: 'Kanten-Schwung: Wie stark die S-Welle entlang der Grundkante verläuft.',
-  whimsies: 'Figurenteile (Whimsies): Bettet thematisch passende Silhouetten (Tiere, Natur, Meer, Kosmos…) in ein freies Voronoi-Netz ein.',
-  variation: 'Form-Variation: Wie stark sich einzelne Nasen voneinander unterscheiden.',
+const FEATURE_HINTS: Record<Exclude<HighlightFeature, null>, MessageKey> = {
+  excess: 'path.hint.excess',
+  variance: 'path.hint.variance',
+  middle: 'path.hint.middle',
+  height: 'path.hint.height',
+  breadth: 'path.hint.breadth',
+  breadthHeight: 'path.hint.breadthHeight',
+  waist: 'path.hint.waist',
+  waistHeight: 'path.hint.waistHeight',
+  base: 'path.hint.base',
+  wing: 'path.hint.wing',
+  flap: 'path.hint.flap',
+  interpolations: 'path.hint.interpolations',
+  curl: 'path.hint.curl',
+  doubleChance: 'path.hint.doubleChance',
+  flatChance: 'path.hint.flatChance',
+  wave: 'path.hint.wave',
+  whimsies: 'path.hint.whimsies',
+  variation: 'path.hint.variation',
 };
 
 export interface PreviewGridSeam {
@@ -349,6 +349,13 @@ export class PathEditorModal {
     this.callbacks.onClosed();
   }
 
+  public refreshLocale(): void {
+    if (!this.isOpen()) return;
+    this.syncPresetSelection();
+    this.renderControls();
+    this.updateHoverHint();
+  }
+
   public isOpen(): boolean {
     return !this.modal.classList.contains('hidden');
   }
@@ -372,7 +379,7 @@ export class PathEditorModal {
     } else {
       const opt = existingCustom ?? document.createElement('option');
       opt.value = '__custom__';
-      opt.textContent = `Benutzerdefiniert (${this.draft.name})`;
+      opt.textContent = t('path.customPreset', { name: this.draft.name });
       if (!existingCustom) this.presetSelect.appendChild(opt);
       this.presetSelect.value = '__custom__';
     }
@@ -404,10 +411,10 @@ export class PathEditorModal {
 
   private updateHoverHint(): void {
     if (this.activeHighlight) {
-      this.hoverHint.textContent = FEATURE_HINTS[this.activeHighlight];
+      this.hoverHint.textContent = t(FEATURE_HINTS[this.activeHighlight]);
       this.hoverHint.classList.add('active');
     } else {
-      this.hoverHint.textContent = DEFAULT_HINT;
+      this.hoverHint.textContent = t('path.hint.default');
       this.hoverHint.classList.remove('active');
     }
   }
@@ -512,8 +519,8 @@ export class PathEditorModal {
         this.drawPreview();
       } else {
         await appDialog.alert({
-          title: 'Import fehlgeschlagen',
-          message: 'Die .jpt-Datei konnte nicht gelesen werden (ungültiges Format).',
+          title: t('path.importErrorTitle'),
+          message: t('path.importErrorMsg'),
           tone: 'error',
         });
       }
@@ -819,9 +826,9 @@ export class PathEditorModal {
     const isWoodcut = m instanceof TilePathMethodWoodcut;
     if (!isClassic && !isOnePoint && !isWoodcut) return;
 
-    const group = this.createGroup('Schnelleinstellung');
+    const group = this.createGroup(t('path.group.quick'));
 
-    // 1. Kantenverlauf pills (Eckig / Leicht / Weich / Sehr weich)
+    // 1. Edge curvature pills
     const edgeRow = document.createElement('div');
     edgeRow.className = 'path-slider-row';
     this.attachHighlight(edgeRow, 'interpolations');
@@ -829,7 +836,7 @@ export class PathEditorModal {
     edgeHeader.className = 'path-slider-header';
     const edgeLabel = document.createElement('span');
     edgeLabel.className = 'path-slider-label';
-    edgeLabel.textContent = 'Kantenverlauf';
+    edgeLabel.textContent = t('path.group.edgeCurve');
     const edgeVal = document.createElement('span');
     edgeVal.className = 'path-slider-value';
     edgeHeader.append(edgeLabel, edgeVal);
@@ -837,14 +844,14 @@ export class PathEditorModal {
     const pillsWrap = document.createElement('div');
     pillsWrap.className = 'path-edge-pills';
     const edgeStops = [
-      { label: 'Eckig', value: 0 },
-      { label: 'Leicht', value: 2 },
-      { label: 'Weich', value: 4 },
-      { label: 'Sehr weich', value: 6 },
+      { label: t('path.edge.angular'), value: 0 },
+      { label: t('path.edge.light'), value: 2 },
+      { label: t('path.edge.smooth'), value: 4 },
+      { label: t('path.edge.verySmooth'), value: 6 },
     ];
     const updateEdgePills = () => {
       const cur = m._interpolations;
-      edgeVal.textContent = cur === 0 ? 'Eckig' : `${cur} Segmente`;
+      edgeVal.textContent = cur === 0 ? t('path.edge.angular') : t('path.edge.segments', { n: cur });
       let nearest = edgeStops[0].value;
       let bestDist = Infinity;
       for (const s of edgeStops) {
@@ -876,43 +883,40 @@ export class PathEditorModal {
     edgeRow.append(edgeHeader, pillsWrap);
     group.appendChild(edgeRow);
 
-    // 2. Nasengröße (_excess)
     this.addSingleSlider(group, {
-      label: 'Nasengröße',
+      label: t('path.simple.excess'),
       feature: 'excess',
       min: 5,
       max: 100,
       step: 1,
       get: () => Math.round(m._excess * 100),
       set: (v) => (m._excess = v / 100),
-      leftEnd: 'Klein',
-      rightEnd: 'Groß',
+      leftEnd: t('path.simple.excessLeft'),
+      rightEnd: t('path.simple.excessRight'),
     });
 
-    // 3. Unregelmäßigkeit (_variance)
     this.addSingleSlider(group, {
-      label: 'Unregelmäßigkeit',
+      label: t('path.simple.variance'),
       feature: 'variance',
       min: 0,
       max: 80,
       step: 1,
       get: () => Math.round(m._variance * 100),
       set: (v) => (m._variance = v / 100),
-      leftEnd: 'Gerade',
-      rightEnd: 'Organisch',
+      leftEnd: t('path.simple.varianceLeft'),
+      rightEnd: t('path.simple.varianceRight'),
     });
 
-    // 4. Nasen-Versatz (_middle)
     this.addSingleSlider(group, {
-      label: 'Nasen-Versatz',
+      label: t('path.simple.middle'),
       feature: 'middle',
       min: 0,
       max: 100,
       step: 1,
       get: () => Math.round(m._middle * 100),
       set: (v) => (m._middle = v / 100),
-      leftEnd: 'Zentriert',
-      rightEnd: 'Versetzt',
+      leftEnd: t('path.simple.middleLeft'),
+      rightEnd: t('path.simple.middleRight'),
     });
 
     // 5. Einschnürung (Classic & Woodcut macro slider)
@@ -940,57 +944,57 @@ export class PathEditorModal {
       };
 
       this.addSingleSlider(group, {
-        label: 'Einschnürung',
+        label: t('path.simple.waist'),
         feature: 'waist',
         min: 0,
         max: 100,
         step: 1,
         get: getNeck,
         set: setNeck,
-        leftEnd: 'Offen / Breit',
-        rightEnd: 'Stark eingeschnürt',
+        leftEnd: t('path.simple.waistLeft'),
+        rightEnd: t('path.simple.waistRight'),
       });
     }
 
     if (isWoodcut) {
       this.addSingleSlider(group, {
-        label: 'Doppel-Öhrchen',
+        label: t('path.simple.doubleChance'),
         feature: 'doubleChance',
         min: 0,
         max: 100,
         step: 1,
         get: () => Math.round(m._doubleChance * 100),
         set: (v) => (m._doubleChance = v / 100),
-        leftEnd: 'Einzeln',
-        rightEnd: 'Doppelt',
+        leftEnd: t('path.simple.doubleChanceLeft'),
+        rightEnd: t('path.simple.doubleChanceRight'),
       });
 
       this.addSingleSlider(group, {
-        label: 'Ohne Öhrchen',
+        label: t('path.simple.flatChance'),
         feature: 'flatChance',
         min: 0,
         max: 100,
         step: 1,
         get: () => Math.round(m._flatChance * 100),
         set: (v) => (m._flatChance = v / 100),
-        leftEnd: 'Immer Öhrchen',
-        rightEnd: 'Glatte Kanten',
+        leftEnd: t('path.simple.flatChanceLeft'),
+        rightEnd: t('path.simple.flatChanceRight'),
       });
 
       this.addSingleSlider(group, {
-        label: 'Haken-Schwung',
+        label: t('path.simple.curl'),
         feature: 'curl',
         min: 0,
         max: 100,
         step: 1,
         get: () => Math.round(m._curl * 100),
         set: (v) => (m._curl = v / 100),
-        leftEnd: 'Gerade',
-        rightEnd: 'Geschwungen',
+        leftEnd: t('path.simple.curlLeft'),
+        rightEnd: t('path.simple.curlRight'),
       });
 
       this.addToggleRow(group, {
-        label: 'Figurenteile (Whimsies) & freies Netz',
+        label: t('path.simple.whimsies'),
         feature: 'whimsies',
         get: () => m._whimsies,
         set: (v) => {
@@ -1001,11 +1005,11 @@ export class PathEditorModal {
 
       if (m._whimsies) {
         this.addSelectRow(group, {
-          label: 'Whimsy-Thema',
+          label: t('path.simple.whimsyTheme'),
           feature: 'whimsies',
-          options: WHIMSY_THEMES.map((t) => ({
-            value: t.id,
-            label: `${t.icon} ${t.name} (${getWhimsyShapesForTheme(t.id).length})`,
+          options: WHIMSY_THEMES.map((theme) => ({
+            value: theme.id,
+            label: `${theme.icon} ${getWhimsyThemeName(theme.id)} (${getWhimsyShapesForTheme(theme.id).length})`,
           })),
           get: () => m._whimsyTheme,
           set: (v) => (m._whimsyTheme = v as WhimsyThemeId),
@@ -1051,15 +1055,15 @@ export class PathEditorModal {
     };
 
     this.addSingleSlider(group, {
-      label: 'Form-Variation',
+      label: t('path.simple.variation'),
       feature: 'variation',
       min: 0,
       max: 100,
       step: 1,
       get: getVariation,
       set: setVariation,
-      leftEnd: 'Einheitlich',
-      rightEnd: 'Abwechslungsreich',
+      leftEnd: t('path.simple.variationLeft'),
+      rightEnd: t('path.simple.variationRight'),
     });
 
     this.controlsContainer.appendChild(group);
@@ -1067,11 +1071,11 @@ export class PathEditorModal {
     // Helpful footer link to advanced mode
     const footerHint = document.createElement('div');
     footerHint.className = 'path-simple-footer-hint';
-    footerHint.append('Feinere Kontrolle gewünscht? ');
+    footerHint.append(t('path.simple.footerHint'));
     const linkBtn = document.createElement('button');
     linkBtn.type = 'button';
     linkBtn.className = 'path-link-btn';
-    linkBtn.textContent = 'Alle Parameter anzeigen';
+    linkBtn.textContent = t('path.simple.showAll');
     linkBtn.addEventListener('click', () => {
       this.mode = 'advanced';
       this.syncModeButtons();
@@ -1096,12 +1100,12 @@ export class PathEditorModal {
     baseHeader.className = 'path-group-header';
     const baseHeading = document.createElement('div');
     baseHeading.className = 'path-group-title';
-    baseHeading.textContent = 'Grundform & Kanten';
+    baseHeading.textContent = t('path.group.base');
 
     const methodRow = document.createElement('div');
     methodRow.className = 'path-method-row';
     const methodLabel = document.createElement('span');
-    methodLabel.textContent = 'Algorithmus';
+    methodLabel.textContent = t('path.methodLabel');
     const methodSelect = document.createElement('select');
     methodSelect.id = 'path-method';
     for (const candidate of TilePathMethod.methods) {
@@ -1129,7 +1133,7 @@ export class PathEditorModal {
     baseGrid.className = 'path-slider-grid';
 
     this.addSingleSlider(baseGrid, {
-      label: 'Nasengröße (Überstand)',
+      label: t('path.adv.excess'),
       feature: 'excess',
       min: 0,
       max: 100,
@@ -1139,7 +1143,7 @@ export class PathEditorModal {
     });
 
     this.addSingleSlider(baseGrid, {
-      label: 'Ecken-Unregelmäßigkeit',
+      label: t('path.adv.variance'),
       feature: 'variance',
       min: 0,
       max: 100,
@@ -1149,7 +1153,7 @@ export class PathEditorModal {
     });
 
     this.addSingleSlider(baseGrid, {
-      label: 'Nasen-Versatz',
+      label: t('path.adv.middle'),
       feature: 'middle',
       min: 0,
       max: 100,
@@ -1159,25 +1163,25 @@ export class PathEditorModal {
     });
 
     this.addSingleSlider(baseGrid, {
-      label: 'Kanten-Abrundung',
+      label: t('path.adv.interpolations'),
       feature: 'interpolations',
       min: 0,
       max: 10,
       step: 1,
       get: () => m._interpolations,
       set: (v) => (m._interpolations = Math.round(v)),
-      format: (v) => (v === 0 ? 'Eckig (0)' : `${Math.round(v)} Segmente`),
+      format: (v) => (v === 0 ? t('path.interpZero') : t('path.edge.segments', { n: Math.round(v) })),
     });
 
     baseGroup.appendChild(baseGrid);
     this.controlsContainer.appendChild(baseGroup);
 
-    // Group 2: Nasenform
-    const tabGroup = this.createGroup('Nasenform (Von – Bis)');
+    // Group 2: Tab shape
+    const tabGroup = this.createGroup(t('path.group.knob'));
     const tabGrid = document.createElement('div');
     tabGrid.className = 'path-slider-grid';
     this.addDualRangeSlider(tabGrid, {
-      label: 'Nasenhöhe',
+      label: t('path.adv.height'),
       feature: 'height',
       getMin: () => m._heightMin,
       setMin: (v) => (m._heightMin = v),
@@ -1187,7 +1191,7 @@ export class PathEditorModal {
 
     if (isClassic || isWoodcut) {
       this.addDualRangeSlider(tabGrid, {
-        label: 'Kopfbreite',
+        label: t('path.adv.breadth'),
         feature: 'breadth',
         getMin: () => m._breadthMin,
         setMin: (v) => (m._breadthMin = v),
@@ -1196,7 +1200,7 @@ export class PathEditorModal {
       });
 
       this.addDualRangeSlider(tabGrid, {
-        label: 'Einschnürung (Hals)',
+        label: t('path.adv.waist'),
         feature: 'waist',
         getMin: () => m._waistMin,
         setMin: (v) => (m._waistMin = v),
@@ -1207,7 +1211,7 @@ export class PathEditorModal {
 
     if (isClassic) {
       this.addDualRangeSlider(tabGrid, {
-        label: 'Fußbreite (Basis)',
+        label: t('path.adv.base'),
         feature: 'base',
         getMin: () => m._baseMin,
         setMin: (v) => (m._baseMin = v),
@@ -1218,14 +1222,14 @@ export class PathEditorModal {
     tabGroup.appendChild(tabGrid);
     this.controlsContainer.appendChild(tabGroup);
 
-    // Group 3: Holzschnitt-Details (Woodcut only)
+    // Group 3: Woodcut details (Woodcut only)
     if (isWoodcut) {
-      const woodGroup = this.createGroup('Holzschnitt-Details');
+      const woodGroup = this.createGroup(t('path.group.woodcut'));
       const woodGrid = document.createElement('div');
       woodGrid.className = 'path-slider-grid';
 
       this.addSingleSlider(woodGrid, {
-        label: 'Haken-Schwung',
+        label: t('path.adv.curl'),
         feature: 'curl',
         min: 0,
         max: 100,
@@ -1235,7 +1239,7 @@ export class PathEditorModal {
       });
 
       this.addSingleSlider(woodGrid, {
-        label: 'Kanten-Schwung',
+        label: t('path.adv.wave'),
         feature: 'wave',
         min: 0,
         max: 100,
@@ -1245,7 +1249,7 @@ export class PathEditorModal {
       });
 
       this.addSingleSlider(woodGrid, {
-        label: 'Ohne Öhrchen',
+        label: t('path.adv.flatChance'),
         feature: 'flatChance',
         min: 0,
         max: 100,
@@ -1255,7 +1259,7 @@ export class PathEditorModal {
       });
 
       this.addSingleSlider(woodGrid, {
-        label: 'Doppel-Öhrchen',
+        label: t('path.adv.doubleChance'),
         feature: 'doubleChance',
         min: 0,
         max: 100,
@@ -1265,7 +1269,7 @@ export class PathEditorModal {
       });
 
       this.addToggleRow(woodGrid, {
-        label: 'Figurenteile (Whimsies) & freies Netz',
+        label: t('path.simple.whimsies'),
         feature: 'whimsies',
         get: () => m._whimsies,
         set: (v) => {
@@ -1276,11 +1280,11 @@ export class PathEditorModal {
 
       if (m._whimsies) {
         this.addSelectRow(woodGrid, {
-          label: 'Whimsy-Thema',
+          label: t('path.simple.whimsyTheme'),
           feature: 'whimsies',
-          options: WHIMSY_THEMES.map((t) => ({
-            value: t.id,
-            label: `${t.icon} ${t.name} (${getWhimsyShapesForTheme(t.id).length})`,
+          options: WHIMSY_THEMES.map((theme) => ({
+            value: theme.id,
+            label: `${theme.icon} ${getWhimsyThemeName(theme.id)} (${getWhimsyShapesForTheme(theme.id).length})`,
           })),
           get: () => m._whimsyTheme,
           set: (v) => (m._whimsyTheme = v as WhimsyThemeId),
@@ -1291,14 +1295,14 @@ export class PathEditorModal {
       this.controlsContainer.appendChild(woodGroup);
     }
 
-    // Group 3: Feinjustierung (Classic only, always expanded)
+    // Group 4: Fine tuning (Classic only)
     if (isClassic) {
-      const fineGroup = this.createGroup('Feinjustierung');
+      const fineGroup = this.createGroup(t('path.group.fine'));
       const fineGrid = document.createElement('div');
       fineGrid.className = 'path-slider-grid';
 
       this.addDualRangeSlider(fineGrid, {
-        label: 'Kopfhöhe',
+        label: t('path.adv.breadthHeight'),
         feature: 'breadthHeight',
         getMin: () => m._breadthHeightMin,
         setMin: (v) => (m._breadthHeightMin = v),
@@ -1307,7 +1311,7 @@ export class PathEditorModal {
       });
 
       this.addDualRangeSlider(fineGrid, {
-        label: 'Taillenhöhe',
+        label: t('path.adv.waistHeight'),
         feature: 'waistHeight',
         getMin: () => m._waistHeightMin,
         setMin: (v) => (m._waistHeightMin = v),
@@ -1316,7 +1320,7 @@ export class PathEditorModal {
       });
 
       this.addDualRangeSlider(fineGrid, {
-        label: 'Kantenwelle (Position)',
+        label: t('path.adv.wing'),
         feature: 'wing',
         getMin: () => m._wingMin,
         setMin: (v) => (m._wingMin = v),
@@ -1325,7 +1329,7 @@ export class PathEditorModal {
       });
 
       this.addDualRangeSlider(fineGrid, {
-        label: 'Kantenwelle (Auslenkung)',
+        label: t('path.adv.flap'),
         feature: 'flap',
         getMin: () => m._flapMin,
         setMin: (v) => (m._flapMin = v),

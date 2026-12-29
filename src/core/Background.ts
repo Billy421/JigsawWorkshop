@@ -1,3 +1,4 @@
+import { getLocale, Locale, MessageKey, tFor } from '../i18n';
 import { Color, rgba } from './types';
 
 export type BackgroundPresetId =
@@ -210,6 +211,20 @@ export function isValidBackgroundPresetId(value: unknown): value is BackgroundPr
 
 export function getBackgroundPreset(id: BackgroundPresetId): BackgroundPreset {
   return PRESET_BY_ID.get(id) ?? PRESET_BY_ID.get(DEFAULT_BACKGROUND_PRESET)!;
+}
+
+export function getBackgroundPresetLabel(
+  id: BackgroundPresetId,
+  locale: Locale = getLocale()
+): string {
+  return tFor(locale, `bg.preset.${id}.label` as MessageKey);
+}
+
+export function getBackgroundPresetDescription(
+  id: BackgroundPresetId,
+  locale: Locale = getLocale()
+): string {
+  return tFor(locale, `bg.preset.${id}.desc` as MessageKey);
 }
 
 export interface ImageColorStats {

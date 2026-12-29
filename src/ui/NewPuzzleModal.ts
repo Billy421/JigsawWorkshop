@@ -25,7 +25,8 @@ import {
 } from '../core/ForegroundSegmenter';
 import { segmentForegroundGrabCut } from '../core/GrabCutSegmenter';
 import { samSegmenter } from '../core/SamSegmenter';
-import { isSimplePolygon } from '../core/WhimsyShapes';
+import { getWhimsyThemeName, isSimplePolygon } from '../core/WhimsyShapes';
+import { t } from '../i18n';
 import {
   PUZZLE_SHAPES,
   PieceGridConfig,
@@ -33,6 +34,7 @@ import {
   computeCropSourceRect,
   computeMaxPieceSliderValue,
   computePuzzleGrid,
+  getPuzzleShapeName,
   getPuzzleShapeById,
   parseSvgOutline,
 } from '../core/PuzzleShapes';
@@ -271,23 +273,43 @@ export class NewPuzzleModal {
     this.syncStockSourceUI();
   }
 
+  public refreshLocale(): void {
+    this.populateShapes();
+    this.populateWhimsyThemes();
+    this.syncStyleSelection();
+    this.cutoutExpandBtn.textContent = this.cutoutPreviewExpanded
+      ? t('new.cutout.collapse')
+      : t('new.cutout.expand');
+    this.syncStockSourceUI();
+    if (this.pendingStoredImage) {
+      this.renderAttribution(this.pendingStoredImage);
+    }
+    if (this.isOpen()) {
+      if (!this.stepConfig.classList.contains('hidden')) {
+        this.updateConfigUI();
+      } else if (!this.tabPanels.saved.classList.contains('hidden')) {
+        void this.renderSavedImages();
+      }
+    }
+  }
+
   private populateShapes(): void {
     this.shapeSelect.replaceChildren();
     for (const s of PUZZLE_SHAPES) {
       const opt = document.createElement('option');
       opt.value = s.id;
-      opt.textContent = `${s.icon} ${s.name}`;
+      opt.textContent = `${s.icon} ${getPuzzleShapeName(s.id)}`;
       this.shapeSelect.appendChild(opt);
       if (s.id === 'rectangle' && this.autoAlphaShape) {
         const alphaOpt = document.createElement('option');
         alphaOpt.value = 'auto-alpha';
-        alphaOpt.textContent = '✨ Aus Bildtransparenz (Alpha)';
+        alphaOpt.textContent = t('new.shapeAlpha');
         this.shapeSelect.appendChild(alphaOpt);
       }
       if (s.id === 'rectangle' && (this.autoCutoutShape || this.selectedShapeId === 'auto-cutout')) {
         const cutoutOpt = document.createElement('option');
         cutoutOpt.value = 'auto-cutout';
-        cutoutOpt.textContent = '✂ Motiv freigestellt';
+        cutoutOpt.textContent = t('new.shapeCutout');
         this.shapeSelect.appendChild(cutoutOpt);
       }
     }
@@ -323,7 +345,7 @@ export class NewPuzzleModal {
     this.newPuzzleGrid.classList.toggle('preview-expanded', expanded);
     this.previewCanvas.width = expanded ? 860 : 480;
     this.previewCanvas.height = expanded ? 540 : 330;
-    this.cutoutExpandBtn.textContent = expanded ? '⤡ Normal' : '⤢ Groß';
+    this.cutoutExpandBtn.textContent = expanded ? t('new.cutout.collapse') : t('new.cutout.expand');
     if (this.pendingImageEl) {
       this.drawPreview(this.getGrid().nx, this.getGrid().ny);
     }
@@ -477,13 +499,13 @@ export class NewPuzzleModal {
       if (reqId !== this.samRequestId || this.cutoutMethod !== 'sam') return;
       this.applyCutoutSegResult(seg);
       const backendLabel = samSegmenter.activeBackend === 'webgpu' ? 'WebGPU' : 'WASM';
-      this.setCutoutStatus(`KI bereit (${backendLabel})`, 'info');
+      this.setCutoutStatus(t('new.cutout.samReady', { backend: backendLabel }), 'info');
       this.syncShapeUI();
       this.updateConfigUI();
     } catch (err) {
       if (reqId !== this.samRequestId || this.cutoutMethod !== 'sam') return;
       const msg = err instanceof Error ? err.message : String(err);
-      this.setCutoutStatus(`KI-Fehler: ${msg}`, 'error');
+      this.setCutoutStatus(t('new.cutout.samFailed', { msg }), 'error');
     }
   }
 
@@ -499,7 +521,7 @@ export class NewPuzzleModal {
     const s = this.pendingAlphaSample;
     if (this.cutoutMethod === 'sam') {
       const reqId = ++this.samRequestId;
-      this.setCutoutStatus('KI-Segmentierung läuft…', 'loading');
+      this.setCutoutStatus(t('new.cutout.samRunning'), 'loading');
       void this.runSamSegmentation(reqId);
       return;
     }
@@ -596,10 +618,8 @@ export class NewPuzzleModal {
     this.cutoutMethodSelect.value = this.cutoutMethod;
     this.cutoutHintEl.textContent =
       this.cutoutMode === 'contour'
-        ? 'Ziehen: Punkt verschieben · Klick auf Linie: einfügen · Doppelklick/Shift+Klick: löschen · Mausrad: Zoom'
-        : this.cutoutMethod === 'sam'
-          ? 'Linksklick: KI-Punkt setzen (+ Motiv / − Hintergrund) · Mausrad: Zoomen · Rechtsklick: Verschieben · Strg+Z/Y: Undo/Redo'
-          : 'Linksklick: Punkt/Malen · Mausrad: Zoomen · Rechtsklick: Verschieben · Strg+Z/Y: Undo/Redo';
+        ? t('new.cutout.hintContour')
+        : t('new.cutout.hintDefault');
   }
 
   private resetCrop(): void {
@@ -612,10 +632,10 @@ export class NewPuzzleModal {
 
   private populateWhimsyThemes(): void {
     this.whimsyThemeSelect.replaceChildren();
-    for (const t of WHIMSY_THEMES) {
+    for (const theme of WHIMSY_THEMES) {
       const opt = document.createElement('option');
-      opt.value = t.id;
-      opt.textContent = `${t.icon} ${t.name} (${getWhimsyShapesForTheme(t.id).length})`;
+      opt.value = theme.id;
+      opt.textContent = `${theme.icon} ${getWhimsyThemeName(theme.id)} (${getWhimsyShapesForTheme(theme.id).length})`;
       this.whimsyThemeSelect.appendChild(opt);
     }
     this.syncWhimsyThemeUI();
@@ -665,7 +685,7 @@ export class NewPuzzleModal {
     } else {
       const opt = existingCustom ?? document.createElement('option');
       opt.value = '__custom__';
-      opt.textContent = `Benutzerdefiniert (${TilePathMethod.current.name})`;
+      opt.textContent = t('new.styleCustom', { method: TilePathMethod.current.name });
       if (!existingCustom) this.styleSelect.appendChild(opt);
       this.styleSelect.value = '__custom__';
     }
@@ -709,8 +729,8 @@ export class NewPuzzleModal {
       await this.openWithStoredImage(stored);
     } catch (err) {
       await appDialog.alert({
-        title: 'Fehler',
-        message: 'Bild konnte nicht verarbeitet werden: ' + (err as Error).message,
+        title: t('common.error'),
+        message: t('new.imageLoadError', { msg: (err as Error).message }),
         tone: 'error',
       });
     }
@@ -788,7 +808,7 @@ export class NewPuzzleModal {
     this.rotInput.checked = s.rotateTiles;
 
     const defaultTitle =
-      stored.attribution?.title || stored.fileName.replace(/\.[^.]+$/, '') || 'Neues Puzzle';
+      stored.attribution?.title || stored.fileName.replace(/\.[^.]+$/, '') || t('new.title');
     this.titleInput.value = defaultTitle;
 
     this.renderAttribution(stored);
@@ -1055,8 +1075,8 @@ export class NewPuzzleModal {
         this.resetCrop();
       } catch (err) {
         await appDialog.alert({
-          title: 'Fehler',
-          message: 'SVG-Kontur konnte nicht geladen werden: ' + (err as Error).message,
+          title: t('new.svgErrorTitle'),
+          message: t('new.svgErrorMsg', { msg: (err as Error).message }),
           tone: 'error',
         });
       }
@@ -1767,15 +1787,15 @@ export class NewPuzzleModal {
       const blob = await this.fetchBuiltInSampleBlob();
       await this.openWithBlob(blob, 'Quebec-Autumn.jpg', {
         provider: 'sample',
-        title: 'Herbst in Québec (Beispielbild)',
+        title: t('new.sample.title'),
         author: 'Wilfredo Rodríguez (Wilfredor)',
         license: 'CC0 1.0 (Public Domain)',
         sourceUrl: 'https://commons.wikimedia.org/wiki/File:Autumnal_Retreat_in_Old_Quebec-_A_Canvas_of_Fading_Reds_and_Vibrant_Oranges.jpg',
       });
     } catch (err) {
       await appDialog.alert({
-        title: 'Fehler',
-        message: 'Beispielbild konnte nicht geladen werden: ' + (err as Error).message,
+        title: t('new.sampleErrorTitle'),
+        message: t('new.sampleErrorMsg', { msg: (err as Error).message }),
         tone: 'error',
       });
     }
@@ -1859,13 +1879,13 @@ export class NewPuzzleModal {
       const input = document.createElement('input');
       input.type = 'password';
       input.className = 'text-input';
-      input.placeholder = `${source.name} API-Key hier einfügen…`;
+      input.placeholder = t('new.stock.apiKeyPlaceholder');
       input.value = editing ? getApiKey(help.provider) : '';
 
       const saveBtn = document.createElement('button');
       saveBtn.type = 'button';
       saveBtn.className = 'btn btn-primary btn-xs';
-      saveBtn.textContent = 'Speichern & laden';
+      saveBtn.textContent = t('new.stock.apiKeySave');
 
       const submitKey = () => {
         const val = input.value.trim();
@@ -1893,7 +1913,7 @@ export class NewPuzzleModal {
         const cancelBtn = document.createElement('button');
         cancelBtn.type = 'button';
         cancelBtn.className = 'btn btn-xs';
-        cancelBtn.textContent = 'Abbrechen';
+        cancelBtn.textContent = t('common.cancel');
         cancelBtn.addEventListener('click', () => this.renderApiKeyPanel(false));
         inputRow.appendChild(cancelBtn);
       }
@@ -1932,25 +1952,25 @@ export class NewPuzzleModal {
       actions.className = 'stock-apikey-bar-actions';
 
       const status = document.createElement('span');
-      status.textContent = 'API-Key lokal gespeichert';
+      status.textContent = t('new.stock.apiKeySaved');
 
       const changeBtn = document.createElement('button');
       changeBtn.type = 'button';
       changeBtn.className = 'btn btn-xs';
-      changeBtn.textContent = 'Key ändern';
+      changeBtn.textContent = t('new.stock.apiKeyChange');
       changeBtn.addEventListener('click', () => this.renderApiKeyPanel(true));
 
       const clearBtn = document.createElement('button');
       clearBtn.type = 'button';
       clearBtn.className = 'btn btn-xs';
-      clearBtn.textContent = 'Entfernen';
+      clearBtn.textContent = t('new.stock.apiKeyRemove');
       clearBtn.addEventListener('click', () => {
         setApiKey(help.provider, '');
         this.renderApiKeyPanel(false);
         this.stockGrid.replaceChildren();
         this.stockMoreBtn.classList.add('hidden');
         this.stockStatus.classList.remove('error');
-        this.stockStatus.textContent = `Bitte hinterlege zuerst deinen kostenlosen API-Key, um Bilder von ${source.name} zu laden.`;
+        this.stockStatus.textContent = t('new.stock.apiKeyMissing', { source: source.name });
       });
 
       actions.append(status, changeBtn, clearBtn);
@@ -2005,13 +2025,13 @@ export class NewPuzzleModal {
       this.stockGrid.replaceChildren();
       this.stockMoreBtn.classList.add('hidden');
       this.stockStatus.classList.remove('error');
-      this.stockStatus.textContent = `Bitte hinterlege zuerst deinen kostenlosen API-Key, um Bilder von ${source.name} zu laden.`;
+      this.stockStatus.textContent = t('new.stock.apiKeyMissing', { source: source.name });
       this.renderApiKeyPanel(false);
       this.stockLoading = false;
       return;
     }
 
-    this.stockStatus.textContent = `Suche hochauflösende, lizenzfreie Bilder (${source.name})…`;
+    this.stockStatus.textContent = t('new.stock.searching', { source: source.name });
     this.stockStatus.classList.remove('error');
 
     try {
@@ -2078,18 +2098,19 @@ export class NewPuzzleModal {
 
       const appended = batchItems.length;
       if (reset && appended === 0) {
-        const featuredHint = source.featuredToggleLabel ? `, deaktiviere „${source.featuredToggleLabel}“` : '';
-        this.stockStatus.textContent =
-          `Keine passenden Bilder gefunden. Probiere einen englischen Suchbegriff${featuredHint} oder senke die Mindest-Teilezahl.`;
+        this.stockStatus.textContent = t('new.stock.noneFound');
         return;
       }
 
       const shown = this.stockGrid.children.length;
-      this.stockStatus.textContent = `${shown} lizenzfreie Bilder gefunden (${source.name} · max. GPU-Textur: ${this.maxTextureSize} px). Klicke ein Bild zum Laden.`;
+      this.stockStatus.textContent = t('new.stock.found', {
+        count: shown,
+        source: source.name,
+        maxTex: this.maxTextureSize,
+      });
     } catch (err) {
       if ((err as DOMException)?.name === 'AbortError') return;
-      this.stockStatus.textContent =
-        'Suche fehlgeschlagen (keine Internetverbindung oder API-Limit): ' + (err as Error).message;
+      this.stockStatus.textContent = t('new.stock.searchError', { msg: (err as Error).message });
       this.stockStatus.classList.add('error');
     } finally {
       this.stockLoading = false;
@@ -2186,14 +2207,19 @@ export class NewPuzzleModal {
 
     const resBadge = document.createElement('span');
     resBadge.className = suit ? `res-badge res-${suit.level}` : 'res-badge res-good';
-    resBadge.textContent = suit ? suit.label : 'Originalauflösung';
+    resBadge.textContent = suit ? suit.label : t('new.stock.originalRes');
     if (hasSmallerDownload) {
-      resBadge.title = `Original auf Pixabay: ${item.width} × ${item.height} px (API-Direktdownload: ${item.downloadWidth} × ${item.downloadHeight} px)`;
+      resBadge.title = t('new.stock.pixabayResTitle', {
+        ow: item.width,
+        oh: item.height,
+        dw: item.downloadWidth ?? item.width,
+        dh: item.downloadHeight ?? item.height,
+      });
     }
 
     const progressOverlay = document.createElement('div');
     progressOverlay.className = 'stock-download-overlay hidden';
-    progressOverlay.textContent = 'Lädt…';
+    progressOverlay.textContent = t('common.loading');
 
     thumbWrap.append(img, resBadge, progressOverlay);
 
@@ -2210,8 +2236,8 @@ export class NewPuzzleModal {
     metaEl.textContent = hasSmallerDownload
       ? `Original: ${item.width} × ${item.height} px · API: ${item.downloadWidth} × ${item.downloadHeight} px`
       : hasDimensions
-        ? `${item.width} × ${item.height} px · ${item.attribution.license ?? 'Frei'}`
-        : `${item.attribution.license ?? 'CC0 1.0'} · Originalauflösung`;
+        ? `${item.width} × ${item.height} px · ${item.attribution.license ?? 'CC0'}`
+        : `${item.attribution.license ?? 'CC0 1.0'} · ${t('new.stock.originalRes')}`;
 
     const authorEl = document.createElement('div');
     authorEl.className = 'stock-card-author';
@@ -2240,7 +2266,7 @@ export class NewPuzzleModal {
 
     card.disabled = true;
     overlay.classList.remove('hidden');
-    overlay.textContent = 'Lade Bild…';
+    overlay.textContent = t('new.stock.downloading');
 
     try {
       const source =
@@ -2251,12 +2277,12 @@ export class NewPuzzleModal {
         this.maxTextureSize,
         (fraction) => {
           overlay.textContent =
-            fraction !== null ? `Lädt… ${Math.round(fraction * 100)}%` : 'Lädt…';
+            fraction !== null ? t('new.stock.downloadingPct', { pct: Math.round(fraction * 100) }) : t('common.loading');
         },
         controller.signal
       );
 
-      overlay.textContent = 'Speichere…';
+      overlay.textContent = t('new.stock.saving');
       const prepared = await prepareImageForStorage(
         blob,
         sanitizeFileName(fileName, `${source.id}.jpg`),
@@ -2268,8 +2294,8 @@ export class NewPuzzleModal {
     } catch (err) {
       if ((err as DOMException)?.name !== 'AbortError') {
         await appDialog.alert({
-          title: 'Fehler',
-          message: 'Bild konnte nicht heruntergeladen werden: ' + (err as Error).message,
+          title: t('common.error'),
+          message: t('new.stock.downloadError', { msg: (err as Error).message }),
           tone: 'error',
         });
       }
@@ -2289,12 +2315,12 @@ export class NewPuzzleModal {
     sampleCard.className = 'stock-card';
     sampleCard.innerHTML = `
       <div class="stock-thumb-wrap">
-        <img src="./sample.jpg" alt="Herbst in Québec Beispielbild" loading="lazy" />
-        <span class="res-badge res-good">Beispielbild</span>
+        <img src="./sample.jpg" alt="${t('new.sample.alt')}" loading="lazy" />
+        <span class="res-badge res-good">${t('new.sample.badge')}</span>
       </div>
       <div class="stock-card-body">
-        <div class="stock-card-title">Herbst in Québec (Beispiel)</div>
-        <div class="stock-card-meta">Sofort spielbar · CC0 (Wikimedia)</div>
+        <div class="stock-card-title">${t('new.sample.title')}</div>
+        <div class="stock-card-meta">${t('new.sample.meta')}</div>
       </div>
     `;
     sampleCard.addEventListener('click', () => void this.loadBuiltInSample());
@@ -2319,7 +2345,7 @@ export class NewPuzzleModal {
         imgEl.alt = imgSum.fileName;
         const badge = document.createElement('span');
         badge.className = `res-badge res-${suit.level}`;
-        badge.textContent = goodPieces >= 50 ? `Gut bis ~${goodPieces} T.` : `${imgSum.width}×${imgSum.height}`;
+        badge.textContent = goodPieces >= 50 ? t('new.stock.savedBadge', { n: goodPieces }) : `${imgSum.width}×${imgSum.height}`;
         thumbWrap.append(imgEl, badge);
 
         const body = document.createElement('div');
@@ -2355,10 +2381,10 @@ export class NewPuzzleModal {
     this.attributionInfo.classList.remove('hidden');
     this.attributionInfo.replaceChildren();
     const parts: string[] = [];
-    if (attr.author) parts.push(`Autor: ${attr.author}`);
-    if (attr.license) parts.push(`Lizenz: ${attr.license}`);
+    if (attr.author) parts.push(attr.author);
+    if (attr.license) parts.push(attr.license);
     const text = document.createElement('span');
-    text.textContent = parts.join(' · ') || 'Quelle: ' + attr.provider;
+    text.textContent = parts.join(' · ') || t('new.stock.sourceFallback', { provider: attr.provider });
     this.attributionInfo.appendChild(text);
 
     const hasSafeSourceUrl = isSafeHttpUrl(attr.sourceUrl);
@@ -2375,14 +2401,17 @@ export class NewPuzzleModal {
       link.href = attr.sourceUrl;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
-      link.textContent = hasLargerOriginal ? 'Original laden ↗' : 'Quelle öffnen ↗';
+      link.textContent = hasLargerOriginal ? t('new.stock.openOriginal') : t('new.stock.openSource');
       this.attributionInfo.appendChild(link);
     }
 
     if (hasLargerOriginal) {
       const hint = document.createElement('div');
       hint.className = 'attribution-hires-hint';
-      hint.textContent = `Original (${attr.originalWidth} × ${attr.originalHeight} px) auf Pixabay herunterladen und die Datei einfach hier ins Fenster ziehen – Titel & Lizenz werden automatisch übernommen.`;
+      hint.textContent = t('new.stock.pixabayOriginalHint', {
+        w: attr.originalWidth ?? stored.width,
+        h: attr.originalHeight ?? stored.height,
+      });
       this.attributionInfo.appendChild(hint);
     }
   }
@@ -2461,18 +2490,24 @@ export class NewPuzzleModal {
     const ry = Math.floor(effH / ny);
     const r = Math.min(rx, ry);
 
-    this.countLabel.textContent = active.points ? `ca. ${total} Teile` : `${nx} × ${ny} = ${total}`;
+    this.countLabel.textContent = active.points
+      ? t('count.piecesApprox', { n: total })
+      : `${nx} × ${ny} = ${total}`;
 
     this.resInfo.classList.remove('res-good', 'res-medium', 'res-low');
+    this.resInfo.replaceChildren();
+    const bold = document.createElement('b');
+    bold.textContent = `${rx} × ${ry} ${t('new.resInfoPxPerPiece')}`;
+    this.resInfo.append(bold, document.createTextNode(` (${effW}×${effH} px)`), document.createElement('br'));
     if (r < Settings.instance.mediumPieceResolution) {
       this.resInfo.classList.add('res-low');
-      this.resInfo.innerHTML = `<b>${rx} × ${ry} px/Teil</b> (${effW}×${effH} px)<br/>⚠ Bildauflösung für diese Teileanzahl unzureichend`;
+      this.resInfo.appendChild(document.createTextNode(t('new.resInfoLow')));
     } else if (r < Settings.instance.goodPieceResolution) {
       this.resInfo.classList.add('res-medium');
-      this.resInfo.innerHTML = `<b>${rx} × ${ry} px/Teil</b> (${effW}×${effH} px)<br/>Mittlere Auflösung`;
+      this.resInfo.appendChild(document.createTextNode(t('new.resInfoMedium')));
     } else {
       this.resInfo.classList.add('res-good');
-      this.resInfo.innerHTML = `<b>${rx} × ${ry} px/Teil</b> (${effW}×${effH} px)<br/>Gute Auflösung`;
+      this.resInfo.appendChild(document.createTextNode(t('new.resInfoGood')));
     }
 
     this.drawPreview(nx, ny);

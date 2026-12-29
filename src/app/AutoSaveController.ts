@@ -1,5 +1,6 @@
 import { Jigsaw } from '../core/Jigsaw';
 import { Settings } from '../core/Settings';
+import { t } from '../i18n';
 import { calculateProgress } from '../storage/ImageUtils';
 import { PuzzleRepository } from '../storage/PuzzleRepository';
 import { BoxNamesMap, PuzzleBackgroundConfig, StoredPuzzleMeta, StoredPuzzleState, ViewMatrixTuple } from '../storage/types';
@@ -210,7 +211,7 @@ export class AutoSaveController {
         return;
       }
 
-      this.setStatus('saved', isForced ? '✓ Gespeichert' : undefined);
+      this.setStatus('saved', isForced ? t('autosave.saved') : undefined);
       return;
     }
   }
@@ -244,6 +245,14 @@ export class AutoSaveController {
     await this.flush(true);
   }
 
+  public refreshLocale(): void {
+    if (this.isDirty && !this.isSaving && Settings.instance.autoSaveEnabled && this.autoSaveDueAt > 0) {
+      this.updateDirtyCountdown();
+      return;
+    }
+    this.setStatus(this.saveStatusState);
+  }
+
   public setStatus(state: SaveStatusState, customText?: string): void {
     const timers = getTimerApi();
     timers.clearTimeout(this.saveFeedbackTimer);
@@ -254,19 +263,19 @@ export class AutoSaveController {
     this.autosaveSegment.classList.remove('is-dirty', 'is-saving', 'is-saved');
 
     if (state === 'hidden' || !jigsaw) {
-      this.autosaveStatusLabel.textContent = enabled ? 'Auto' : 'Aus';
+      this.autosaveStatusLabel.textContent = enabled ? t('autosave.auto') : t('common.off');
       this.btnAutosaveSave.disabled = true;
       this.btnAutosaveSave.title = enabled
-        ? 'Automatisches Speichern aktiv (kein Puzzle geladen)'
-        : 'Automatisches Speichern deaktiviert (kein Puzzle geladen)';
+        ? t('autosave.idleOnTitle')
+        : t('autosave.idleOffTitle');
       return;
     }
 
     if (state === 'saving') {
       this.autosaveSegment.classList.add('is-saving');
-      this.autosaveStatusLabel.textContent = customText ?? 'Speichert…';
+      this.autosaveStatusLabel.textContent = customText ?? t('autosave.saving');
       this.btnAutosaveSave.disabled = true;
-      this.btnAutosaveSave.title = 'Spielstand wird gespeichert…';
+      this.btnAutosaveSave.title = t('autosave.savingTitle');
       return;
     }
 
@@ -275,11 +284,11 @@ export class AutoSaveController {
     if (state === 'dirty') {
       this.autosaveSegment.classList.add('is-dirty');
       if (enabled) {
-        this.autosaveStatusLabel.textContent = customText ?? 'Auto';
-        this.btnAutosaveSave.title = 'Wird automatisch gespeichert – klicken zum sofortigen Speichern (Strg+S)';
+        this.autosaveStatusLabel.textContent = customText ?? t('autosave.auto');
+        this.btnAutosaveSave.title = t('autosave.dirtyOnTitle');
       } else {
-        this.autosaveStatusLabel.textContent = customText ?? 'Speichern';
-        this.btnAutosaveSave.title = 'Ungespeicherte Änderungen (Auto-Save aus) – klicken zum Speichern (Strg+S)';
+        this.autosaveStatusLabel.textContent = customText ?? t('autosave.save');
+        this.btnAutosaveSave.title = t('autosave.dirtyOffTitle');
       }
       return;
     }
@@ -288,7 +297,7 @@ export class AutoSaveController {
     if (customText) {
       this.autosaveSegment.classList.add('is-saved');
       this.autosaveStatusLabel.textContent = customText;
-      this.btnAutosaveSave.title = 'Spielstand ist lokal im Browser gespeichert';
+      this.btnAutosaveSave.title = t('autosave.savedFeedbackTitle');
       this.saveFeedbackTimer = timers.setTimeout(() => {
         if (!this.isDirty && !this.isSaving && this.host.getJigsaw() && this.saveStatusState === 'saved') {
           this.setStatus('saved');
@@ -299,11 +308,11 @@ export class AutoSaveController {
 
     if (enabled) {
       this.autosaveSegment.classList.add('is-saved');
-      this.autosaveStatusLabel.textContent = '✓ Auto';
-      this.btnAutosaveSave.title = 'Spielstand ist lokal im Browser gespeichert – klicken zum erneuten Speichern (Strg+S)';
+      this.autosaveStatusLabel.textContent = t('autosave.autoSaved');
+      this.btnAutosaveSave.title = t('autosave.savedOnTitle');
     } else {
-      this.autosaveStatusLabel.textContent = 'Aus';
-      this.btnAutosaveSave.title = 'Auto-Save ist deaktiviert – klicken zum manuellen Speichern (Strg+S)';
+      this.autosaveStatusLabel.textContent = t('common.off');
+      this.btnAutosaveSave.title = t('autosave.savedOffTitle');
     }
   }
 
@@ -374,7 +383,7 @@ export class AutoSaveController {
   private updateDirtyCountdown(): void {
     if (!this.isDirty || this.isSaving || !Settings.instance.autoSaveEnabled) return;
     const remainingSec = Math.max(1, Math.ceil((this.autoSaveDueAt - Date.now()) / 1000));
-    this.setStatus('dirty', `In ${remainingSec} s`);
+    this.setStatus('dirty', t('autosave.countdown', { sec: remainingSec }));
   }
 
   private refreshToggleUI(): void {
@@ -382,8 +391,8 @@ export class AutoSaveController {
     this.autosaveSegment.classList.toggle('is-disabled', !enabled);
     this.btnAutosaveToggle.setAttribute('aria-pressed', String(!enabled));
     this.btnAutosaveToggle.title = enabled
-      ? 'Automatisches Speichern deaktivieren'
-      : 'Automatisches Speichern aktivieren';
+      ? t('autosave.disableTitle')
+      : t('autosave.enableTitle');
   }
 
   private buildSnapshot(): { meta: StoredPuzzleMeta; state: StoredPuzzleState } | null {

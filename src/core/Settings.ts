@@ -91,6 +91,7 @@ function matchesPalette(colors: Color[], palette: readonly Color[]): boolean {
 }
 
 interface PersistedSettings {
+  language?: 'de' | 'en' | null;
   backColor: Color;
   backgroundPreset: BackgroundPresetId;
   backgroundVignette: boolean;
@@ -117,6 +118,7 @@ export class Settings {
     return Settings._instance;
   }
 
+  private _language: 'de' | 'en' | null = null;
   private _backColor: Color = rgba(164, 164, 169, 100);
   private _backgroundPreset: BackgroundPresetId = DEFAULT_BACKGROUND_PRESET;
   private _backgroundVignette = true;
@@ -160,6 +162,9 @@ export class Settings {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return;
       const data = JSON.parse(raw) as Partial<PersistedSettings>;
+      if (data.language === 'de' || data.language === 'en' || data.language === null) {
+        this._language = data.language;
+      }
       if (data.backColor) this._backColor = data.backColor;
       if (isValidBackgroundPresetId(data.backgroundPreset)) {
         this._backgroundPreset = data.backgroundPreset;
@@ -215,6 +220,7 @@ export class Settings {
   private save(): void {
     try {
       const data: PersistedSettings = {
+        language: this._language,
         backColor: this._backColor,
         backgroundPreset: this._backgroundPreset,
         backgroundVignette: this._backgroundVignette,
@@ -239,6 +245,9 @@ export class Settings {
       // ignore storage quota errors
     }
   }
+
+  public get language(): 'de' | 'en' | null { return this._language; }
+  public set language(v: 'de' | 'en' | null) { this._language = v; this.save(); }
 
   public get backColor(): Color { return this._backColor; }
   public set backColor(v: Color) { this._backColor = v; this.save(); }

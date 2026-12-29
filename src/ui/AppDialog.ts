@@ -1,3 +1,5 @@
+import { t } from '../i18n';
+
 export interface AlertDialogOptions {
   title?: string;
   message: string;
@@ -211,25 +213,25 @@ export class AppDialog {
     els.message.classList.remove('is-error');
 
     if (next.kind === 'alert') {
-      els.title.textContent = next.opts.title ?? (next.opts.tone === 'error' ? 'Fehler' : 'Hinweis');
+      els.title.textContent = next.opts.title ?? (next.opts.tone === 'error' ? t('common.error') : t('common.notice'));
       els.message.textContent = next.opts.message;
       els.message.classList.toggle('hidden', !next.opts.message);
       els.message.classList.toggle('is-error', next.opts.tone === 'error');
       els.input.classList.add('hidden');
       els.btnCancel.classList.add('hidden');
       els.btnConfirm.className = 'btn btn-primary';
-      els.btnConfirm.textContent = next.opts.okLabel ?? 'OK';
+      els.btnConfirm.textContent = next.opts.okLabel ?? t('common.ok');
     } else if (next.kind === 'confirm') {
-      els.title.textContent = next.opts.title ?? 'Bestätigen';
+      els.title.textContent = next.opts.title ?? t('common.confirm');
       els.message.textContent = next.opts.message;
       els.message.classList.toggle('hidden', !next.opts.message);
       els.input.classList.add('hidden');
       els.btnCancel.classList.remove('hidden');
-      els.btnCancel.textContent = next.opts.cancelLabel ?? 'Abbrechen';
+      els.btnCancel.textContent = next.opts.cancelLabel ?? t('common.cancel');
       els.btnConfirm.className = next.opts.danger ? 'btn btn-danger' : 'btn btn-primary';
-      els.btnConfirm.textContent = next.opts.confirmLabel ?? 'OK';
+      els.btnConfirm.textContent = next.opts.confirmLabel ?? t('common.ok');
     } else {
-      els.title.textContent = next.opts.title ?? 'Eingabe';
+      els.title.textContent = next.opts.title ?? t('common.input');
       const msg = next.opts.message ?? '';
       els.message.textContent = msg;
       els.message.classList.toggle('hidden', !msg);
@@ -242,9 +244,9 @@ export class AppDialog {
         els.input.removeAttribute?.('maxlength');
       }
       els.btnCancel.classList.remove('hidden');
-      els.btnCancel.textContent = next.opts.cancelLabel ?? 'Abbrechen';
+      els.btnCancel.textContent = next.opts.cancelLabel ?? t('common.cancel');
       els.btnConfirm.className = 'btn btn-primary';
-      els.btnConfirm.textContent = next.opts.confirmLabel ?? 'OK';
+      els.btnConfirm.textContent = next.opts.confirmLabel ?? t('common.ok');
     }
 
     els.modal.classList.remove('hidden');

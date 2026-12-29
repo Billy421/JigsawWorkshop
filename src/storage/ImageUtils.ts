@@ -1,4 +1,5 @@
 import { Settings } from '../core/Settings';
+import { getIntlLocale, t } from '../i18n';
 import { ImageAttribution } from './types';
 
 /** Generates a random UUID v4 with fallback for non-secure contexts. */
@@ -47,7 +48,7 @@ export function blobToImage(blob: Blob): Promise<HTMLImageElement> {
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error('Bild konnte nicht dekodiert werden.'));
+      reject(new Error(t('error.imageDecode')));
     };
     img.src = url;
   });
@@ -58,7 +59,7 @@ function canvasToBlob(canvas: HTMLCanvasElement, mimeType: string, quality: numb
     canvas.toBlob(
       (blob) => {
         if (blob) resolve(blob);
-        else reject(new Error('Canvas konnte nicht als Bild exportiert werden.'));
+        else reject(new Error(t('error.canvasExport')));
       },
       mimeType,
       quality
@@ -184,14 +185,14 @@ export function formatBytes(bytes: number): string {
 
 export function formatRelativeTime(timestamp: number): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
-  if (diffSec < 60) return 'gerade eben';
+  if (diffSec < 60) return t('time.justNow');
   const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `vor ${diffMin} Min.`;
+  if (diffMin < 60) return t('time.minAgo', { n: diffMin });
   const diffH = Math.floor(diffMin / 60);
-  if (diffH < 24) return `vor ${diffH} Std.`;
+  if (diffH < 24) return t('time.hoursAgo', { n: diffH });
   const diffD = Math.floor(diffH / 24);
-  if (diffD < 30) return `vor ${diffD} T.`;
-  return new Date(timestamp).toLocaleDateString('de-DE');
+  if (diffD < 30) return t('time.daysAgo', { n: diffD });
+  return new Date(timestamp).toLocaleDateString(getIntlLocale());
 }
 
 export function sanitizeFileName(name: string, fallback = 'puzzle'): string {

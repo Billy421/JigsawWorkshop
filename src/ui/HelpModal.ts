@@ -1,3 +1,5 @@
+import { getLocale, Locale, t } from '../i18n';
+
 export interface HelpShortcut {
   keys: string[];
   action: string;
@@ -21,7 +23,7 @@ export interface HelpSection {
   blocks: HelpBlock[];
 }
 
-export const HELP_SECTIONS: readonly HelpSection[] = [
+export const HELP_SECTIONS_DE: readonly HelpSection[] = [
   {
     id: 'quickstart',
     icon: '🚀',
@@ -187,7 +189,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
           'Alles: Passt den Zoom so an, dass alle freien Teile und belegten Boxen vollständig sichtbar sind.',
           '1:1: Setzt den Zoom exakt auf die Originalgröße (100 %) rund um die Bildschirmmitte.',
           'Vorlage: Blendet ein frei verschieb- und skalierbares Vorlagebild (Schachteldeckel) auf der Spielfläche ein – inklusive Zoom per Mausrad oder Doppelklick und Ausschnitt-Kontur bei Holzschnitt-Formen (auch über die Leertaste). Beim Skalieren bleibt das Seitenverhältnis standardmäßig erhalten und lässt sich über den Button in der Titelleiste der Vorlage umschalten.',
-          'Darstellung: Öffnet das schwebende Darstellungsfenster für Puzzleteile & Effekte (plastische Stanzkanten, sichtbare Schnittkanten/Teiledicke, Kontaktschatten liegender Teile, Schatten beim Greifen (angehobene Teile & Boxen), Lift-Animation beim Anheben/Absetzen) sowie Tisch & Sortierboxen (farbige Sortierbox-Flächen, Box-Namen auf Spielfläche, Tischbeleuchtung/Vignette, Auto-Kontrast bei neuen Puzzles, „Sortierboxen & Farben…“ und „Standard“ zum Zurücksetzen).',
+          'Darstellung: Öffnet das schwebende Darstellungsfenster für Puzzleteile & Effekte (plastische Stanzkanten, sichtbare Schnittkanten/Teiledicke, Kontaktschatten liegender Teile, Schatten beim Greifen (angehobene Teile & Boxen), Lift-Animation beim Anheben/Absetzen), Tisch & Sortierboxen (farbige Sortierbox-Flächen, Box-Namen auf Spielfläche, Tischbeleuchtung/Vignette, Auto-Kontrast bei neuen Puzzles, „Sortierboxen & Farben…“ und „Standard“ zum Zurücksetzen) sowie Sprache (sofortiges Umschalten zwischen Deutsch und English).',
           'Unterlage: Öffnet die Auswahl für Tischoberflächen (Filz-Varianten, Schneidematte, Schieferstein, Holz, Kork, Leinen, Travertin, Aquarellpapier oder Einfarbig mit Farbwähler) sowie den Button „Auto-Kontrast für aktuelles Bild“. Die gewählte Unterlage wird zusammen mit jedem Puzzle gespeichert.',
           'Auto-Save: Über das Disketten-Symbol in der Werkzeugleiste schaltest du das automatische Speichern direkt ein oder aus (die Einstellung wird lokal gespeichert). Ein Klick auf die Statusanzeige daneben („✓ Auto“, Countdown, „Speichern“ oder „Aus“) speichert den aktuellen Spielstand sofort.',
           'Klickton: Über das Lautsprecher-Symbol in der Werkzeugleiste schaltest du den Klickton beim Zusammenfügen direkt ein oder aus. Ein Klick auf die Prozentanzeige daneben öffnet den Lautstärkeregler (0–100 %) inkl. „Klick testen“-Button; die Einstellung wird lokal gespeichert.',
@@ -300,6 +302,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
           'JigsawWeb unterstützt optionale URL-Parameter für zusätzliche Hilfs- und Analysefunktionen. Hänge sie einfach an die Adresse im Browser an:',
         ],
         bullets: [
+          '?lang=de / ?lang=en – Überschreibt die Sprache der Oberfläche und Online-Hilfe für die aktuelle Sitzung (ohne die gespeicherte Sprachauswahl zu ändern).',
           '?cheat – Blendet zusätzliche Werkzeuge in der Leiste ein: „Hinweis“ (markiert ein passendes Paar), „Ränder → 9“ (sortiert alle Randteile in Box 9), „Ausrichten“ (dreht alle Teile gerade), „Form-Editor“, „Farben“ (Hintergrund- und Boxfarben inkl. Transparenz), „Bild“ (halbtransparente Vorlage im Hintergrund) und „Nachbarn“.',
           '?perf – Zeigt unten rechts ein kleines Leistungs-Overlay mit FPS, CPU-Zeit und Draw-Calls pro Frame.',
           '?debug – Aktiviert den Debug-Modus und blendet den Button „Debug“ in der Werkzeugleiste ein. Darüber lassen sich alle Overlays einzeln ein- und ausschalten: Bounding Circle (rot), Polygon-Bounds (grün), Clip-Bounds (blau), Raster-Bounds (gelb), freie Rechtecke (FreeRectangles) der Sortierboxen sowie die Ziel-Rechtecke beim Ziehen eines Teils (Cyan). Zusätzlich gibt es drei unabhängige Wireframe-Modi: Puzzleteile (Dreiecksnetz samt Kontur statt Textur), plastische Stanzkanten (orange) und extrudierte 2,5D-Schnittkanten (magenta).',
@@ -376,6 +379,374 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
   },
 ];
 
+export const HELP_SECTIONS_EN: readonly HelpSection[] = [
+  {
+    id: 'quickstart',
+    icon: '🚀',
+    title: 'Quick Start',
+    subtitle: 'Your first puzzle in just a few seconds',
+    keywords: ['start', 'new', 'image', 'wikimedia', 'smk', 'nasa', 'pexels', 'pixabay', 'api key', 'museum', 'sample', 'paste', 'drag', 'drop', 'pieces', 'language'],
+    blocks: [
+      {
+        heading: 'Create a new puzzle',
+        paragraphs: [
+          'Click “New…” in the top-left toolbar to start a puzzle. You can choose from three image sources:',
+        ],
+        bullets: [
+          'Your Image: Pick a file (JPEG, PNG, WebP, AVIF) from your device, drag it straight into the browser window, or paste an image from your clipboard with Ctrl+V.',
+          'Free Images: Choose between Wikimedia Commons, SMK Art Museum (CC0), NASA / Space (Public Domain via Wikimedia), and optional Pexels / Pixabay (using your own free API key stored exclusively in your browser). Search by keyword or topic chips, shuffle for fresh random selections, and filter by minimum piece resolution, orientation, and quality flags.',
+          'Saved Images & Samples: Restart with a previously loaded image or launch the built-in sample photo (Autumn in Québec) right away.',
+        ],
+      },
+      {
+        heading: 'Configure your puzzle',
+        paragraphs: [
+          'After picking an image, customize the puzzle to your liking:',
+        ],
+        bullets: [
+          'Name: Enter any title for your local library.',
+          'Style / Cut: Pick one of the built-in cut styles (e.g. Standard, Varied, Woodcut, Whimsies, Octagon, Triangles) and preview pieces live. With whimsies enabled, choose a whimsy theme per puzzle. Click “↻ New” to reroll sample shapes or “Shape…” to customize the cut in the Shape Editor.',
+          'Outer shape (woodcut): For woodcut styles, choose a decorative silhouette (Circle, Oval, Heart, Star, Owl, Bear, Butterfly, Pine Tree, Crescent Moon) or load a custom closed .svg contour. Transparent PNG/WebP images automatically detect alpha contours. Regular photos support built-in subject cutout (Fast color flood, GrabCut, or optional on-demand SAM AI segmentation) with tolerance, smoothing, margin, brush/point refinement, manual contour editing, zoom up to 1200%, pan, and undo/redo.',
+          'Piece count: Drag the slider to pick your size. The maximum adapts to image resolution (at least 50 px per piece) up to 10,000 pieces and updates whenever you change the shape or crop.',
+          'Options: “Arrange in a grid” lays pieces neatly side by side; “Randomly rotate pieces” adds extra challenge.',
+        ],
+      },
+      {
+        heading: 'Assemble pieces',
+        paragraphs: [
+          'Drag pieces together with the left mouse button. When two neighbors match in position and rotation, they snap together on release with a subtle click sound. Completing the last connection smoothly uprights and centers the finished puzzle with a gentle light sweep and warm chord.',
+        ],
+        tip: 'Dragging a piece or box to the edge of the window automatically scrolls the board.',
+      },
+    ],
+  },
+  {
+    id: 'controls',
+    icon: '🖱️',
+    title: 'Mouse & Keyboard',
+    subtitle: 'All gestures, view controls, and keyboard shortcuts',
+    keywords: ['mouse', 'keyboard', 'shortcut', 'zoom', 'rotate', 'pan', 'select', 'shift', 'ctrl', 'alt', 'scroll', 'trackpad', 'touchpad', 'pinch', 'arrows', 'reference', 'space', 'display', 'language', 'bevels', 'shadows', 'sound', 'click', 'volume', 'mute', 'undo', 'redo', 'history'],
+    blocks: [
+      {
+        heading: 'Mouse controls',
+        shortcuts: [
+          {
+            keys: ['Left-click + Drag'],
+            action: 'Move piece, group, or box',
+            details: 'Dragging empty background space pans the entire board.',
+          },
+          {
+            keys: ['Double-click'],
+            action: 'Rename sorting box',
+            details: 'Double-click the colored box badge (or name tag) on the board.',
+          },
+          {
+            keys: ['Mouse wheel'],
+            action: 'Rotate piece / Zoom board',
+            details: 'Over a piece (or while dragging), rotates in 32 steps (11.25°); smoothly accumulated on touchpads. Over empty space, zooms toward the cursor.',
+          },
+          {
+            keys: ['Ctrl', 'Wheel'],
+            action: 'Always zoom',
+            details: 'Zooms even directly over a puzzle piece — also supports two-finger pinch-to-zoom on touchpads.',
+          },
+          {
+            keys: ['Alt', 'Wheel'],
+            action: 'Fine zoom',
+            details: 'Zooms in smaller, precise increments.',
+          },
+          {
+            keys: ['Right-click + Drag'],
+            action: 'Pan board',
+            details: 'Works anywhere — even while holding a piece with the left button.',
+          },
+          {
+            keys: ['Ctrl', 'Left-click + Drag'],
+            action: 'Pan board',
+            details: 'Alternative pan gesture that avoids grabbing pieces or boxes.',
+          },
+          {
+            keys: ['Shift', 'Left-click'],
+            action: 'Toggle multi-select',
+            details: 'Adds or removes individual pieces from the selection (middle-click works too).',
+          },
+          {
+            keys: ['Shift', 'Drag'],
+            action: 'Box selection rectangle',
+            details: 'Selects all enclosed pieces at once (middle-click + drag works too).',
+          },
+        ],
+      },
+      {
+        heading: 'Keyboard shortcuts',
+        shortcuts: [
+          {
+            keys: ['1', '–', '9', 'A', '–', 'Z'],
+            action: 'Move to sorting box 1–9 or A–Z',
+            details: 'Moves the hovered piece or all selected pieces into the target box (extra boxes A–Z after adding via “+”).',
+          },
+          {
+            keys: ['0'],
+            action: 'Remove from box',
+            details: 'Places the hovered or selected pieces back onto the open board.',
+          },
+          {
+            keys: ['Ctrl', 'Z'],
+            action: 'Undo',
+            details: 'Undoes the last action (move, rotate, snap, box transfer).',
+          },
+          {
+            keys: ['Ctrl', 'Y'],
+            action: 'Redo',
+            details: 'Redoes an undone action (also Ctrl + Shift + Z).',
+          },
+          {
+            keys: ['Ctrl', 'S'],
+            action: 'Save now',
+            details: 'Immediately saves your current progress locally in your browser.',
+          },
+          {
+            keys: ['Ctrl', 'V'],
+            action: 'Paste image from clipboard',
+            details: 'Opens a copied image directly in the “New Puzzle” dialog.',
+          },
+          {
+            keys: ['F1'],
+            action: 'Open online help',
+            details: 'Pressing “?” also opens this help dialog anytime.',
+          },
+          {
+            keys: ['←', '→'],
+            action: 'Rotate piece (11.25°)',
+            details: 'Rotates the hovered or dragged piece (hold Shift for 90° steps).',
+          },
+          {
+            keys: ['+', '−'],
+            action: 'Zoom in / out',
+            details: 'Zooms around the cursor or board center.',
+          },
+          {
+            keys: ['Space'],
+            action: 'Toggle reference image',
+            details: 'Shows or hides the floating reference image panel.',
+          },
+          {
+            keys: ['Esc'],
+            action: 'Close dialog / exit drop-target',
+            details: 'Closes open dialogs or turns off active box drop-target mode.',
+          },
+        ],
+      },
+      {
+        heading: 'Toolbar controls',
+        bullets: [
+          'Stats: Opens play statistics with active time, progress chart, pace, counters, run history & best times, and an overview of all puzzles. Clicking the live timer also opens Stats.',
+          'Undo / Redo: Up to 1,000 steps including moves, rotations, snaps, and box transfers (also Ctrl+Z / Ctrl+Y).',
+          'All: Fits the camera so all free pieces and filled sorting boxes are visible.',
+          '1:1: Resets zoom to exact original size (100%) centered on the viewport.',
+          'Reference: Shows a draggable, resizable, zoomable reference image (box lid) clipped to woodcut outer shapes (Space). Aspect ratio lock can be toggled in its header.',
+          'Display: Opens the popover for pieces & effects (3D die-cut bevels, visible cut edges, contact shadows, lifted shadows, lift animation), table & sorting boxes (sorting box fills, box names on board, vignette, auto-contrast, “Sorting boxes & colors…”, reset), and Language (switch live between Deutsch and English).',
+          'Surface: Choose table surfaces (felt variants, cutting mat, slate, wood, cork, linen, travertine, watercolor paper, or custom solid color) plus “Auto-contrast for current image”. Saved per puzzle.',
+          'Auto-save: Click the floppy icon to toggle automatic saving. Click the status button next to it to save immediately (Ctrl+S).',
+          'Click sound: Click the speaker icon to mute/unmute snap clicks. Click the percentage next to it to adjust Volume (0–100%) and test the click sound.',
+          'Help: Opens this searchable online help dialog (F1 or ?).',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'boxes',
+    icon: '📦',
+    title: 'Sorting Boxes',
+    subtitle: 'Organize pieces in color-coded boxes (1–9, A–Z)',
+    keywords: ['box', 'boxes', 'sort', 'drop', 'target', 'middle-click', 'double-click', 'color', 'colors', 'name', 'rename', 'remove', 'delete', '0', '1', '9', 'a', 'z', 'add', 'preview', 'hover'],
+    blocks: [
+      {
+        heading: 'How sorting boxes work',
+        paragraphs: [
+          'JigsawWeb starts with 9 color-coded sorting boxes (1–9) plus the open board (0). Click the “+” button at the end of the box bar to add extra lettered boxes (A, B, C, … up to Z).',
+        ],
+        bullets: [
+          'Add extra boxes (+): Extra boxes A–Z are saved automatically inside your .jgw / .jgwz file.',
+          'Names, colors & removing: Double-click a box badge (or name tag) on the board to rename it quickly. Open “Display → Sorting boxes & colors…” to adjust global box colors/opacity, edit names, or delete empty extra boxes (A–Z).',
+          'Move by key: Hover over a piece (or select multiple) and press 1–9 or A–Z for added boxes.',
+          'Remove from box: Press 0 over a piece (or selection) to return it to the open board.',
+          'Move an entire box: Drag the empty background area inside any box to reposition it.',
+          'Jump to a box: Click a filled box button (0–9, A–Z) in the toolbar to zoom straight to it.',
+          'Hover preview: Hover any box button in the toolbar to preview its contents and piece count without leaving your view.',
+        ],
+      },
+      {
+        heading: 'Quick drop-target mode',
+        paragraphs: [
+          'When sorting many pieces into the same box, turn on drop-target mode:',
+        ],
+        bullets: [
+          'Activate: Right-click, Alt+left-click, or middle-click any box button (0–9 or A–Z, even empty ones) or a box badge on the board.',
+          'Use: The active button and target box highlight in yellow and your cursor displays a colored badge. Every piece you click or drag moves into that box on release (or back to the board for “0”) — unless it snaps to a neighbor first.',
+          'Skip once: Hold Ctrl while releasing to drop a piece normally without leaving the mode.',
+          'Exit: Right-click, Alt+left-click, or middle-click the active button/badge again, or press Esc.',
+        ],
+        tip: 'Combine multi-select (Shift + drag) with keys 1–9 and A–Z to sort whole areas in one step.',
+      },
+    ],
+  },
+  {
+    id: 'library',
+    icon: '💾',
+    title: 'Library & Saving',
+    subtitle: 'Auto-save, puzzle management, export, and import',
+    keywords: ['save', 'autosave', 'auto-save', 'library', 'export', 'import', 'jgwz', 'jgw', 'backup', 'delete', 'rename', 'indexeddb'],
+    blocks: [
+      {
+        heading: 'Automatic saving',
+        paragraphs: [
+          'Progress is stored automatically and locally in your browser (IndexedDB). No upload or account is required.',
+        ],
+        bullets: [
+          'Toggle: Click the floppy icon on the right of the toolbar to pause or resume auto-save. When off, JigsawWeb warns before discarding unsaved changes.',
+          'With auto-save enabled, saving starts 30 seconds after your first change (shown as a countdown) and also runs on completion, tab switch, or page close.',
+          'Save now: Click the status button beside the floppy icon or press Ctrl+S anytime.',
+          'On your next visit, JigsawWeb automatically reopens your last played puzzle.',
+        ],
+      },
+      {
+        heading: 'Managing your library',
+        paragraphs: [
+          'Open “Library” to browse all saved puzzles and images:',
+        ],
+        bullets: [
+          'My Puzzles: Search by title, author, or cut preset, filter by status (“In progress” / “Done”), and sort by recent, name, or progress. Click the cut badge on any card to inspect its exact parameters in the Shape Editor.',
+          'Per-puzzle actions: Play, replay exact same pieces (↻), start new from same image, rename (✎), export .jgwz (↓), or delete (🗑).',
+          'My Images: View all stored images with resolution suitability and start new puzzles from them.',
+          'Storage pill: Shows how much local browser storage your library uses.',
+        ],
+      },
+      {
+        heading: 'File formats (.jgwz and .jgw)',
+        bullets: [
+          '.jgwz (Recommended): Bundles save state, original image, camera view, background, box names, cut settings, and play statistics in a single portable file.',
+          '.jgw (Classic): Save state only without embedded image. On import, JigsawWeb checks your library first or prompts for the matching image.',
+          'Easy import: Drag & drop .jgwz, .jgw, or image files anywhere onto the window — or use “Import (.jgwz / .jgw)…” in the Library.',
+        ],
+        tip: 'You can select or drop a .jgw file and its matching image together in one step.',
+      },
+    ],
+  },
+  {
+    id: 'styles',
+    icon: '🧩',
+    title: 'Cut Styles & Extras',
+    subtitle: 'Shape Editor, .jpt presets, and URL options',
+    keywords: ['cut', 'style', 'shape editor', 'jpt', 'svg', 'alpha', 'transparency', 'cutout', 'grabcut', 'sam', 'ai', 'contour', 'outer shape', 'classic', 'woodcut', 'one point', 'whimsies', 'whimsy theme', 'voronoi', 'preset', 'simple', 'advanced', 'cheat', 'hint', 'edges', 'align', 'colors', 'image', 'neighbors', 'perf', 'debug', 'lang', 'language', 'wireframe', 'bounds', 'surface', 'vignette', 'shadows'],
+    blocks: [
+      {
+        heading: 'Shape Editor (.jpt)',
+        paragraphs: [
+          'Click “Shape…” in the “New Puzzle” dialog to customize piece geometry:',
+        ],
+        bullets: [
+          'Presets & modes: Pick any built-in preset and switch between “Simple” (compact sliders for edge curve, tab size, irregularity, neck pinch, variation) and “Advanced” (all min–max range sliders, Classic / Woodcut / One Point algorithms, and optional whimsies with selectable themes). Woodcut styles also expose “Double tabs” and “Tabless edges” and use laser-dark wood rims and wooden click sounds.',
+          'Live preview: Toggle between “3×3 Grid”, “2×2 Grid”, and “Single Piece”. Hovering a slider highlights the affected region in the preview.',
+          'Share presets: Export your custom cut as .jpt XML or import existing .jpt files.',
+          'Safe editing: “Reroll” previews a new random seed, “Default” resets the draft, and changes apply only after clicking “Apply”.',
+          'Saved cut configs: Every new puzzle saves its preset name and exact parameters so you can inspect or re-export them later from Library or Stats.',
+        ],
+      },
+      {
+        heading: 'Advanced helpers (URL options)',
+        paragraphs: [
+          'Append optional query parameters to the browser URL to unlock extra helpers or diagnostics:',
+        ],
+        bullets: [
+          '?lang=en / ?lang=de – Overrides the interface and online-help language for the current session without changing your saved preference.',
+          '?cheat – Enables helper tools in the toolbar: “Hint” (highlights a matching pair), “Edges → 9” (sorts edge pieces into box 9), “Align” (uprights all pieces), “Shape Editor”, “Colors” (background & box colors with opacity), “Image” (semi-transparent board overlay), and “Neighbors”.',
+          '?perf – Displays a compact performance overlay (FPS, CPU frame time, draw calls) in the bottom-right corner.',
+          '?debug – Enables the “Debug” popover with individual toggles for bounding circles, polygon/clip/grid bounds, box free rectangles, and wireframe modes for tiles, die-cut bevels, and cut edges.',
+        ],
+        tip: 'Parameters can be combined, e.g. ?lang=en&cheat&perf&debug.',
+      },
+    ],
+  },
+  {
+    id: 'stats',
+    icon: '📊',
+    title: 'Stats & Replay',
+    subtitle: 'Play time, progress chart, best times, and exact-piece replay',
+    keywords: ['stats', 'statistics', 'time', 'timer', 'progress', 'chart', 'pace', 'best', 'run', 'replay', 'same pieces', 'shuffle', 'copy', 'overview'],
+    blocks: [
+      {
+        heading: 'Play statistics & live timer',
+        paragraphs: [
+          'Click “Stats” in the toolbar or click the live timer in the status bar to view metrics for the current puzzle or your entire library.',
+        ],
+        bullets: [
+          'Active play time: Runs only while you actively play in the visible tab. Pauses automatically on tab switch, open dialogs, window blur, or after 60 seconds of inactivity.',
+          'Progress chart: Plots solved progress (0–100%) over active play time. When replaying the same pieces, your previous best run appears as a dashed comparison line.',
+          'Metrics: Tracks solve time, pace (connections/min & avg sec per connection), moves, rotations, box sorts, undos, sessions, helpers used, and saved cut-shape settings.',
+          'Best times & overview: All completed runs are recorded and marked with best times. The “Overview” tab summarizes total play time, completed runs, and pieces solved.',
+        ],
+      },
+      {
+        heading: 'Replay with the exact same pieces',
+        paragraphs: [
+          'Replay any puzzle with its exact original cut, whimsies, and outer silhouette to beat your best time:',
+        ],
+        bullets: [
+          'Start: Click “↻” next to a puzzle in the Library or “↻ Play again (same pieces)” inside Stats.',
+          'Options: Choose whether to arrange pieces in a grid and randomly rotate them.',
+          'Reset vs. copy: Resetting keeps your completed runs and best time in Stats; enable “Save as a new copy in library” to keep the current save untouched.',
+        ],
+        tip: 'Export a puzzle as .jgwz to back up your solve times and best records too.',
+      },
+    ],
+  },
+  {
+    id: 'faq',
+    icon: '❓',
+    title: 'FAQ',
+    subtitle: 'Privacy, browser storage, and troubleshooting',
+    keywords: ['faq', 'question', 'privacy', 'private', 'offline', 'lost', 'webgl', 'resolution', 'sound', 'audio'],
+    blocks: [
+      {
+        heading: 'Are my own images uploaded anywhere?',
+        paragraphs: [
+          'No. All local images and saved puzzles live exclusively in your browser (IndexedDB) and never leave your device. An internet connection is only used when searching online image sources (Wikimedia Commons, SMK, NASA, Pexels, Pixabay) or activating optional interactive AI cutout (SAM).',
+        ],
+      },
+      {
+        heading: 'Why should I export important puzzles as .jgwz?',
+        paragraphs: [
+          'Because saves live in local browser storage, clearing site data or switching browsers/devices removes them. Exporting as .jgwz from the Library gives you a complete, portable backup.',
+        ],
+      },
+      {
+        heading: 'Why is the maximum piece count limited for some images?',
+        paragraphs: [
+          'Very large images are automatically scaled to your GPU’s maximum WebGL texture size. The resolution readout shows how many pixels per piece remain so the motif stays crisp and readable.',
+        ],
+      },
+      {
+        heading: 'A piece won’t snap together — why?',
+        paragraphs: [
+          'Check its rotation: two pieces only snap when they share nearly the same angle. Rotate the piece with the mouse wheel (or ← / → keys) until aligned, then move it next to its neighbor.',
+        ],
+      },
+    ],
+  },
+];
+
+export const HELP_SECTIONS: readonly HelpSection[] = HELP_SECTIONS_DE;
+
+export const HELP_SECTIONS_BY_LOCALE: Record<Locale, readonly HelpSection[]> = {
+  de: HELP_SECTIONS_DE,
+  en: HELP_SECTIONS_EN,
+};
+
+export function getHelpSections(locale: Locale = getLocale()): readonly HelpSection[] {
+  return HELP_SECTIONS_BY_LOCALE[locale] ?? HELP_SECTIONS_DE;
+}
+
 export class HelpModal {
   private readonly modal = document.getElementById('modal-help')!;
   private readonly navEl = document.getElementById('help-nav')!;
@@ -383,7 +754,7 @@ export class HelpModal {
   private readonly searchInput = document.getElementById('help-search') as HTMLInputElement;
   private readonly searchClearBtn = document.getElementById('btn-help-search-clear') as HTMLButtonElement;
 
-  private activeSectionId: string = HELP_SECTIONS[0].id;
+  private activeSectionId: string = HELP_SECTIONS_DE[0].id;
   private searchQuery = '';
 
   constructor(private readonly callbacks?: { onVisibilityChanged?: () => void }) {
@@ -396,8 +767,14 @@ export class HelpModal {
     return !this.modal.classList.contains('hidden');
   }
 
+  public refreshLocale(): void {
+    this.renderNav();
+    this.renderContent();
+  }
+
   public open(sectionId?: string): void {
-    if (sectionId && HELP_SECTIONS.some((s) => s.id === sectionId)) {
+    const sections = getHelpSections();
+    if (sectionId && sections.some((s) => s.id === sectionId)) {
       this.activeSectionId = sectionId;
       this.searchQuery = '';
       this.searchInput.value = '';
@@ -480,7 +857,7 @@ export class HelpModal {
     this.navEl.replaceChildren();
     const q = this.searchQuery.toLowerCase();
 
-    for (const section of HELP_SECTIONS) {
+    for (const section of getHelpSections()) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'help-nav-btn';
@@ -519,20 +896,24 @@ export class HelpModal {
   private renderContent(): void {
     this.contentEl.replaceChildren();
     const q = this.searchQuery.toLowerCase();
+    const sections = getHelpSections();
 
     if (q) {
-      const matchingSections = HELP_SECTIONS.filter((s) => this.matchesQuery(s, q));
+      const matchingSections = sections.filter((s) => this.matchesQuery(s, q));
       if (matchingSections.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'help-empty';
-        empty.textContent = `Keine Treffer für „${this.searchQuery}“. Versuche es mit Begriffen wie „Box“, „Zoom“, „drehen“, „speichern“ oder „.jgwz“.`;
+        empty.textContent = t('help.noResults', { query: this.searchQuery });
         this.contentEl.appendChild(empty);
         return;
       }
 
       const banner = document.createElement('div');
       banner.className = 'help-search-banner';
-      banner.textContent = `${matchingSections.length} Kapitel gefunden für „${this.searchQuery}“`;
+      banner.textContent = t('help.resultsCount', {
+        count: matchingSections.length,
+        query: this.searchQuery,
+      });
       this.contentEl.appendChild(banner);
 
       for (const section of matchingSections) {
@@ -543,7 +924,7 @@ export class HelpModal {
       return;
     }
 
-    const active = HELP_SECTIONS.find((s) => s.id === this.activeSectionId) ?? HELP_SECTIONS[0];
+    const active = sections.find((s) => s.id === this.activeSectionId) ?? sections[0];
     this.contentEl.appendChild(this.buildSectionElement(active, active.blocks, false));
   }
 
@@ -659,7 +1040,7 @@ export class HelpModal {
         const tip = document.createElement('div');
         tip.className = 'help-tip';
         const badge = document.createElement('strong');
-        badge.textContent = 'Tipp: ';
+        badge.textContent = t('help.tipPrefix');
         tip.append(badge, document.createTextNode(block.tip));
         card.appendChild(tip);
       }

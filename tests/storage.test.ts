@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { getLocale, setLocale } from '../src/i18n';
 import { createZip, crc32, parseZip } from '../src/storage/SimpleZip';
 import { exportPuzzleBundle, importPuzzleBundle, isSafeHttpUrl } from '../src/storage/PuzzleBundle';
 import { AutoSaveController, type AutoSaveUI } from '../src/app/AutoSaveController';
@@ -11,6 +12,7 @@ import {
   calculateProgress,
   computeSha256,
   estimateRecommendedPieces,
+  formatRelativeTime,
   sanitizeFileName,
 } from '../src/storage/ImageUtils';
 import { evaluateImageSuitability, fetchBlobWithProgress, matchesMinPieces, matchesOrientation } from '../src/images/ImageSource';
@@ -1222,4 +1224,48 @@ test('PuzzleBundle (.jgwz) round-trips optional cutConfig, omits legacy, and str
   ]);
   const importedBadCut = await importPuzzleBundle(badCutZip);
   assert.equal(importedBadCut.manifest.cutConfig, undefined);
+});
+
+test('Storage, stats, cut config, and image suitability helpers localize cleanly to English', () => {
+  const origLocale = getLocale();
+  try {
+    setLocale('en', { silent: true });
+
+    assert.equal(formatDurationLong(42_000), '42 s');
+    assert.equal(formatDurationLong(267_000), '4 min 27 s');
+    assert.equal(formatDurationLong(3_900_000), '1 h 5 min');
+    assert.deepEqual(getStatusTimerDisplay(65_000, false, true), {
+      text: '01:05',
+      title: 'Active play time – click for statistics',
+    });
+    assert.deepEqual(getStatusTimerDisplay(65_000, true, false), {
+      text: '✓ 01:05',
+      title: 'Solve time – click for statistics',
+    });
+
+    const stats = createInitialPuzzleStats(10, 10, 1000);
+    stats.currentRun.elapsedMs = 120_000;
+    stats.currentRun.completedAt = 121_000;
+    const run2 = archiveAndStartNextRun(stats, 10, 2000);
+    const prevBest = getPreviousBestCompletedRun(run2)!;
+    assert.deepEqual(
+      getProgressChartLegendLabels(run2.currentRun, prevBest, getBestCompletedRun(run2)),
+      { currentLabel: 'Run #2', compareLabel: 'Best time (#1)' }
+    );
+
+    assert.equal(formatRelativeTime(Date.now()), 'just now');
+    assert.equal(formatRelativeTime(Date.now() - 5 * 60_000), '5 min ago');
+
+    const suit = evaluateImageSuitability(4500, 3000, 500);
+    assert.match(suit.label, /^Good up to ~\d+ pieces$/);
+
+    const classic = new TilePathMethodClassic();
+    const cfg = capturePuzzleCutConfig(classic, 'owl', []);
+    assert.equal(formatCutConfigSummary(cfg), 'Custom (Classic) · Owl');
+    const params = describeCutConfigParameters(cfg);
+    assert.ok(params.some((p) => p.label === 'Preset' && p.value === 'Custom'));
+    assert.ok(params.some((p) => p.label === 'Outer shape' && p.value === 'Owl'));
+  } finally {
+    setLocale(origLocale, { silent: true });
+  }
 });

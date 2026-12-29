@@ -4,6 +4,7 @@ import { Jigsaw } from '../core/Jigsaw';
 import { Settings } from '../core/Settings';
 import { TileGroup } from '../core/TileGroup';
 import { Color, isLightColor } from '../core/types';
+import { t } from '../i18n';
 
 export interface BoxPreviewViewport {
   scale: number;
@@ -54,11 +55,59 @@ export function computeBoxPreviewPosition(
 }
 
 export function formatBoxPreviewCount(groupCount: number, tileCount: number): string {
-  if (tileCount <= 0) return 'Leer';
-  const tileText = tileCount === 1 ? '1 Teil' : `${tileCount} Teile`;
+  if (tileCount <= 0) return t('common.empty');
+  const tileText = tileCount === 1 ? t('count.pieceOne') : t('count.pieceMany', { n: tileCount });
   if (groupCount === tileCount) return tileText;
-  const groupText = groupCount === 1 ? '1 Gruppe' : `${groupCount} Gruppen`;
+  const groupText = groupCount === 1 ? t('count.groupOne') : t('count.groupMany', { n: groupCount });
   return `${tileText} · ${groupText}`;
+}
+
+export interface BoxPreviewHintRow {
+  trigger: string;
+  action: string;
+}
+
+export function buildBoxPreviewHints(
+  boxId: number,
+  isEmpty: boolean,
+  isDropTarget: boolean
+): BoxPreviewHintRow[] {
+  const rows: BoxPreviewHintRow[] = [];
+  if (!isEmpty) {
+    rows.push({
+      trigger: t('box.hint.keyClick'),
+      action: boxId === 0 ? t('box.hint.actionViewFree') : t('box.hint.actionViewBox'),
+    });
+  }
+  if (isDropTarget) {
+    rows.push({
+      trigger: t('box.hint.keyDropExit'),
+      action: t('box.hint.actionExitTarget'),
+    });
+  } else if (boxId === 0) {
+    rows.push(
+      {
+        trigger: t('box.hint.keyBox', { label: '0' }),
+        action: t('box.hint.actionReleaseOne'),
+      },
+      {
+        trigger: t('box.hint.keyDropTarget'),
+        action: t('box.hint.actionReleaseMode'),
+      }
+    );
+  } else {
+    rows.push(
+      {
+        trigger: t('box.hint.keyBox', { label: getBoxLabel(boxId) }),
+        action: t('box.hint.actionMoveToBox'),
+      },
+      {
+        trigger: t('box.hint.keyDropTarget'),
+        action: t('box.hint.actionSetTarget'),
+      }
+    );
+  }
+  return rows;
 }
 
 export interface BoxPreviewPopoverCallbacks {
@@ -204,7 +253,7 @@ export class BoxPreviewPopover {
 
     if (boxId === 0) {
       label = '0';
-      title = 'Freie Teile';
+      title = t('box.freePieces');
       color = Settings.instance.getEffectiveBackColor();
       groups = jigsaw.tileGroups.filter((tg) => !tg.box && tg.tiles.length > 0);
     } else {
@@ -215,7 +264,9 @@ export class BoxPreviewPopover {
       }
       box.recalculateBounds();
       label = getBoxLabel(boxId);
-      title = box.name ? `Box ${label} · ${box.name}` : `Box ${label}`;
+      title = box.name
+        ? t('box.labelWithName', { label, name: box.name })
+        : t('box.label', { label });
       color = box.color;
       groups = box.tileGroups.filter((tg) => tg.tiles.length > 0);
     }
@@ -228,31 +279,29 @@ export class BoxPreviewPopover {
     this.badgeEl.textContent = label;
     this.applyBadgeStyle(color, isEmpty);
     this.titleEl.textContent = title;
-    this.targetEl.textContent = boxId === 0 ? 'Aus Box lösen' : 'Zielbox';
+    this.targetEl.textContent = boxId === 0 ? t('box.releaseTarget') : t('box.target');
     this.targetEl.classList.toggle('hidden', !isDropTarget);
     this.countEl.textContent = formatBoxPreviewCount(groupCount, tileCount);
 
-    if (isDropTarget) {
-      this.hintEl.textContent = isEmpty
-        ? 'Rechts-/Mittelklick / Esc: Zielbox beenden'
-        : 'Klick: Anzeigen · Rechts-/Mittelklick / Esc: Zielbox beenden';
-    } else if (isEmpty) {
-      this.hintEl.textContent =
-        boxId === 0
-          ? 'Rechts-/Mittelklick: Teile aus Boxen lösen · Taste 0'
-          : `Rechts-/Mittelklick: Als Zielbox aktivieren · Taste ${label}`;
-    } else {
-      this.hintEl.textContent =
-        boxId === 0
-          ? 'Klick: Anzeigen · Rechts-/Mittelklick: Aus Box lösen · Taste 0'
-          : `Klick: Anzeigen · Rechts-/Mittelklick: Zielbox · Taste ${label}`;
-    }
+    const hintRows = buildBoxPreviewHints(boxId, isEmpty, isDropTarget).map((row) => {
+      const rowEl = document.createElement('div');
+      rowEl.className = 'box-preview-hint-row';
+      const keyEl = document.createElement('span');
+      keyEl.className = 'box-preview-hint-key';
+      keyEl.textContent = row.trigger;
+      const actionEl = document.createElement('span');
+      actionEl.className = 'box-preview-hint-action';
+      actionEl.textContent = row.action;
+      rowEl.append(keyEl, actionEl);
+      return rowEl;
+    });
+    this.hintEl.replaceChildren(...hintRows);
 
     this.popover.classList.toggle('is-empty', isEmpty);
     if (isEmpty) {
       this.canvasWrap.classList.add('hidden');
       this.emptyEl.classList.remove('hidden');
-      this.emptyEl.textContent = boxId === 0 ? 'Keine freien Teile vorhanden' : 'Diese Box ist noch leer';
+      this.emptyEl.textContent = boxId === 0 ? t('box.emptyFree') : t('box.empty');
     } else {
       this.canvasWrap.classList.remove('hidden');
       this.emptyEl.classList.add('hidden');
@@ -263,7 +312,7 @@ export class BoxPreviewPopover {
     this.popover.setAttribute('aria-hidden', 'false');
     this.currentBoxId = boxId;
 
-    const popoverWidth = this.popover.offsetWidth || (isEmpty ? 236 : 308);
+    const popoverWidth = this.popover.offsetWidth || (isEmpty ? 256 : 308);
     const pos = computeBoxPreviewPosition(anchorEl.getBoundingClientRect(), popoverWidth, window.innerWidth);
     this.popover.style.left = `${pos.left}px`;
     this.popover.style.top = `${pos.top}px`;

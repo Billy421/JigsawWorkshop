@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { sanitizeFileName } from '../storage/ImageUtils';
 import { ImageAttribution } from '../storage/types';
 import {
@@ -72,16 +73,32 @@ function pickSmkTitle(item: SmkItem): string {
   const entries = item.titles ?? [];
   const english = entries.find((t) => t.language?.toLowerCase() === 'english' && t.title?.trim());
   const first = entries.find((t) => t.title?.trim());
-  const raw = (english?.title ?? first?.title ?? item.object_number ?? 'SMK Kunstwerk').trim();
+  const raw = (english?.title ?? first?.title ?? item.object_number ?? t('src.smk.fallbackTitle')).trim();
   return raw.length > 90 ? raw.slice(0, 87).trimEnd() + '…' : raw;
 }
 
 export class SmkMuseumSource implements ImageSource {
   public readonly id = 'smk' as const;
-  public readonly name = 'SMK Kunstmuseum';
-  public readonly topics = SMK_PRESET_TOPICS;
-  public readonly featuredToggleLabel = 'Nur Gemälde';
-  public readonly searchPlaceholder = 'Suchbegriff (z. B. landscape, sea, portrait, flowers)…';
+  public get name(): string {
+    return t('src.smk.name');
+  }
+  public get topics(): readonly ImageTopicPreset[] {
+    return [
+      { label: t('src.smk.topic.paintings'), query: '', featuredOnly: true },
+      { label: t('src.smk.topic.landscapes'), query: 'landscape', featuredOnly: true },
+      { label: t('src.smk.topic.sea'), query: 'sea', featuredOnly: true },
+      { label: t('src.smk.topic.flowers'), query: 'flowers', featuredOnly: true },
+      { label: t('src.smk.topic.portraits'), query: 'portrait', featuredOnly: true },
+      { label: t('src.smk.topic.cities'), query: 'city', featuredOnly: true },
+      { label: t('src.smk.topic.animals'), query: 'animal', featuredOnly: true },
+    ];
+  }
+  public get featuredToggleLabel(): string {
+    return t('src.smk.featured');
+  }
+  public get searchPlaceholder(): string {
+    return t('src.smk.placeholder');
+  }
 
   public async search(filter: ImageSearchFilter, signal?: AbortSignal): Promise<ImageSearchResult> {
     const rawQuery = filter.query.trim();
@@ -97,7 +114,7 @@ export class SmkMuseumSource implements ImageSource {
         signal,
       });
       if (!probeRes.ok) {
-        throw new Error(`SMK-Suche fehlgeschlagen (HTTP ${probeRes.status}).`);
+        throw new Error(t('src.smk.error', { status: probeRes.status }));
       }
       const probeData = (await probeRes.json()) as SmkSearchResponse;
       const found = probeData.found ?? 0;
@@ -112,7 +129,7 @@ export class SmkMuseumSource implements ImageSource {
       signal,
     });
     if (!res.ok) {
-      throw new Error(`SMK-Suche fehlgeschlagen (HTTP ${res.status}).`);
+      throw new Error(t('src.smk.error', { status: res.status }));
     }
 
     const data = (await res.json()) as SmkSearchResponse;

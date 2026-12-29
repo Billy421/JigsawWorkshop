@@ -1,5 +1,6 @@
 import { Jigsaw } from '../core/Jigsaw';
 import { computeWheelZoomScale } from '../core/WheelInput';
+import { t } from '../i18n';
 
 export interface ReferencePanelRect {
   x: number;
@@ -240,8 +241,12 @@ export class ReferenceImagePanel {
   private syncAspectUI(): void {
     this.btnAspect.setAttribute('aria-pressed', String(this.lockAspect));
     this.btnAspect.title = this.lockAspect
-      ? 'Seitenverhältnis beim Skalieren gesperrt – klicken für freie Größe'
-      : 'Freies Skalieren aktiv – klicken um Seitenverhältnis zu sperren';
+      ? t('ref.aspectLockedTitle')
+      : t('ref.aspectUnlockedTitle');
+  }
+
+  public refreshLocale(): void {
+    this.syncAspectUI();
   }
 
   public isOpen(): boolean {

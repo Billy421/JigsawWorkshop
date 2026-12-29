@@ -1,3 +1,4 @@
+import { getLocale, Locale, MessageKey, tFor } from '../i18n';
 import { Point } from './types';
 
 export type WhimsyThemeId =
@@ -45,6 +46,13 @@ export function getWhimsyShapesForTheme(theme: WhimsyThemeId): readonly WhimsySh
   if (theme === 'mix') return WHIMSY_SHAPES;
   const filtered = WHIMSY_SHAPES.filter((s) => s.themes.includes(theme));
   return filtered.length > 0 ? filtered : WHIMSY_SHAPES;
+}
+
+export function getWhimsyThemeName(
+  theme: WhimsyThemeId,
+  locale: Locale = getLocale()
+): string {
+  return tFor(locale, `whimsy.theme.${theme}` as MessageKey);
 }
 
 function signedArea(poly: readonly Point[]): number {
