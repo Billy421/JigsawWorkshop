@@ -439,7 +439,7 @@ export class Box {
       });
     }
 
-    if (Settings.instance.drawBoundings) {
+    if (Settings.instance.debugBoxFreeRectangles) {
       const c = this.color;
       const fillColor = rgba(c.r, c.g, c.b, 48);
       const borderColor = rgba(c.r, c.g, c.b, 220);
@@ -463,32 +463,32 @@ export class Box {
           pos.height
         );
       }
+    }
 
-      if (heldGroup && heldGroup.box !== this) {
-        const heldFill = rgba(0, 220, 255, 36);
-        const heldBorder = rgba(0, 240, 255, 255);
-        const thickness = 2 / viewScale;
-        for (const pos of this.calculateFreeRectanglesFor(heldGroup)) {
-          PrimitiveRenderer.fillRectangle(
-            context.gl,
-            context.viewProjection,
-            heldFill,
-            pos.xMin,
-            pos.yMin,
-            pos.width,
-            pos.height
-          );
-          PrimitiveRenderer.drawThickRectangle(
-            context.gl,
-            context.viewProjection,
-            heldBorder,
-            pos.xMin,
-            pos.yMin,
-            pos.width,
-            pos.height,
-            thickness
-          );
-        }
+    if (Settings.instance.debugHeldFreeRectangles && heldGroup && heldGroup.box !== this) {
+      const heldFill = rgba(0, 220, 255, 36);
+      const heldBorder = rgba(0, 240, 255, 255);
+      const thickness = 2 / viewScale;
+      for (const pos of this.calculateFreeRectanglesFor(heldGroup)) {
+        PrimitiveRenderer.fillRectangle(
+          context.gl,
+          context.viewProjection,
+          heldFill,
+          pos.xMin,
+          pos.yMin,
+          pos.width,
+          pos.height
+        );
+        PrimitiveRenderer.drawThickRectangle(
+          context.gl,
+          context.viewProjection,
+          heldBorder,
+          pos.xMin,
+          pos.yMin,
+          pos.width,
+          pos.height,
+          thickness
+        );
       }
     }
   }

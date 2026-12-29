@@ -61,6 +61,10 @@ body:not(.cheat-mode) .cheat-only {
   display: none !important;
 }
 
+body:not(.debug-mode) .debug-only {
+  display: none !important;
+}
+
 html, body, #app {
   margin: 0;
   padding: 0;
@@ -413,16 +417,19 @@ html, body, #app {
   font-size: 12px;
 }
 
+.btn-debug,
 .btn-display {
   gap: 6px;
 }
 
+.btn-debug:hover:not(:disabled) .btn-icon,
 .btn-display:hover:not(:disabled) .btn-icon,
 .btn-background:hover:not(:disabled) .btn-icon {
   color: #b7d2ff;
   transform: scale(1.08);
 }
 
+.btn-debug:active:not(:disabled) .btn-icon,
 .btn-display:active:not(:disabled) .btn-icon,
 .btn-background:active:not(:disabled) .btn-icon {
   transform: scale(0.95);
@@ -2260,10 +2267,33 @@ html, body, #app {
 }
 
 .display-switch-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 12.5px;
   font-weight: 500;
   color: var(--text);
   line-height: 1.25;
+}
+
+.debug-swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.debug-swatch-red { background: #ff3b30; }
+.debug-swatch-green { background: #34c759; }
+.debug-swatch-blue { background: #3b82f6; }
+.debug-swatch-yellow { background: #facc15; }
+.debug-swatch-cyan { background: #00e5ff; }
+.debug-swatch-orange { background: #ff9500; }
+.debug-swatch-magenta { background: #ff40d2; }
+.debug-swatch-box {
+  background: linear-gradient(135deg, #3b82f6 0%, #e1525c 50%, #2ea069 100%);
 }
 
 .display-switch-desc {
@@ -3567,6 +3597,7 @@ kbd {
 
   .btn-view-all span,
   .btn-reference span,
+  .btn-debug span,
   .btn-display span,
   .btn-background span,
   .btn-help span {
@@ -3575,6 +3606,7 @@ kbd {
 
   .toolbar .btn-segment .btn-view-all,
   .toolbar .btn-segment .btn-reference,
+  .toolbar .btn-debug,
   .toolbar .btn-display,
   .toolbar .btn-background,
   .toolbar .btn-help {

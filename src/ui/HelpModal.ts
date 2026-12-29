@@ -279,7 +279,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
     icon: '🧩',
     title: 'Stanzformen & Extras',
     subtitle: 'Form-Editor, .jpt-Vorlagen und erweiterte Optionen',
-    keywords: ['stanzform', 'stil', 'editor', 'jpt', 'svg', 'alpha', 'transparenz', 'freigestellt', 'freistellen', 'grabcut', 'sam', 'ki', 'toleranz', 'pinsel', 'kontur', 'birkenholz', 'rest-hintergrund', 'außenform', 'silhouetten', 'ausschnitt', 'classic', 'woodcut', 'one point', 'wentworth', 'liberty', 'whimsies', 'whimsy-thema', 'thema', 'figurenteile', 'voronoi', 'holzschnitt', 'doppel-öhrchen', 'ohne öhrchen', 'öhrchen', 'vorlage', 'einfach', 'erweitert', 'verbund', '2x2', '3x3', 'cheat', 'hinweis', 'ränder', 'ausrichten', 'farben', 'perf', 'debug', 'bounds', 'unterlage', 'hintergrund', 'filz', 'holz', 'leinen', 'vignette', 'kontaktschatten', 'schatten', 'lift', 'animation', 'schnittkanten', 'teiledicke', 'kontrast'],
+    keywords: ['stanzform', 'stil', 'editor', 'jpt', 'svg', 'alpha', 'transparenz', 'freigestellt', 'freistellen', 'grabcut', 'sam', 'ki', 'toleranz', 'pinsel', 'kontur', 'birkenholz', 'rest-hintergrund', 'außenform', 'silhouetten', 'ausschnitt', 'classic', 'woodcut', 'one point', 'wentworth', 'liberty', 'whimsies', 'whimsy-thema', 'thema', 'figurenteile', 'voronoi', 'holzschnitt', 'doppel-öhrchen', 'ohne öhrchen', 'öhrchen', 'vorlage', 'einfach', 'erweitert', 'verbund', '2x2', '3x3', 'cheat', 'hinweis', 'ränder', 'ausrichten', 'farben', 'perf', 'debug', 'bounds', 'bounding circle', 'bounding box', 'freerectangles', 'wireframe', 'drahtgitter', 'dreiecksnetz', 'unterlage', 'hintergrund', 'filz', 'holz', 'leinen', 'vignette', 'kontaktschatten', 'schatten', 'lift', 'animation', 'schnittkanten', 'teiledicke', 'kontrast'],
     blocks: [
       {
         heading: 'Stanzform-Editor (.jpt)',
@@ -302,7 +302,7 @@ export const HELP_SECTIONS: readonly HelpSection[] = [
         bullets: [
           '?cheat – Blendet zusätzliche Werkzeuge in der Leiste ein: „Hinweis“ (markiert ein passendes Paar), „Ränder → 9“ (sortiert alle Randteile in Box 9), „Ausrichten“ (dreht alle Teile gerade), „Form-Editor“, „Farben“ (Hintergrund- und Boxfarben inkl. Transparenz), „Bild“ (halbtransparente Vorlage im Hintergrund) und „Nachbarn“.',
           '?perf – Zeigt unten rechts ein kleines Leistungs-Overlay mit FPS, CPU-Zeit und Draw-Calls pro Frame.',
-          '?debug – Zeichnet die Bounds der Puzzleteile (Bounding-Kreis, Polygon-, Clip- und Raster-Bounds) sowie die freien Rechtecke (FreeRectangles) der Sortierboxen – beim Ziehen eines Teils zusätzlich in Cyan die tatsächlichen FreeRectangles für das gerade gehaltene Teil.',
+          '?debug – Aktiviert den Debug-Modus und blendet den Button „Debug“ in der Werkzeugleiste ein. Darüber lassen sich alle Overlays einzeln ein- und ausschalten: Bounding Circle (rot), Polygon-Bounds (grün), Clip-Bounds (blau), Raster-Bounds (gelb), freie Rechtecke (FreeRectangles) der Sortierboxen sowie die Ziel-Rechtecke beim Ziehen eines Teils (Cyan). Zusätzlich gibt es drei unabhängige Wireframe-Modi: Puzzleteile (Dreiecksnetz samt Kontur statt Textur), plastische Stanzkanten (orange) und extrudierte 2,5D-Schnittkanten (magenta).',
         ],
         tip: 'Die Parameter lassen sich auch kombinieren, z. B. ?cheat&perf&debug.',
       },

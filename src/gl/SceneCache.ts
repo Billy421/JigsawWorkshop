@@ -157,7 +157,7 @@ export class SceneCache {
     h: number,
     vm: Matrix2D,
     showCutLines: boolean,
-    drawBoundings: boolean,
+    drawBoundings: boolean | number,
     contactShadows: boolean,
     cutEdgeThickness: boolean,
     showBoxBackground: boolean,
@@ -175,7 +175,7 @@ export class SceneCache {
     k[6] = vm.dx;
     k[7] = vm.dy;
     k[8] = showCutLines ? 1 : 0;
-    k[9] = drawBoundings ? 1 : 0;
+    k[9] = typeof drawBoundings === 'boolean' ? (drawBoundings ? 1 : 0) : drawBoundings;
     k[10] = contactShadows ? 1 : 0;
     k[11] = cutEdgeThickness ? 1 : 0;
     k[12] = showBoxBackground ? 1 : 0;

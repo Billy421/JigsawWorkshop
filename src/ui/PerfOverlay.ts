@@ -21,6 +21,11 @@ export class PerfOverlay {
       this.drawCalls++;
       origDrawArrays(mode, first, count);
     };
+    const origDrawElements = gl.drawElements.bind(gl);
+    gl.drawElements = (mode: number, count: number, type: number, offset: number) => {
+      this.drawCalls++;
+      origDrawElements(mode, count, type, offset);
+    };
   }
 
   public recordFrame(cpuMs: number): void {

@@ -101,6 +101,7 @@ export class PrimitiveRenderer {
   private static _ceExtrudeClipLoc: WebGLUniformLocation | null = null;
   private static _ceLightDirLoc: WebGLUniformLocation | null = null;
   private static _ceWoodFinishLoc: WebGLUniformLocation | null = null;
+  private static _ceFlatColorLoc: WebGLUniformLocation | null = null;
 
   private static _rbProgram: WebGLProgram = null!;
   private static _rbMvpLoc: WebGLUniformLocation | null = null;
@@ -137,6 +138,8 @@ export class PrimitiveRenderer {
   private static _shadowTargetFbo: WebGLFramebuffer | null = null;
   private static _shadowMsaaFbo: WebGLFramebuffer | null = null;
   private static _shadowMsaaRb: WebGLRenderbuffer | null = null;
+  private static _wireframeEbo: WebGLBuffer | null = null;
+  private static _wireframeEboVertCapacity = 0;
 
   public static resetContext(): void {
     this._gl = null;
@@ -154,6 +157,7 @@ export class PrimitiveRenderer {
     this._dcVao = null!;
     this._dcVbo = null!;
     this._ceProgram = null!;
+    this._ceFlatColorLoc = null;
     this._rbProgram = null!;
     this._rbVao = null!;
     this._rbVbo = null!;
@@ -169,6 +173,8 @@ export class PrimitiveRenderer {
     this._shadowTargetFbo = null;
     this._shadowMsaaFbo = null;
     this._shadowMsaaRb = null;
+    this._wireframeEbo = null;
+    this._wireframeEboVertCapacity = 0;
   }
 
   public static dispose(gl: WebGL2RenderingContext): void {
@@ -198,6 +204,7 @@ export class PrimitiveRenderer {
     if (this._shadowTexB) gl.deleteTexture(this._shadowTexB);
     if (this._shadowMsaaFbo) gl.deleteFramebuffer(this._shadowMsaaFbo);
     if (this._shadowMsaaRb) gl.deleteRenderbuffer(this._shadowMsaaRb);
+    if (this._wireframeEbo) gl.deleteBuffer(this._wireframeEbo);
     this.resetContext();
   }
 
@@ -456,9 +463,14 @@ in float vExtrude;
 
 uniform vec2 uLightDir;
 uniform float uWoodFinish;
+uniform vec4 uFlatColor;
 out vec4 FragColor;
 
 void main() {
+  if (uFlatColor.a > 0.0) {
+    FragColor = uFlatColor;
+    return;
+  }
   float ndl = clamp(dot(normalize(vWorldNormal), uLightDir), -1.0, 1.0);
   float vertAO = 1.0 - 0.24 * vExtrude;
   if (uWoodFinish >= 0.5) {
@@ -479,6 +491,7 @@ void main() {
     this._ceExtrudeClipLoc = gl.getUniformLocation(this._ceProgram, 'uExtrudeClip');
     this._ceLightDirLoc = gl.getUniformLocation(this._ceProgram, 'uLightDir');
     this._ceWoodFinishLoc = gl.getUniformLocation(this._ceProgram, 'uWoodFinish');
+    this._ceFlatColorLoc = gl.getUniformLocation(this._ceProgram, 'uFlatColor');
   }
 
   private static initRoundedBoxPipeline(gl: WebGL2RenderingContext): void {
@@ -1073,6 +1086,45 @@ void main() {
     gl.uniform2f(this._ceExtrudeClipLoc, extrudeClipX, extrudeClipY);
     gl.uniform2f(this._ceLightDirLoc, lightDirX, lightDirY);
     gl.uniform1f(this._ceWoodFinishLoc, woodFinish ? 1.0 : 0.0);
+    gl.uniform4f(this._ceFlatColorLoc, 0, 0, 0, 0);
+  }
+
+  public static beginCutEdgeWireframeBatch(
+    gl: WebGL2RenderingContext,
+    extrudeClipX: number,
+    extrudeClipY: number,
+    color: Color
+  ): void {
+    this.ensureInitialized(gl);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(this._ceProgram);
+    gl.uniform2f(this._ceExtrudeClipLoc, extrudeClipX, extrudeClipY);
+    gl.uniform2f(this._ceLightDirLoc, -0.7071, -0.7071);
+    gl.uniform1f(this._ceWoodFinishLoc, 0.0);
+    gl.uniform4f(this._ceFlatColorLoc, color.r / 255, color.g / 255, color.b / 255, color.a / 255);
+  }
+
+  public static drawCutEdgeWireframeVaoBatched(
+    gl: WebGL2RenderingContext,
+    mvp: Float32Array,
+    modelMatrix: Float32Array,
+    vao: WebGLVertexArrayObject,
+    vertexCount: number,
+    depth = 0,
+    depthSpan = 0,
+    firstVertex = 0
+  ): void {
+    const triCount = Math.floor(vertexCount / 3);
+    if (triCount <= 0) return;
+    gl.uniformMatrix4fv(this._ceMvpLoc, false, mvp);
+    gl.uniform1f(this._ceDepthLoc, depth);
+    gl.uniform1f(this._ceDepthSpanLoc, depthSpan);
+    gl.uniform4f(this._ceModelLoc, modelMatrix[0], modelMatrix[1], modelMatrix[4], modelMatrix[5]);
+    gl.bindVertexArray(vao);
+    const ebo = this.ensureWireframeEbo(gl, firstVertex + triCount * 3);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+    gl.drawElements(gl.LINES, triCount * 6, gl.UNSIGNED_INT, firstVertex * 2 * 4);
   }
 
   public static drawCutEdgeVaoBatched(
@@ -1121,6 +1173,76 @@ void main() {
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this._colorProgram);
+  }
+
+  public static beginWireframeBatch(gl: WebGL2RenderingContext): void {
+    this.beginColorBatch(gl);
+  }
+
+  private static ensureWireframeEbo(gl: WebGL2RenderingContext, neededVerts: number): WebGLBuffer {
+    const alignedNeeded = Math.ceil(neededVerts / 3) * 3;
+    if (!this._wireframeEbo) {
+      this._wireframeEbo = gl.createBuffer()!;
+    }
+    if (alignedNeeded > this._wireframeEboVertCapacity) {
+      const targetVerts = Math.max(3000, alignedNeeded, this._wireframeEboVertCapacity * 2);
+      const triCount = Math.ceil(targetVerts / 3);
+      const indices = new Uint32Array(triCount * 6);
+      for (let t = 0; t < triCount; t++) {
+        const v = t * 3;
+        const i = t * 6;
+        indices[i] = v;
+        indices[i + 1] = v + 1;
+        indices[i + 2] = v + 1;
+        indices[i + 3] = v + 2;
+        indices[i + 4] = v + 2;
+        indices[i + 5] = v;
+      }
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this._wireframeEbo);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+      this._wireframeEboVertCapacity = triCount * 3;
+    }
+    return this._wireframeEbo;
+  }
+
+  public static drawWireframeVaoBatched(
+    gl: WebGL2RenderingContext,
+    mvp: Float32Array,
+    r: number,
+    g: number,
+    b: number,
+    a: number,
+    vao: WebGLVertexArrayObject,
+    vertexCount: number,
+    firstVertex = 0
+  ): void {
+    const triCount = Math.floor(vertexCount / 3);
+    if (triCount <= 0) return;
+    gl.uniformMatrix4fv(this._colorMvpLoc, false, mvp);
+    gl.uniform4f(this._colorColorLoc, r, g, b, a);
+    gl.bindVertexArray(vao);
+    const ebo = this.ensureWireframeEbo(gl, firstVertex + triCount * 3);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+    gl.drawElements(gl.LINES, triCount * 6, gl.UNSIGNED_INT, firstVertex * 2 * 4);
+  }
+
+  public static drawDynamicBatched(
+    gl: WebGL2RenderingContext,
+    mvp: Float32Array,
+    r: number,
+    g: number,
+    b: number,
+    a: number,
+    primitiveType: number,
+    coords: Float32Array
+  ): void {
+    if (coords.length < 2) return;
+    gl.uniformMatrix4fv(this._colorMvpLoc, false, mvp);
+    gl.uniform4f(this._colorColorLoc, r, g, b, a);
+    gl.bindVertexArray(this._colorVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this._colorVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, coords, gl.DYNAMIC_DRAW);
+    gl.drawArrays(primitiveType, 0, coords.length / 2);
   }
 
   public static drawShadowVaoBatched(

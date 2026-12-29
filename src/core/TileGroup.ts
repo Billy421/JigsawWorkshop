@@ -308,7 +308,7 @@ export class TileGroup {
     if (count === 1) {
       const tile = this.tiles[0];
       if (!context.isVisible(tile.calculateBounds())) return;
-      if (isLifted && Settings.instance.liftedShadows) tile.drawShadow(context);
+      if (isLifted && Settings.instance.liftedShadows && !Settings.instance.debugWireframe) tile.drawShadow(context);
       tile.draw(context, texture, drawCutLines);
       if (this._selected) tile.drawSelectionOutline(context);
       return;
@@ -324,21 +324,52 @@ export class TileGroup {
     if (!anyVisible) return;
 
     const gl = context.gl;
-    if (isLifted && Settings.instance.liftedShadows) this.drawShadow(context);
-
-    Tile.beginTextureBatch(gl, texture);
-    for (const tile of this.tiles) {
-      if (context.isVisible(tile.calculateBounds())) tile.drawTextureOnly(context, texture);
-    }
-
-    if (drawCutLines) {
-      PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071, this.tiles[0].isWoodFinish);
+    if (Settings.instance.debugWireframe) {
+      const { meshColor, outlineColor } = Tile.getWireframeColors();
+      PrimitiveRenderer.beginWireframeBatch(gl);
       for (const tile of this.tiles) {
-        if (context.isVisible(tile.calculateBounds())) tile.drawDieCutOnly(context);
+        if (context.isVisible(tile.calculateBounds())) tile.drawWireframeOnly(context, meshColor);
+      }
+      PrimitiveRenderer.beginColorBatch(gl);
+      for (const tile of this.tiles) {
+        if (context.isVisible(tile.calculateBounds())) tile.drawWireframePerimeter(context, outlineColor);
+      }
+      gl.bindVertexArray(null);
+    } else {
+      if (isLifted && Settings.instance.liftedShadows) this.drawShadow(context);
+
+      Tile.beginTextureBatch(gl, texture);
+      for (const tile of this.tiles) {
+        if (context.isVisible(tile.calculateBounds())) tile.drawTextureOnly(context, texture);
+      }
+
+      if (drawCutLines && !Settings.instance.debugDieCutWireframe) {
+        PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071, this.tiles[0].isWoodFinish);
+        for (const tile of this.tiles) {
+          if (context.isVisible(tile.calculateBounds())) tile.drawDieCutOnly(context);
+        }
       }
     }
 
-    if (Settings.instance.drawBoundings) {
+    if (Settings.instance.debugCutEdgeWireframe) {
+      const clip = Tile.computeCutEdgeExtrusionClip(context, this.tiles[0].tileSize, this.tiles[0].isWoodFinish);
+      PrimitiveRenderer.beginCutEdgeWireframeBatch(gl, clip.x, clip.y, Tile.getCutEdgeWireframeColor());
+      for (const tile of this.tiles) {
+        if (context.isVisible(tile.calculateBounds())) tile.drawCutEdgeWireframeOnly(context, 0, 0);
+      }
+      gl.bindVertexArray(null);
+    }
+
+    if (Settings.instance.debugDieCutWireframe) {
+      const dcColor = Tile.getDieCutWireframeColor();
+      PrimitiveRenderer.beginWireframeBatch(gl);
+      for (const tile of this.tiles) {
+        if (context.isVisible(tile.calculateBounds())) tile.drawDieCutWireframeOnly(context, dcColor);
+      }
+      gl.bindVertexArray(null);
+    }
+
+    if (Settings.instance.hasTileDebugOverlay) {
       for (const tile of this.tiles) {
         if (context.isVisible(tile.calculateBounds())) tile.drawBoundings(context);
       }

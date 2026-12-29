@@ -97,6 +97,13 @@
               <span id="autosave-status-label">Auto</span>
             </button>
           </div>
+          <button id="btn-debug" type="button" class="btn btn-debug debug-only" title="Debug-Ansicht &amp; Wireframe einstellen" aria-label="Debug" aria-haspopup="dialog" aria-expanded="false">
+            <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
+              <rect x="5" y="5" width="6" height="7" rx="3" />
+              <path d="M6.2 5V3.9a1.8 1.8 0 0 1 3.6 0V5M2.5 7.5H5M11 7.5h2.5M2.5 10.5H5M11 10.5h2.5M3.3 4.7 5.2 5.9M12.7 4.7l-1.9 1.2M3.3 13l1.9-1.2M12.7 13l-1.9-1.2" />
+            </svg>
+            <span>Debug</span>
+          </button>
           <button id="btn-display" type="button" class="btn btn-display" title="Darstellung, Effekte &amp; Auto-Kontrast einstellen" aria-label="Darstellung" aria-haspopup="dialog" aria-expanded="false">
             <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M2.5 4.25h11M2.5 8h11M2.5 11.75h11" />
@@ -223,6 +230,95 @@
         <div class="bg-popover-footer display-popover-footer">
           <button type="button" id="btn-display-boxes" class="btn btn-sm">Sortierboxen &amp; Farben…</button>
           <button type="button" id="btn-display-reset" class="btn btn-sm">Standard</button>
+        </div>
+      </div>
+
+      <div id="debug-popover" class="bg-popover display-popover debug-popover hidden" role="dialog" aria-label="Debug-Optionen">
+        <div class="bg-popover-header">
+          <span>Debug-Ansicht</span>
+          <button type="button" id="btn-debug-close" class="bg-popover-close" aria-label="Schließen">×</button>
+        </div>
+        <div class="display-section">
+          <div class="display-section-title">Puzzleteile</div>
+          <label class="display-switch-row">
+            <span class="display-switch-text">
+              <span class="display-switch-title">Wireframe (Dreiecksnetz)</span>
+              <span class="display-switch-desc">Puzzleteile als Drahtgitter statt Textur zeichnen</span>
+            </span>
+            <input type="checkbox" id="chk-debug-wireframe" class="display-switch-input" role="switch" />
+            <span class="display-switch-track" aria-hidden="true"></span>
+          </label>
+          <label class="display-switch-row">
+            <span class="display-switch-text">
+              <span class="display-switch-title"><span class="debug-swatch debug-swatch-orange" aria-hidden="true"></span>Wireframe: Stanzkanten</span>
+              <span class="display-switch-desc">Dreiecksnetz der plastischen Stanzkanten (orange)</span>
+            </span>
+            <input type="checkbox" id="chk-debug-diecut-wireframe" class="display-switch-input" role="switch" />
+            <span class="display-switch-track" aria-hidden="true"></span>
+          </label>
+          <label class="display-switch-row">
+            <span class="display-switch-text">
+              <span class="display-switch-title"><span class="debug-swatch debug-swatch-magenta" aria-hidden="true"></span>Wireframe: Schnittkanten</span>
+              <span class="display-switch-desc">Extrudiertes 2,5D-Netz der Schnittkanten (magenta)</span>
+            </span>
+            <input type="checkbox" id="chk-debug-cutedge-wireframe" class="display-switch-input" role="switch" />
+            <span class="display-switch-track" aria-hidden="true"></span>
+          </label>
+          <label class="display-switch-row">
+            <span class="display-switch-text">
+              <span class="display-switch-title"><span class="debug-swatch debug-swatch-red" aria-hidden="true"></span>Bounding Circle</span>
+              <span class="display-switch-desc">Umschließender Kreis je Teil (rot)</span>
+            </span>
+            <input type="checkbox" id="chk-debug-bounding-circle" class="display-switch-input" role="switch" />
+            <span class="display-switch-track" aria-hidden="true"></span>
+          </label>
+          <label class="display-switch-row">
+            <span class="display-switch-text">
+              <span class="display-switch-title"><span class="debug-swatch debug-swatch-green" aria-hidden="true"></span>Polygon-Bounds</span>
+              <span class="display-switch-desc">Exakte Bounding Box der Kontur (grün)</span>
+            </span>
+            <input type="checkbox" id="chk-debug-polygon-bounds" class="display-switch-input" role="switch" />
+            <span class="display-switch-track" aria-hidden="true"></span>
+          </label>
+          <label class="display-switch-row">
+            <span class="display-switch-text">
+              <span class="display-switch-title"><span class="debug-swatch debug-swatch-blue" aria-hidden="true"></span>Clip-Bounds</span>
+              <span class="display-switch-desc">Bounding Box des Bounding Circle (blau)</span>
+            </span>
+            <input type="checkbox" id="chk-debug-clip-bounds" class="display-switch-input" role="switch" />
+            <span class="display-switch-track" aria-hidden="true"></span>
+          </label>
+          <label class="display-switch-row">
+            <span class="display-switch-text">
+              <span class="display-switch-title"><span class="debug-swatch debug-swatch-yellow" aria-hidden="true"></span>Raster-Bounds</span>
+              <span class="display-switch-desc">Ecken- bzw. Raster-Bounding-Box (gelb)</span>
+            </span>
+            <input type="checkbox" id="chk-debug-grid-bounds" class="display-switch-input" role="switch" />
+            <span class="display-switch-track" aria-hidden="true"></span>
+          </label>
+        </div>
+        <div class="display-section">
+          <div class="display-section-title">Sortierboxen</div>
+          <label class="display-switch-row">
+            <span class="display-switch-text">
+              <span class="display-switch-title"><span class="debug-swatch debug-swatch-box" aria-hidden="true"></span>Freie Rechtecke (Boxen)</span>
+              <span class="display-switch-desc">Freie MaxRects-Flächen in Boxfarbe</span>
+            </span>
+            <input type="checkbox" id="chk-debug-box-freerects" class="display-switch-input" role="switch" />
+            <span class="display-switch-track" aria-hidden="true"></span>
+          </label>
+          <label class="display-switch-row">
+            <span class="display-switch-text">
+              <span class="display-switch-title"><span class="debug-swatch debug-swatch-cyan" aria-hidden="true"></span>Ziel-Rechtecke beim Ziehen</span>
+              <span class="display-switch-desc">Passende FreeRectangles für gehaltenes Teil (Cyan)</span>
+            </span>
+            <input type="checkbox" id="chk-debug-held-freerects" class="display-switch-input" role="switch" />
+            <span class="display-switch-track" aria-hidden="true"></span>
+          </label>
+        </div>
+        <div class="bg-popover-footer display-popover-footer">
+          <button type="button" id="btn-debug-none" class="btn btn-sm">Alle aus</button>
+          <button type="button" id="btn-debug-reset" class="btn btn-sm">Standard</button>
         </div>
       </div>
 

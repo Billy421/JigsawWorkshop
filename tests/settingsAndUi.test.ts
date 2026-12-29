@@ -607,6 +607,7 @@ test('PrimitiveRenderer.dispose deletes GL resources and is idempotent', () => {
     '_shadowFboA', '_shadowTexA', '_shadowFboB', '_shadowTexB',
     '_shadowMsaaFbo', '_shadowMsaaRb',
     '_shadowW', '_shadowH', '_shadowTargetFbo',
+    '_wireframeEbo', '_wireframeEboVertCapacity',
   ];
   const saved: Record<string, unknown> = {};
   for (const k of keys) saved[k] = pr[k];
@@ -621,6 +622,7 @@ test('PrimitiveRenderer.dispose deletes GL resources and is idempotent', () => {
   const texB = { name: 'texB' };
   const msaaFbo = { name: 'msaaFbo' };
   const msaaRb = { name: 'msaaRb' };
+  const wireframeEbo = { name: 'wireframeEbo' };
 
   try {
     for (const k of keys) pr[k] = null;
@@ -637,11 +639,13 @@ test('PrimitiveRenderer.dispose deletes GL resources and is idempotent', () => {
     pr._shadowMsaaRb = msaaRb;
     pr._shadowW = 600;
     pr._shadowH = 400;
+    pr._wireframeEbo = wireframeEbo;
+    pr._wireframeEboVertCapacity = 3000;
 
     PrimitiveRenderer.dispose(gl);
     assert.deepEqual(deleted.programs, [colorProg, blurProg]);
     assert.deepEqual(deleted.vaos, [colorVao]);
-    assert.deepEqual(deleted.buffers, [colorVbo]);
+    assert.deepEqual(deleted.buffers, [colorVbo, wireframeEbo]);
     assert.deepEqual(deleted.fbos, [fboA, fboB, msaaFbo]);
     assert.deepEqual(deleted.textures, [texA, texB]);
     assert.deepEqual(deleted.rbos, [msaaRb]);
@@ -649,6 +653,8 @@ test('PrimitiveRenderer.dispose deletes GL resources and is idempotent', () => {
     assert.equal(pr._colorProgram, null);
     assert.equal(pr._shadowW, 0);
     assert.equal(pr._shadowH, 0);
+    assert.equal(pr._wireframeEbo, null);
+    assert.equal(pr._wireframeEboVertCapacity, 0);
 
     // Second call is a no-op
     PrimitiveRenderer.dispose(gl);
@@ -1597,5 +1603,602 @@ test('computeMaxPieceSliderValue enforces minimumPieceResolution and absolute 10
 
   // 5. Small image floor (80 x 80 -> maxVal = 2)
   assert.equal(computeMaxPieceSliderValue(80, 80, minRes, squareCfg, maxPieces), 2);
+});
+
+test('Settings debug flags toggle independently, compute unique debugRenderKey, and preserve drawBoundings compatibility', () => {
+  const s = Settings.instance;
+  const saved = {
+    bc: s.debugBoundingCircle,
+    pb: s.debugPolygonBounds,
+    cb: s.debugClipBounds,
+    gb: s.debugGridBounds,
+    bfr: s.debugBoxFreeRectangles,
+    hfr: s.debugHeldFreeRectangles,
+    wf: s.debugWireframe,
+    dwf: s.debugDieCutWireframe,
+    cwf: s.debugCutEdgeWireframe,
+  };
+  try {
+    s.disableAllDebugOptions();
+    assert.equal(s.debugRenderKey, 0);
+    assert.equal(s.hasTileDebugOverlay, false);
+    assert.equal(s.hasBoxDebugOverlay, false);
+    assert.equal(s.drawBoundings, false);
+
+    // Each flag flips a distinct bit
+    const seen = new Set<number>([0]);
+    const toggles: Array<() => void> = [
+      () => { s.debugBoundingCircle = true; },
+      () => { s.debugPolygonBounds = true; },
+      () => { s.debugClipBounds = true; },
+      () => { s.debugGridBounds = true; },
+      () => { s.debugBoxFreeRectangles = true; },
+      () => { s.debugHeldFreeRectangles = true; },
+      () => { s.debugWireframe = true; },
+      () => { s.debugDieCutWireframe = true; },
+      () => { s.debugCutEdgeWireframe = true; },
+    ];
+    for (const fn of toggles) {
+      s.disableAllDebugOptions();
+      fn();
+      assert.equal(seen.has(s.debugRenderKey), false);
+      seen.add(s.debugRenderKey);
+    }
+    assert.equal(seen.size, 10);
+
+    // Wireframe alone does not set hasTileDebugOverlay / hasBoxDebugOverlay / drawBoundings
+    s.disableAllDebugOptions();
+    s.debugWireframe = true;
+    assert.equal(s.hasTileDebugOverlay, false);
+    assert.equal(s.hasBoxDebugOverlay, false);
+    assert.equal(s.drawBoundings, false);
+
+    // resetDebugOptions(true) enables the 6 bounding/free-rect flags and turns wireframes off
+    s.resetDebugOptions(true);
+    assert.equal(s.debugBoundingCircle, true);
+    assert.equal(s.debugPolygonBounds, true);
+    assert.equal(s.debugClipBounds, true);
+    assert.equal(s.debugGridBounds, true);
+    assert.equal(s.debugBoxFreeRectangles, true);
+    assert.equal(s.debugHeldFreeRectangles, true);
+    assert.equal(s.debugWireframe, false);
+    assert.equal(s.debugDieCutWireframe, false);
+    assert.equal(s.debugCutEdgeWireframe, false);
+    assert.equal(s.hasTileDebugOverlay, true);
+    assert.equal(s.hasBoxDebugOverlay, true);
+    assert.equal(s.drawBoundings, true);
+
+    // Backwards-compatible drawBoundings setter leaves wireframe untouched
+    s.debugWireframe = true;
+    s.drawBoundings = false;
+    assert.equal(s.hasTileDebugOverlay, false);
+    assert.equal(s.hasBoxDebugOverlay, false);
+    assert.equal(s.debugWireframe, true);
+  } finally {
+    s.debugBoundingCircle = saved.bc;
+    s.debugPolygonBounds = saved.pb;
+    s.debugClipBounds = saved.cb;
+    s.debugGridBounds = saved.gb;
+    s.debugBoxFreeRectangles = saved.bfr;
+    s.debugHeldFreeRectangles = saved.hfr;
+    s.debugWireframe = saved.wf;
+    s.debugDieCutWireframe = saved.dwf;
+    s.debugCutEdgeWireframe = saved.cwf;
+  }
+});
+
+test('SceneCache.updateIfNeeded invalidates on numeric debugRenderKey changes', () => {
+  const cache = new SceneCache();
+  const gl = {
+    FRAMEBUFFER: 0x8d40,
+    bindFramebuffer: () => {},
+    viewport: () => {},
+  } as unknown as WebGL2RenderingContext;
+  const vm = new Matrix2D();
+  let drawCount = 0;
+  const drawFn = () => { drawCount++; };
+
+  cache.updateIfNeeded(gl, 800, 600, vm, true, 0, true, true, true, 10, 0, drawFn);
+  assert.equal(drawCount, 1);
+
+  cache.updateIfNeeded(gl, 800, 600, vm, true, 0, true, true, true, 10, 0, drawFn);
+  assert.equal(drawCount, 1);
+
+  // Single bounding flag toggled (key 0 -> 1)
+  cache.updateIfNeeded(gl, 800, 600, vm, true, 1, true, true, true, 10, 0, drawFn);
+  assert.equal(drawCount, 2);
+
+  // Wireframe toggled (key 1 -> 65)
+  cache.updateIfNeeded(gl, 800, 600, vm, true, 65, true, true, true, 10, 0, drawFn);
+  assert.equal(drawCount, 3);
+});
+
+test('Tile.drawBoundings renders only enabled overlays and skips all when disabled', () => {
+  const s = Settings.instance;
+  const saved = s.debugRenderKey;
+  const origDrawLineLoop = PrimitiveRenderer.drawLineLoop;
+  const origDrawRectangle = PrimitiveRenderer.drawRectangle;
+  const calls: string[] = [];
+
+  try {
+    const tile = new Tile();
+    tile.topPath = [{ x: 0, y: 0 }, { x: 100, y: 0 }];
+    tile.rightPath = [{ x: 100, y: 0 }, { x: 100, y: 100 }];
+    tile.bottomPath = [{ x: 100, y: 100 }, { x: 0, y: 100 }];
+    tile.leftPath = [{ x: 0, y: 100 }, { x: 0, y: 0 }];
+    tile.topLeft = { x: 0, y: 0 };
+    tile.topRight = { x: 100, y: 0 };
+    tile.bottomRight = { x: 100, y: 100 };
+    tile.bottomLeft = { x: 0, y: 100 };
+    tile.setDimensions(100, 100, { x: 0, y: 0, width: 100, height: 100 }, { x: 0, y: 0, width: 100, height: 100 });
+    tile.triangulate();
+
+    const ctx = new RenderContext(
+      {} as WebGL2RenderingContext,
+      new Float32Array(16),
+      new Float32Array(16),
+      800,
+      600,
+      new Bounds(-1000, -1000, 1000, 1000)
+    );
+
+    const colorTag = (c: { r: number; g: number; b: number }) => `${c.r},${c.g},${c.b}`;
+    PrimitiveRenderer.drawLineLoop = (_gl, _mvp, color) => { calls.push(`circle:${colorTag(color)}`); };
+    PrimitiveRenderer.drawRectangle = (_gl, _mvp, color) => { calls.push(`rect:${colorTag(color)}`); };
+
+    s.disableAllDebugOptions();
+    tile.drawBoundings(ctx);
+    assert.deepEqual(calls, []);
+
+    s.debugBoundingCircle = true;
+    tile.drawBoundings(ctx);
+    assert.deepEqual(calls, ['circle:255,0,0']);
+
+    calls.length = 0;
+    s.disableAllDebugOptions();
+    s.debugPolygonBounds = true;
+    tile.drawBoundings(ctx);
+    assert.deepEqual(calls, ['rect:0,255,0']);
+
+    calls.length = 0;
+    s.disableAllDebugOptions();
+    s.debugClipBounds = true;
+    tile.drawBoundings(ctx);
+    assert.deepEqual(calls, ['rect:0,0,255']);
+
+    calls.length = 0;
+    s.disableAllDebugOptions();
+    s.debugGridBounds = true;
+    tile.drawBoundings(ctx);
+    assert.deepEqual(calls, ['rect:255,255,0']);
+  } finally {
+    PrimitiveRenderer.drawLineLoop = origDrawLineLoop;
+    PrimitiveRenderer.drawRectangle = origDrawRectangle;
+    s.debugBoundingCircle = (saved & 1) !== 0;
+    s.debugPolygonBounds = (saved & 2) !== 0;
+    s.debugClipBounds = (saved & 4) !== 0;
+    s.debugGridBounds = (saved & 8) !== 0;
+    s.debugBoxFreeRectangles = (saved & 16) !== 0;
+    s.debugHeldFreeRectangles = (saved & 32) !== 0;
+    s.debugWireframe = (saved & 64) !== 0;
+  }
+});
+
+test('Box.drawBackground toggles static and held-group free rectangles independently', () => {
+  const s = Settings.instance;
+  const saved = s.debugRenderKey;
+  const origFillRect = PrimitiveRenderer.fillRectangle;
+  const origDrawRect = PrimitiveRenderer.drawRectangle;
+  const origDrawThickRect = PrimitiveRenderer.drawThickRectangle;
+  const origDrawRoundedBox = PrimitiveRenderer.drawRoundedBox;
+
+  let staticDraws = 0;
+  let heldDraws = 0;
+
+  try {
+    const fakeImage = { width: 200, height: 200 } as HTMLCanvasElement;
+    const jigsaw = Jigsaw.createNew('box-debug-test.jpg', fakeImage, 2, 2, false, false, false);
+    const box = new Box(1, 100);
+    const g1 = jigsaw.getAllTiles()[0].tileGroup;
+    const heldGroup = jigsaw.getAllTiles()[1].tileGroup;
+    box.addTileGroup(g1);
+
+    const view = new Float32Array(16);
+    view[0] = 1; view[5] = 1; view[10] = 1; view[15] = 1;
+    const ctx = new RenderContext(
+      {} as WebGL2RenderingContext,
+      new Float32Array(16),
+      view,
+      800,
+      600,
+      new Bounds(-1000, -1000, 1000, 1000)
+    );
+
+    PrimitiveRenderer.drawRoundedBox = () => {};
+    PrimitiveRenderer.fillRectangle = () => {};
+    PrimitiveRenderer.drawRectangle = () => { staticDraws++; };
+    PrimitiveRenderer.drawThickRectangle = () => { heldDraws++; };
+
+    s.disableAllDebugOptions();
+    box.drawBackground(ctx, false, heldGroup);
+    assert.equal(staticDraws, 0);
+    assert.equal(heldDraws, 0);
+
+    s.debugBoxFreeRectangles = true;
+    box.drawBackground(ctx, false, heldGroup);
+    assert.ok(staticDraws > 0);
+    assert.equal(heldDraws, 0);
+
+    staticDraws = 0;
+    s.disableAllDebugOptions();
+    s.debugHeldFreeRectangles = true;
+    box.drawBackground(ctx, false, heldGroup);
+    assert.equal(staticDraws, 0);
+    assert.ok(heldDraws > 0);
+  } finally {
+    PrimitiveRenderer.fillRectangle = origFillRect;
+    PrimitiveRenderer.drawRectangle = origDrawRect;
+    PrimitiveRenderer.drawThickRectangle = origDrawThickRect;
+    PrimitiveRenderer.drawRoundedBox = origDrawRoundedBox;
+    s.debugBoundingCircle = (saved & 1) !== 0;
+    s.debugPolygonBounds = (saved & 2) !== 0;
+    s.debugClipBounds = (saved & 4) !== 0;
+    s.debugGridBounds = (saved & 8) !== 0;
+    s.debugBoxFreeRectangles = (saved & 16) !== 0;
+    s.debugHeldFreeRectangles = (saved & 32) !== 0;
+    s.debugWireframe = (saved & 64) !== 0;
+  }
+});
+
+test('PrimitiveRenderer.drawWireframeVaoBatched builds triangle edge EBO and Tile.getWireframeColors adapts contrast', () => {
+  const pr = PrimitiveRenderer as unknown as Record<string, unknown>;
+  const savedEbo = pr._wireframeEbo;
+  const savedCap = pr._wireframeEboVertCapacity;
+  const savedPreset = Settings.instance.backgroundPreset;
+  const savedBack = Settings.instance.backColor;
+
+  let uploadedIndices: Uint32Array | null = null;
+  let drawElementsCall: { mode: number; count: number; type: number; offset: number } | null = null;
+
+  const gl = {
+    ELEMENT_ARRAY_BUFFER: 0x8893,
+    STATIC_DRAW: 0x88e4,
+    LINES: 0x0001,
+    UNSIGNED_INT: 0x1405,
+    createBuffer: () => ({ name: 'ebo' }),
+    bindBuffer: () => {},
+    bufferData: (_target: number, data: Uint32Array) => { uploadedIndices = data; },
+    uniformMatrix4fv: () => {},
+    uniform4f: () => {},
+    bindVertexArray: () => {},
+    drawElements: (mode: number, count: number, type: number, offset: number) => {
+      drawElementsCall = { mode, count, type, offset };
+    },
+  } as unknown as WebGL2RenderingContext;
+
+  try {
+    pr._wireframeEbo = null;
+    pr._wireframeEboVertCapacity = 0;
+
+    PrimitiveRenderer.drawWireframeVaoBatched(
+      gl,
+      new Float32Array(16),
+      0.2,
+      0.6,
+      1.0,
+      1.0,
+      {} as WebGLVertexArrayObject,
+      9,
+      6
+    );
+
+    assert.ok(uploadedIndices !== null);
+    const idx = uploadedIndices as Uint32Array;
+    assert.deepEqual(Array.from(idx.slice(0, 12)), [0, 1, 1, 2, 2, 0, 3, 4, 4, 5, 5, 3]);
+    assert.deepEqual(drawElementsCall, {
+      mode: 0x0001,
+      count: 18,
+      type: 0x1405,
+      offset: 6 * 2 * 4,
+    });
+
+    // Contrast adaptation for dark vs. light background
+    Settings.instance.backgroundPreset = 'solid';
+    Settings.instance.backColor = rgba(20, 24, 32, 255);
+    const darkColors = Tile.getWireframeColors();
+    assert.equal(darkColors.meshColor.a, 255);
+    assert.equal(darkColors.outlineColor.a, 255);
+    assert.ok(darkColors.outlineColor.r > 200);
+
+    Settings.instance.backColor = rgba(240, 240, 235, 255);
+    const lightColors = Tile.getWireframeColors();
+    assert.equal(lightColors.meshColor.a, 255);
+    assert.equal(lightColors.outlineColor.a, 255);
+    assert.ok(lightColors.outlineColor.r < 60);
+  } finally {
+    pr._wireframeEbo = savedEbo;
+    pr._wireframeEboVertCapacity = savedCap;
+    Settings.instance.backgroundPreset = savedPreset;
+    Settings.instance.backColor = savedBack;
+  }
+});
+
+test('JigsawRenderer skips shadows and draws wireframe lines when Settings.debugWireframe is true', () => {
+  const s = Settings.instance;
+  const savedWf = s.debugWireframe;
+  const savedContact = s.contactShadows;
+  const origBeginSoft = PrimitiveRenderer.beginSoftShadowPass;
+  const origBeginWire = PrimitiveRenderer.beginWireframeBatch;
+  const origBeginColor = PrimitiveRenderer.beginColorBatch;
+  const origDrawWire = PrimitiveRenderer.drawWireframeVaoBatched;
+  const origDrawDyn = PrimitiveRenderer.drawDynamicBatched;
+
+  let softShadowCalls = 0;
+  let wireframeDraws = 0;
+  let perimeterDraws = 0;
+
+  try {
+    const fakeImage = { width: 200, height: 200 } as HTMLCanvasElement;
+    const jigsaw = Jigsaw.createNew('wf-test.jpg', fakeImage, 1, 1, false, false, false);
+    const tile = jigsaw.getAllTiles()[0];
+
+    const gl = {
+      BLEND: 0x0be2,
+      SRC_ALPHA: 0x0302,
+      ONE_MINUS_SRC_ALPHA: 0x0303,
+      ONE: 1,
+      LINE_LOOP: 0x0002,
+      enable: () => {},
+      blendFuncSeparate: () => {},
+      bindVertexArray: () => {},
+    } as unknown as WebGL2RenderingContext;
+
+    // Pretend tile and renderer already uploaded static buffers/texture for this gl
+    const tileInternal = tile as unknown as {
+      _glPrepared: unknown;
+      _trianglesVAO: unknown;
+      _triangleVertexCount: number;
+    };
+    tileInternal._glPrepared = gl;
+    tileInternal._trianglesVAO = {};
+    tileInternal._triangleVertexCount = 6;
+
+    const renderer = new JigsawRenderer(jigsaw);
+    const rInternal = renderer as unknown as { _imageTexture: unknown; _atlasGl: unknown };
+    rInternal._imageTexture = { gl, width: 100, height: 100, bind: () => {}, dispose: () => {} };
+    rInternal._atlasGl = gl;
+
+    const view = new Float32Array(16);
+    view[0] = 1; view[5] = 1; view[10] = 1; view[15] = 1;
+    const ctx = new RenderContext(
+      gl,
+      new Float32Array(16),
+      view,
+      800,
+      600,
+      new Bounds(-1000, -1000, 1000, 1000)
+    );
+
+    PrimitiveRenderer.beginSoftShadowPass = () => { softShadowCalls++; return false; };
+    PrimitiveRenderer.beginWireframeBatch = () => {};
+    PrimitiveRenderer.beginColorBatch = () => {};
+    PrimitiveRenderer.drawWireframeVaoBatched = () => { wireframeDraws++; };
+    PrimitiveRenderer.drawDynamicBatched = () => { perimeterDraws++; };
+
+    s.contactShadows = true;
+    s.debugWireframe = true;
+    renderer.drawStaticForeground(ctx, true, new Set());
+    assert.equal(softShadowCalls, 0);
+    assert.equal(wireframeDraws, 1);
+    assert.equal(perimeterDraws, 1);
+  } finally {
+    PrimitiveRenderer.beginSoftShadowPass = origBeginSoft;
+    PrimitiveRenderer.beginWireframeBatch = origBeginWire;
+    PrimitiveRenderer.beginColorBatch = origBeginColor;
+    PrimitiveRenderer.drawWireframeVaoBatched = origDrawWire;
+    PrimitiveRenderer.drawDynamicBatched = origDrawDyn;
+    s.debugWireframe = savedWf;
+    s.contactShadows = savedContact;
+  }
+});
+
+test('Die-cut and cut-edge wireframe helpers set uFlatColor, adapt contrast, and override shaded passes', () => {
+  const s = Settings.instance;
+  const savedWf = s.debugWireframe;
+  const savedDwf = s.debugDieCutWireframe;
+  const savedCwf = s.debugCutEdgeWireframe;
+  const savedContact = s.contactShadows;
+  const savedPreset = s.backgroundPreset;
+  const savedBack = s.backColor;
+
+  const pr = PrimitiveRenderer as unknown as Record<string, unknown>;
+  const savedGl = pr._gl;
+  const savedEbo = pr._wireframeEbo;
+  const savedCap = pr._wireframeEboVertCapacity;
+  const savedFlatLoc = pr._ceFlatColorLoc;
+
+  let flatColorArg: number[] | null = null;
+  let drawElementsCall: { mode: number; count: number; type: number; offset: number } | null = null;
+
+  const glMock = {
+    BLEND: 0x0be2,
+    SRC_ALPHA: 0x0302,
+    ONE_MINUS_SRC_ALPHA: 0x0303,
+    ONE: 1,
+    ELEMENT_ARRAY_BUFFER: 0x8893,
+    STATIC_DRAW: 0x88e4,
+    LINES: 0x0001,
+    UNSIGNED_INT: 0x1405,
+    enable: () => {},
+    blendFuncSeparate: () => {},
+    useProgram: () => {},
+    uniform2f: () => {},
+    uniform1f: () => {},
+    uniform4f: (loc: unknown, r: number, g: number, b: number, a: number) => {
+      if (loc === flatLocSentinel) flatColorArg = [r, g, b, a];
+    },
+    uniformMatrix4fv: () => {},
+    createBuffer: () => ({ name: 'ebo' }),
+    bindBuffer: () => {},
+    bufferData: () => {},
+    bindVertexArray: () => {},
+    drawElements: (mode: number, count: number, type: number, offset: number) => {
+      drawElementsCall = { mode, count, type, offset };
+    },
+  } as unknown as WebGL2RenderingContext;
+  const flatLocSentinel = { name: 'uFlatColor' };
+
+  const origBeginTex = Tile.beginTextureBatch;
+  const origBeginDieCut = PrimitiveRenderer.beginDieCutBatch;
+  const origBeginCutEdge = PrimitiveRenderer.beginCutEdgeBatch;
+  const origBeginCutEdgeWf = PrimitiveRenderer.beginCutEdgeWireframeBatch;
+  const origBeginWf = PrimitiveRenderer.beginWireframeBatch;
+  const origDrawCutEdgeWf = PrimitiveRenderer.drawCutEdgeWireframeVaoBatched;
+  const origDrawWf = PrimitiveRenderer.drawWireframeVaoBatched;
+
+  try {
+    pr._gl = glMock;
+    pr._wireframeEbo = null;
+    pr._wireframeEboVertCapacity = 0;
+    pr._ceFlatColorLoc = flatLocSentinel;
+
+    // 1. beginCutEdgeWireframeBatch sets uFlatColor; drawCutEdgeWireframeVaoBatched draws LINES
+    PrimitiveRenderer.beginCutEdgeWireframeBatch(glMock, 0.01, 0.02, rgba(255, 64, 210, 255));
+    assert.ok(flatColorArg !== null);
+    assert.ok(Math.abs((flatColorArg as number[])[0] - 1) < 1e-6);
+    assert.ok(Math.abs((flatColorArg as number[])[3] - 1) < 1e-6);
+
+    PrimitiveRenderer.drawCutEdgeWireframeVaoBatched(
+      glMock,
+      new Float32Array(16),
+      new Float32Array(16),
+      {} as WebGLVertexArrayObject,
+      12,
+      0,
+      0,
+      6
+    );
+    assert.deepEqual(drawElementsCall, {
+      mode: 0x0001,
+      count: 24,
+      type: 0x1405,
+      offset: 6 * 2 * 4,
+    });
+
+    // 2. Contrast adaptation with opaque alpha = 255
+    s.backgroundPreset = 'solid';
+    s.backColor = rgba(20, 24, 32, 255);
+    assert.equal(Tile.getDieCutWireframeColor().a, 255);
+    assert.equal(Tile.getCutEdgeWireframeColor().a, 255);
+    s.backColor = rgba(240, 240, 235, 255);
+    assert.equal(Tile.getDieCutWireframeColor().a, 255);
+    assert.equal(Tile.getCutEdgeWireframeColor().a, 255);
+    assert.ok(Tile.getDieCutWireframeColor().r < 255);
+    assert.ok(Tile.getCutEdgeWireframeColor().r < 255);
+
+    // 3. Textured tile + both edge wireframes skips shaded die-cut & cut-edge passes
+    const fakeImage = { width: 200, height: 200 } as HTMLCanvasElement;
+    const jigsaw = Jigsaw.createNew('edge-wf-test.jpg', fakeImage, 1, 1, false, false, false);
+    const tile = jigsaw.getAllTiles()[0];
+    const glSolid = {
+      DEPTH_TEST: 0x0b71,
+      LEQUAL: 0x0203,
+      DEPTH_BUFFER_BIT: 0x0100,
+      BLEND: 0x0be2,
+      SRC_ALPHA: 0x0302,
+      ONE_MINUS_SRC_ALPHA: 0x0303,
+      ONE: 1,
+      clearDepth: () => {},
+      clear: () => {},
+      enable: () => {},
+      disable: () => {},
+      depthFunc: () => {},
+      depthMask: () => {},
+      blendFuncSeparate: () => {},
+      bindVertexArray: () => {},
+      uniformMatrix4fv: () => {},
+      uniform1f: () => {},
+      drawArrays: () => {},
+    } as unknown as WebGL2RenderingContext;
+
+    const ti = tile as unknown as {
+      _glPrepared: unknown;
+      _trianglesVAO: unknown;
+      _triangleVertexCount: number;
+      _dieCutVAO: unknown;
+      _dieCutVertexCount: number;
+      _cutEdgeGl: unknown;
+      _cutEdgeKey: string;
+      _cutEdgeVAO: unknown;
+      _cutEdgeVertexCount: number;
+    };
+    ti._glPrepared = glSolid;
+    ti._trianglesVAO = {};
+    ti._triangleVertexCount = 6;
+    ti._dieCutVAO = {};
+    ti._dieCutVertexCount = 6;
+    ti._cutEdgeGl = glSolid;
+    ti._cutEdgeKey = tile.outlineKey();
+    ti._cutEdgeVAO = {};
+    ti._cutEdgeVertexCount = 6;
+
+    const renderer = new JigsawRenderer(jigsaw);
+    const ri = renderer as unknown as { _imageTexture: unknown; _atlasGl: unknown };
+    ri._imageTexture = { gl: glSolid, width: 100, height: 100, bind: () => {}, dispose: () => {} };
+    ri._atlasGl = glSolid;
+
+    const view = new Float32Array(16);
+    view[0] = 1; view[5] = 1; view[10] = 1; view[15] = 1;
+    const ctx = new RenderContext(
+      glSolid,
+      new Float32Array(16),
+      view,
+      800,
+      600,
+      new Bounds(-1000, -1000, 1000, 1000)
+    );
+
+    let shadedDieCut = 0;
+    let shadedCutEdge = 0;
+    let wfDieCut = 0;
+    let wfCutEdge = 0;
+
+    Tile.beginTextureBatch = () => {};
+    PrimitiveRenderer.beginDieCutBatch = () => { shadedDieCut++; };
+    PrimitiveRenderer.beginCutEdgeBatch = () => { shadedCutEdge++; };
+    PrimitiveRenderer.beginCutEdgeWireframeBatch = () => {};
+    PrimitiveRenderer.beginWireframeBatch = () => {};
+    PrimitiveRenderer.drawCutEdgeWireframeVaoBatched = () => { wfCutEdge++; };
+    PrimitiveRenderer.drawWireframeVaoBatched = () => { wfDieCut++; };
+
+    s.contactShadows = false;
+    s.debugWireframe = false;
+    s.debugDieCutWireframe = true;
+    s.debugCutEdgeWireframe = true;
+    renderer.drawStaticForeground(ctx, true, new Set());
+
+    assert.equal(shadedDieCut, 0);
+    assert.equal(shadedCutEdge, 0);
+    assert.equal(wfDieCut, 1);
+    assert.equal(wfCutEdge, 1);
+  } finally {
+    Tile.beginTextureBatch = origBeginTex;
+    PrimitiveRenderer.beginDieCutBatch = origBeginDieCut;
+    PrimitiveRenderer.beginCutEdgeBatch = origBeginCutEdge;
+    PrimitiveRenderer.beginCutEdgeWireframeBatch = origBeginCutEdgeWf;
+    PrimitiveRenderer.beginWireframeBatch = origBeginWf;
+    PrimitiveRenderer.drawCutEdgeWireframeVaoBatched = origDrawCutEdgeWf;
+    PrimitiveRenderer.drawWireframeVaoBatched = origDrawWf;
+    pr._gl = savedGl;
+    pr._wireframeEbo = savedEbo;
+    pr._wireframeEboVertCapacity = savedCap;
+    pr._ceFlatColorLoc = savedFlatLoc;
+    s.debugWireframe = savedWf;
+    s.debugDieCutWireframe = savedDwf;
+    s.debugCutEdgeWireframe = savedCwf;
+    s.contactShadows = savedContact;
+    s.backgroundPreset = savedPreset;
+    s.backColor = savedBack;
+  }
 });
 

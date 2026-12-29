@@ -4,7 +4,7 @@ import { Bounds } from './Bounds';
 import { buildDieCutBevelMesh } from './DieCutBevel';
 import { Settings } from './Settings';
 import { triangulatePolygon } from './Triangulate';
-import { Circle, Matrix2D, Point, Rect, Triangle, rgba } from './types';
+import { Circle, Color, Matrix2D, Point, Rect, Triangle, rgba } from './types';
 import type { LightSweepState } from './CompletionCelebration';
 import { PrimitiveRenderer, createShaderProgram } from '../gl/PrimitiveRenderer';
 import { RenderContext } from '../gl/RenderContext';
@@ -64,6 +64,7 @@ export class Tile {
   private _destination: Rect = { x: 0, y: 0, width: 0, height: 0 };
 
   private _polygon: Point[] = [];
+  private _polygonLineCoords: Float32Array | null = null;
   private _triangles: Triangle[] | null = null;
   private _triangleVertexCount = 0;
   private _boundingCircle: Circle | null = null;
@@ -363,6 +364,7 @@ void main(void) {
     } else {
       this._polygon = Tile.polygonFromPath(this.topPath, this.rightPath, this.bottomPath, this.leftPath);
     }
+    this._polygonLineCoords = null;
     const puzzlePolygon = this.buildPuzzleSpacePolygon();
     this._triangles = triangulatePolygon(puzzlePolygon);
     this._triangleVertexCount = this._triangles.length * 3;
@@ -650,8 +652,7 @@ void main(void) {
     );
   }
 
-  public drawCutEdgeOnly(context: RenderContext, depth = 0, depthSpan = 0): void {
-    const gl = context.gl;
+  private ensureCutEdgeMesh(gl: WebGL2RenderingContext): void {
     const key = this.outlineKey();
     if (this._cutEdgeGl !== gl || this._cutEdgeKey !== key) {
       if (this._sharedCutEdgeGl === gl && this._sharedCutEdgeKey === key) {
@@ -666,6 +667,11 @@ void main(void) {
         this.buildCutEdgeMesh(gl);
       }
     }
+  }
+
+  public drawCutEdgeOnly(context: RenderContext, depth = 0, depthSpan = 0): void {
+    const gl = context.gl;
+    this.ensureCutEdgeMesh(gl);
     if (!this._cutEdgeVAO || this._cutEdgeVertexCount === 0) return;
     const { model, mvp } = context.computeTileMatrices(this.matrix);
     PrimitiveRenderer.drawCutEdgeVaoBatched(
@@ -680,37 +686,190 @@ void main(void) {
     );
   }
 
-  public drawBoundings(context: RenderContext): void {
-    if (!Settings.instance.drawBoundings || !this._boundingCircle) return;
+  public static getDieCutWireframeColor(): Color {
+    const bg = Settings.instance.getEffectiveBackColor();
+    const lum = (0.299 * bg.r + 0.587 * bg.g + 0.114 * bg.b) / 255;
+    return lum > 0.55 ? rgba(215, 95, 0, 255) : rgba(255, 165, 32, 255);
+  }
+
+  public static getCutEdgeWireframeColor(): Color {
+    const bg = Settings.instance.getEffectiveBackColor();
+    const lum = (0.299 * bg.r + 0.587 * bg.g + 0.114 * bg.b) / 255;
+    return lum > 0.55 ? rgba(195, 20, 145, 255) : rgba(255, 64, 210, 255);
+  }
+
+  public static computeCutEdgeExtrusionClip(
+    context: RenderContext,
+    tileSize: number,
+    isWood: boolean
+  ): { x: number; y: number } {
+    const viewScale = Math.max(Math.hypot(context.view[0], context.view[1]), 1e-4);
+    const woodMul = isWood ? 1.25 : 1.0;
+    const extX = Math.max(tileSize * 0.015, 0.9 / viewScale) * woodMul;
+    const extY = Math.max(tileSize * 0.020, 1.2 / viewScale) * woodMul;
+    const vp = context.viewProjection;
+    return {
+      x: extX * vp[0] + extY * vp[4],
+      y: extX * vp[1] + extY * vp[5],
+    };
+  }
+
+  public drawDieCutWireframeOnly(context: RenderContext, color: Color): void {
+    const gl = context.gl;
+    if (this._glPrepared !== gl) this.prepare(gl);
+    if (this._dieCutVertexCount <= 0 || !this._dieCutVAO) return;
+    const { mvp } = context.computeTileMatrices(this.matrix);
+    PrimitiveRenderer.drawWireframeVaoBatched(
+      gl,
+      mvp,
+      color.r / 255,
+      color.g / 255,
+      color.b / 255,
+      color.a / 255,
+      this._dieCutVAO,
+      this._dieCutVertexCount,
+      this._dieCutFirstVertex
+    );
+  }
+
+  public drawCutEdgeWireframeOnly(context: RenderContext, depth = 0, depthSpan = 0): void {
+    const gl = context.gl;
+    this.ensureCutEdgeMesh(gl);
+    if (!this._cutEdgeVAO || this._cutEdgeVertexCount === 0) return;
+    const { model, mvp } = context.computeTileMatrices(this.matrix);
+    PrimitiveRenderer.drawCutEdgeWireframeVaoBatched(
+      gl,
+      mvp,
+      model,
+      this._cutEdgeVAO,
+      this._cutEdgeVertexCount,
+      depth,
+      depthSpan,
+      this._cutEdgeFirstVertex
+    );
+  }
+
+  public static getWireframeColors(): { meshColor: Color; outlineColor: Color } {
+    const bg = Settings.instance.getEffectiveBackColor();
+    const lum = (0.299 * bg.r + 0.587 * bg.g + 0.114 * bg.b) / 255;
+    if (lum > 0.55) {
+      return {
+        meshColor: rgba(45, 115, 195, 255),
+        outlineColor: rgba(18, 28, 46, 255),
+      };
+    }
+    return {
+      meshColor: rgba(96, 195, 255, 255),
+      outlineColor: rgba(245, 250, 255, 255),
+    };
+  }
+
+  public drawWireframeOnly(context: RenderContext, color: Color): void {
+    const gl = context.gl;
+    if (this._glPrepared !== gl) this.prepare(gl);
+    if (this._triangleVertexCount <= 0 || !this._trianglesVAO) return;
+
+    const { mvp } = context.computeTileMatrices(this.getRenderPuzzleMatrix());
+    PrimitiveRenderer.drawWireframeVaoBatched(
+      gl,
+      mvp,
+      color.r / 255,
+      color.g / 255,
+      color.b / 255,
+      color.a / 255,
+      this._trianglesVAO,
+      this._triangleVertexCount,
+      this._trianglesFirstVertex
+    );
+  }
+
+  public drawWireframePerimeter(context: RenderContext, color: Color): void {
+    const len = this._polygon.length;
+    if (len < 2) return;
+    if (!this._polygonLineCoords || this._polygonLineCoords.length !== len * 2) {
+      const coords = new Float32Array(len * 2);
+      for (let i = 0; i < len; i++) {
+        coords[i * 2] = this._polygon[i].x;
+        coords[i * 2 + 1] = this._polygon[i].y;
+      }
+      this._polygonLineCoords = coords;
+    }
     const gl = context.gl;
     const { mvp } = context.computeTileMatrices(this.matrix);
-    const numVertices = 50;
-    const circleCoords = new Float32Array(numVertices * 2);
-    for (let i = 0; i < numVertices; i++) {
-      const a = (2 * Math.PI * i) / numVertices;
-      circleCoords[i * 2] = this._boundingCircle.m.x + this._boundingCircle.r * Math.sin(a);
-      circleCoords[i * 2 + 1] = this._boundingCircle.m.y + this._boundingCircle.r * Math.cos(a);
+    PrimitiveRenderer.drawDynamicBatched(
+      gl,
+      mvp,
+      color.r / 255,
+      color.g / 255,
+      color.b / 255,
+      color.a / 255,
+      gl.LINE_LOOP,
+      this._polygonLineCoords
+    );
+  }
+
+  public drawBoundings(context: RenderContext): void {
+    const s = Settings.instance;
+    if (!s.hasTileDebugOverlay) return;
+    const gl = context.gl;
+    if (s.debugBoundingCircle && this._boundingCircle) {
+      const { mvp } = context.computeTileMatrices(this.matrix);
+      const numVertices = 50;
+      const circleCoords = new Float32Array(numVertices * 2);
+      for (let i = 0; i < numVertices; i++) {
+        const a = (2 * Math.PI * i) / numVertices;
+        circleCoords[i * 2] = this._boundingCircle.m.x + this._boundingCircle.r * Math.sin(a);
+        circleCoords[i * 2 + 1] = this._boundingCircle.m.y + this._boundingCircle.r * Math.cos(a);
+      }
+      PrimitiveRenderer.drawLineLoop(gl, mvp, rgba(255, 0, 0, 255), circleCoords);
     }
-    PrimitiveRenderer.drawLineLoop(gl, mvp, rgba(255, 0, 0, 255), circleCoords);
-    const b = this.calculateBounds();
-    PrimitiveRenderer.drawRectangle(gl, context.viewProjection, rgba(0, 255, 0, 255), b.xMin, b.yMin, b.width, b.height);
-    const cb = this.calculateClipBounds();
-    PrimitiveRenderer.drawRectangle(gl, context.viewProjection, rgba(0, 0, 255, 255), cb.xMin, cb.yMin, cb.width, cb.height);
-    const gb = this.calculateGridBounds();
-    PrimitiveRenderer.drawRectangle(gl, context.viewProjection, rgba(255, 255, 0, 255), gb.xMin, gb.yMin, gb.width, gb.height);
+    if (s.debugPolygonBounds) {
+      const b = this.calculateBounds();
+      PrimitiveRenderer.drawRectangle(gl, context.viewProjection, rgba(0, 255, 0, 255), b.xMin, b.yMin, b.width, b.height);
+    }
+    if (s.debugClipBounds) {
+      const cb = this.calculateClipBounds();
+      PrimitiveRenderer.drawRectangle(gl, context.viewProjection, rgba(0, 0, 255, 255), cb.xMin, cb.yMin, cb.width, cb.height);
+    }
+    if (s.debugGridBounds) {
+      const gb = this.calculateGridBounds();
+      PrimitiveRenderer.drawRectangle(gl, context.viewProjection, rgba(255, 255, 0, 255), gb.xMin, gb.yMin, gb.width, gb.height);
+    }
   }
 
   public draw(context: RenderContext, texture: Texture, drawCutLines: boolean): void {
     const gl = context.gl;
-    Tile.beginTextureBatch(gl, texture);
-    this.drawTextureOnly(context, texture);
+    if (Settings.instance.debugWireframe) {
+      const { meshColor, outlineColor } = Tile.getWireframeColors();
+      PrimitiveRenderer.beginWireframeBatch(gl);
+      this.drawWireframeOnly(context, meshColor);
+      PrimitiveRenderer.beginColorBatch(gl);
+      this.drawWireframePerimeter(context, outlineColor);
+      gl.bindVertexArray(null);
+    } else {
+      Tile.beginTextureBatch(gl, texture);
+      this.drawTextureOnly(context, texture);
 
-    if (drawCutLines && this._dieCutVertexCount > 0 && this._dieCutVAO) {
-      PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071, this.isWoodFinish);
-      this.drawDieCutOnly(context);
+      if (drawCutLines && !Settings.instance.debugDieCutWireframe && this._dieCutVertexCount > 0 && this._dieCutVAO) {
+        PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071, this.isWoodFinish);
+        this.drawDieCutOnly(context);
+      }
     }
 
-    if (Settings.instance.drawBoundings) {
+    if (Settings.instance.debugCutEdgeWireframe) {
+      const clip = Tile.computeCutEdgeExtrusionClip(context, this.tileSize, this.isWoodFinish);
+      PrimitiveRenderer.beginCutEdgeWireframeBatch(gl, clip.x, clip.y, Tile.getCutEdgeWireframeColor());
+      this.drawCutEdgeWireframeOnly(context, 0, 0);
+      gl.bindVertexArray(null);
+    }
+
+    if (Settings.instance.debugDieCutWireframe) {
+      PrimitiveRenderer.beginWireframeBatch(gl);
+      this.drawDieCutWireframeOnly(context, Tile.getDieCutWireframeColor());
+      gl.bindVertexArray(null);
+    }
+
+    if (Settings.instance.hasTileDebugOverlay) {
       this.drawBoundings(context);
     }
   }

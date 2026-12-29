@@ -134,7 +134,15 @@ export class Settings {
   private _boxColors: Color[] = cloneDefaultBoxColors();
   private _moveTilesToGrid = true;
   private _rotateTiles = true;
-  private _drawBoundings = false;
+  private _debugBoundingCircle = false;
+  private _debugPolygonBounds = false;
+  private _debugClipBounds = false;
+  private _debugGridBounds = false;
+  private _debugBoxFreeRectangles = false;
+  private _debugHeldFreeRectangles = false;
+  private _debugWireframe = false;
+  private _debugDieCutWireframe = false;
+  private _debugCutEdgeWireframe = false;
   private _adjacentPiecesColor: Color = rgba(255, 0, 255, 31);
 
   public readonly minimumPieceResolution = 50;
@@ -315,8 +323,95 @@ export class Settings {
   public get rotateTiles(): boolean { return this._rotateTiles; }
   public set rotateTiles(v: boolean) { this._rotateTiles = v; this.save(); }
 
-  public get drawBoundings(): boolean { return this._drawBoundings; }
-  public set drawBoundings(v: boolean) { this._drawBoundings = v; }
+  public get debugBoundingCircle(): boolean { return this._debugBoundingCircle; }
+  public set debugBoundingCircle(v: boolean) { this._debugBoundingCircle = v; }
+
+  public get debugPolygonBounds(): boolean { return this._debugPolygonBounds; }
+  public set debugPolygonBounds(v: boolean) { this._debugPolygonBounds = v; }
+
+  public get debugClipBounds(): boolean { return this._debugClipBounds; }
+  public set debugClipBounds(v: boolean) { this._debugClipBounds = v; }
+
+  public get debugGridBounds(): boolean { return this._debugGridBounds; }
+  public set debugGridBounds(v: boolean) { this._debugGridBounds = v; }
+
+  public get debugBoxFreeRectangles(): boolean { return this._debugBoxFreeRectangles; }
+  public set debugBoxFreeRectangles(v: boolean) { this._debugBoxFreeRectangles = v; }
+
+  public get debugHeldFreeRectangles(): boolean { return this._debugHeldFreeRectangles; }
+  public set debugHeldFreeRectangles(v: boolean) { this._debugHeldFreeRectangles = v; }
+
+  public get debugWireframe(): boolean { return this._debugWireframe; }
+  public set debugWireframe(v: boolean) { this._debugWireframe = v; }
+
+  public get debugDieCutWireframe(): boolean { return this._debugDieCutWireframe; }
+  public set debugDieCutWireframe(v: boolean) { this._debugDieCutWireframe = v; }
+
+  public get debugCutEdgeWireframe(): boolean { return this._debugCutEdgeWireframe; }
+  public set debugCutEdgeWireframe(v: boolean) { this._debugCutEdgeWireframe = v; }
+
+  public get hasTileDebugOverlay(): boolean {
+    return (
+      this._debugBoundingCircle ||
+      this._debugPolygonBounds ||
+      this._debugClipBounds ||
+      this._debugGridBounds
+    );
+  }
+
+  public get hasBoxDebugOverlay(): boolean {
+    return this._debugBoxFreeRectangles || this._debugHeldFreeRectangles;
+  }
+
+  public get debugRenderKey(): number {
+    return (
+      (this._debugBoundingCircle ? 1 : 0) |
+      (this._debugPolygonBounds ? 2 : 0) |
+      (this._debugClipBounds ? 4 : 0) |
+      (this._debugGridBounds ? 8 : 0) |
+      (this._debugBoxFreeRectangles ? 16 : 0) |
+      (this._debugHeldFreeRectangles ? 32 : 0) |
+      (this._debugWireframe ? 64 : 0) |
+      (this._debugDieCutWireframe ? 128 : 0) |
+      (this._debugCutEdgeWireframe ? 256 : 0)
+    );
+  }
+
+  public resetDebugOptions(enabled = true): void {
+    this._debugBoundingCircle = enabled;
+    this._debugPolygonBounds = enabled;
+    this._debugClipBounds = enabled;
+    this._debugGridBounds = enabled;
+    this._debugBoxFreeRectangles = enabled;
+    this._debugHeldFreeRectangles = enabled;
+    this._debugWireframe = false;
+    this._debugDieCutWireframe = false;
+    this._debugCutEdgeWireframe = false;
+  }
+
+  public disableAllDebugOptions(): void {
+    this._debugBoundingCircle = false;
+    this._debugPolygonBounds = false;
+    this._debugClipBounds = false;
+    this._debugGridBounds = false;
+    this._debugBoxFreeRectangles = false;
+    this._debugHeldFreeRectangles = false;
+    this._debugWireframe = false;
+    this._debugDieCutWireframe = false;
+    this._debugCutEdgeWireframe = false;
+  }
+
+  public get drawBoundings(): boolean {
+    return this.hasTileDebugOverlay || this.hasBoxDebugOverlay;
+  }
+  public set drawBoundings(v: boolean) {
+    this._debugBoundingCircle = v;
+    this._debugPolygonBounds = v;
+    this._debugClipBounds = v;
+    this._debugGridBounds = v;
+    this._debugBoxFreeRectangles = v;
+    this._debugHeldFreeRectangles = v;
+  }
 
   public get adjacentPiecesColor(): Color { return this._adjacentPiecesColor; }
   public set adjacentPiecesColor(v: Color) { this._adjacentPiecesColor = v; this.save(); }

@@ -64,6 +64,7 @@ import { appDialog } from './ui/AppDialog';
 import { BackgroundPopover } from './ui/BackgroundPopover';
 import { BoxPreviewPopover } from './ui/BoxPreviewPopover';
 import { ColorsModal } from './ui/ColorsModal';
+import { DebugPopover } from './ui/DebugPopover';
 import { DisplayPopover } from './ui/DisplayPopover';
 import { buildDropTargetCursorCss } from './ui/DropTargetCursor';
 import { HelpModal } from './ui/HelpModal';
@@ -101,6 +102,7 @@ class JigsawApp {
   private helpModal!: HelpModal;
   private pathEditorModal!: PathEditorModal;
   private colorsModal!: ColorsModal;
+  private debugPopover!: DebugPopover;
   private displayPopover!: DisplayPopover;
   private backgroundPopover!: BackgroundPopover;
   private soundPopover!: SoundPopover;
@@ -216,7 +218,9 @@ class JigsawApp {
     this.initGlState();
     if (hasUrlOption('perf')) this.perfOverlay = new PerfOverlay(gl);
     document.body.classList.toggle('cheat-mode', hasUrlOption('cheat'));
-    Settings.instance.drawBoundings = hasUrlOption('debug');
+    const debugMode = hasUrlOption('debug');
+    document.body.classList.toggle('debug-mode', debugMode);
+    Settings.instance.resetDebugOptions(debugMode);
 
     this.autoSave = new AutoSaveController(this.repo, {
       getJigsaw: () => this.jigsaw,
@@ -259,8 +263,21 @@ class JigsawApp {
       isCheatMode: () => document.body.classList.contains('cheat-mode'),
       onVisibilityChanged: () => this.syncTimerEnvironment(),
     });
+    this.debugPopover = new DebugPopover({
+      onBeforeOpen: () => {
+        this.displayPopover.close();
+        this.backgroundPopover.close();
+        this.soundPopover.close();
+        this.boxPreviewPopover.hide();
+      },
+      onDebugChanged: () => {
+        this.invalidateSceneCache();
+        this.draw();
+      },
+    });
     this.displayPopover = new DisplayPopover({
       onBeforeOpen: () => {
+        this.debugPopover.close();
         this.backgroundPopover.close();
         this.soundPopover.close();
         this.boxPreviewPopover.hide();
@@ -281,6 +298,7 @@ class JigsawApp {
     });
     this.backgroundPopover = new BackgroundPopover({
       onBeforeOpen: () => {
+        this.debugPopover.close();
         this.displayPopover.close();
         this.soundPopover.close();
         this.boxPreviewPopover.hide();
@@ -294,6 +312,7 @@ class JigsawApp {
     });
     this.soundPopover = new SoundPopover({
       onBeforeOpen: () => {
+        this.debugPopover.close();
         this.displayPopover.close();
         this.backgroundPopover.close();
         this.boxPreviewPopover.hide();
@@ -2718,6 +2737,7 @@ class JigsawApp {
       }
       const hadOpenModal =
         this.isAnyModalOpen() ||
+        this.debugPopover.isOpen() ||
         this.displayPopover.isOpen() ||
         this.backgroundPopover.isOpen() ||
         this.soundPopover.isOpen();
@@ -2728,6 +2748,7 @@ class JigsawApp {
       this.helpModal.close();
       this.closeJgwImageModal();
       this.colorsModal.close();
+      this.debugPopover.close();
       this.displayPopover.close();
       this.backgroundPopover.close();
       this.soundPopover.close();
@@ -3179,7 +3200,7 @@ class JigsawApp {
           this.canvas.height,
           this.viewMatrix,
           this.showCutLines,
-          Settings.instance.drawBoundings,
+          Settings.instance.debugRenderKey,
           Settings.instance.contactShadows,
           Settings.instance.cutEdgeThickness,
           this.showBoxBackground,

@@ -273,7 +273,7 @@ export class JigsawRenderer {
     }
 
     // All box backgrounds (including boxes containing a lifted group) are drawn behind all tiles
-    const heldGroup = Settings.instance.drawBoundings ? this.jigsaw.selected : null;
+    const heldGroup = Settings.instance.debugHeldFreeRectangles ? this.jigsaw.selected : null;
     for (const box of this.jigsaw.boxes) {
       if (box === liftedBox) continue;
       box.drawBackground(context, showBoxBackground, heldGroup);
@@ -301,7 +301,7 @@ export class JigsawRenderer {
     const texture = this.getImageTexture(gl);
     this.ensureTileAtlas(gl);
 
-    if (Settings.instance.contactShadows) {
+    if (Settings.instance.contactShadows && !Settings.instance.debugWireframe) {
       const shadowTiles = this._shadowTiles;
       shadowTiles.length = 0;
       for (const layer of this.jigsaw.layers) {
@@ -412,7 +412,7 @@ export class JigsawRenderer {
       this.drawLiftedShadows(context, this._liftedBoxGroups, f);
       this._liftedBoxGroups.clear();
 
-      const heldGroup = Settings.instance.drawBoundings ? this.jigsaw.selected : null;
+      const heldGroup = Settings.instance.debugHeldFreeRectangles ? this.jigsaw.selected : null;
       liftedBox.drawBackground(boxLiftedContext, showBoxBackground, heldGroup, !drawBoxLiftedShadow);
       liftedBox.drawBorder(boxLiftedContext, liftedBox === this.jigsaw.selectedBox, liftedBox.index === this.jigsaw.dropTargetBoxId);
       this.drawGroupsDepthBatched(
@@ -484,28 +484,64 @@ export class JigsawRenderer {
             break;
           }
         }
-        if (this.beginCutEdgePass(liftedContext, isWood)) {
+        if (Settings.instance.debugWireframe) {
+          const { meshColor, outlineColor } = Tile.getWireframeColors();
+          PrimitiveRenderer.beginWireframeBatch(gl);
           for (const g of liftedGroups) {
             for (const t of g.tiles) {
-              if (liftedContext.isVisible(t.calculateBounds())) t.drawCutEdgeOnly(liftedContext, 0, 0);
+              if (liftedContext.isVisible(t.calculateBounds())) t.drawWireframeOnly(liftedContext, meshColor);
+            }
+          }
+          PrimitiveRenderer.beginColorBatch(gl);
+          for (const g of liftedGroups) {
+            for (const t of g.tiles) {
+              if (liftedContext.isVisible(t.calculateBounds())) t.drawWireframePerimeter(liftedContext, outlineColor);
+            }
+          }
+          gl.bindVertexArray(null);
+        } else {
+          if (!Settings.instance.debugCutEdgeWireframe && this.beginCutEdgePass(liftedContext, isWood)) {
+            for (const g of liftedGroups) {
+              for (const t of g.tiles) {
+                if (liftedContext.isVisible(t.calculateBounds())) t.drawCutEdgeOnly(liftedContext, 0, 0);
+              }
+            }
+          }
+          Tile.beginTextureBatch(gl, texture);
+          for (const g of liftedGroups) {
+            for (const t of g.tiles) {
+              if (liftedContext.isVisible(t.calculateBounds())) t.drawTextureOnly(liftedContext, texture, 0);
+            }
+          }
+          if (drawCutLines && !Settings.instance.debugDieCutWireframe) {
+            PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071, isWood);
+            for (const g of liftedGroups) {
+              for (const t of g.tiles) {
+                if (liftedContext.isVisible(t.calculateBounds())) t.drawDieCutOnly(liftedContext, 0);
+              }
             }
           }
         }
-        Tile.beginTextureBatch(gl, texture);
-        for (const g of liftedGroups) {
-          for (const t of g.tiles) {
-            if (liftedContext.isVisible(t.calculateBounds())) t.drawTextureOnly(liftedContext, texture, 0);
-          }
-        }
-        if (drawCutLines) {
-          PrimitiveRenderer.beginDieCutBatch(gl, -0.7071, -0.7071, isWood);
+        if (Settings.instance.debugCutEdgeWireframe) {
+          this.beginCutEdgeWireframePass(liftedContext, isWood);
           for (const g of liftedGroups) {
             for (const t of g.tiles) {
-              if (liftedContext.isVisible(t.calculateBounds())) t.drawDieCutOnly(liftedContext, 0);
+              if (liftedContext.isVisible(t.calculateBounds())) t.drawCutEdgeWireframeOnly(liftedContext, 0, 0);
             }
           }
+          gl.bindVertexArray(null);
         }
-        if (Settings.instance.drawBoundings) {
+        if (Settings.instance.debugDieCutWireframe) {
+          const dcColor = Tile.getDieCutWireframeColor();
+          PrimitiveRenderer.beginWireframeBatch(gl);
+          for (const g of liftedGroups) {
+            for (const t of g.tiles) {
+              if (liftedContext.isVisible(t.calculateBounds())) t.drawDieCutWireframeOnly(liftedContext, dcColor);
+            }
+          }
+          gl.bindVertexArray(null);
+        }
+        if (Settings.instance.hasTileDebugOverlay) {
           for (const g of liftedGroups) {
             for (const t of g.tiles) {
               if (liftedContext.isVisible(t.calculateBounds())) t.drawBoundings(liftedContext);
@@ -591,61 +627,103 @@ export class JigsawRenderer {
     const count = tiles.length;
     if (count === 0) return;
 
-    if (drawContactShadow) {
-      this.drawContactShadows(context, tiles, targetFbo);
-    }
-
     const gl = context.gl;
-    gl.clearDepth(1.0);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthFunc(gl.LEQUAL);
-    gl.depthMask(true);
-
-    // Pass 1: Opaque tile textures (front-to-back for Early-Z)
-    Tile.beginTextureBatch(gl, texture, lightSweep);
-    for (let i = count - 1; i >= 0; i--) {
-      tiles[i].drawTextureOnly(context, texture, depths[i]);
-    }
-
-    // Pass 1b: Opaque 2.5D cut-edge thickness along unconnected perimeters
-    if (this.beginCutEdgePass(context, tiles[0]?.isWoodFinish ?? false)) {
-      for (let i = count - 1; i >= 0; i--) {
-        tiles[i].drawCutEdgeOnly(context, rimDepths[i], rimSpans[i]);
-      }
-    }
-
-    // Pass 2: Semi-transparent die-cut bevels clipped by upper tiles' depth
-    if (drawCutLines && cutLineOpacity > 0.005) {
-      gl.depthMask(false);
-      PrimitiveRenderer.beginDieCutBatch(
-        gl,
-        -0.7071,
-        -0.7071,
-        tiles[0]?.isWoodFinish ?? false,
-        cutLineOpacity
-      );
+    const isWood = tiles[0]?.isWoodFinish ?? false;
+    if (Settings.instance.debugWireframe) {
+      const { meshColor, outlineColor } = Tile.getWireframeColors();
+      PrimitiveRenderer.beginWireframeBatch(gl);
       for (let i = 0; i < count; i++) {
-        tiles[i].drawDieCutOnly(context, depths[i]);
+        tiles[i].drawWireframeOnly(context, meshColor);
       }
+      PrimitiveRenderer.beginColorBatch(gl);
+      for (let i = 0; i < count; i++) {
+        tiles[i].drawWireframePerimeter(context, outlineColor);
+      }
+      gl.bindVertexArray(null);
+      if (selectedGroups.length > 0) {
+        for (let i = 0; i < selectedGroups.length; i++) {
+          selectedGroups[i].drawSelectionOutline(context, 0);
+        }
+      }
+    } else {
+      if (drawContactShadow) {
+        this.drawContactShadows(context, tiles, targetFbo);
+      }
+
+      gl.clearDepth(1.0);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LEQUAL);
+      gl.depthMask(true);
+
+      // Pass 1: Opaque tile textures (front-to-back for Early-Z)
+      Tile.beginTextureBatch(gl, texture, lightSweep);
+      for (let i = count - 1; i >= 0; i--) {
+        tiles[i].drawTextureOnly(context, texture, depths[i]);
+      }
+
+      // Pass 1b: Opaque 2.5D cut-edge thickness along unconnected perimeters
+      if (!Settings.instance.debugCutEdgeWireframe && this.beginCutEdgePass(context, isWood)) {
+        for (let i = count - 1; i >= 0; i--) {
+          tiles[i].drawCutEdgeOnly(context, rimDepths[i], rimSpans[i]);
+        }
+      }
+
+      // Pass 2: Semi-transparent die-cut bevels clipped by upper tiles' depth
+      if (drawCutLines && !Settings.instance.debugDieCutWireframe && cutLineOpacity > 0.005) {
+        gl.depthMask(false);
+        PrimitiveRenderer.beginDieCutBatch(
+          gl,
+          -0.7071,
+          -0.7071,
+          isWood,
+          cutLineOpacity
+        );
+        for (let i = 0; i < count; i++) {
+          tiles[i].drawDieCutOnly(context, depths[i]);
+        }
+      }
+
+      // Pass 3: Selection outlines clipped by upper tiles' depth
+      if (selectedGroups.length > 0) {
+        gl.depthMask(false);
+        for (let i = 0; i < selectedGroups.length; i++) {
+          selectedGroups[i].drawSelectionOutline(context, selectedDepths[i]);
+        }
+      }
+
+      gl.disable(gl.DEPTH_TEST);
+      gl.depthMask(true);
     }
 
-    // Pass 3: Selection outlines clipped by upper tiles' depth
-    if (selectedGroups.length > 0) {
-      gl.depthMask(false);
-      for (let i = 0; i < selectedGroups.length; i++) {
-        selectedGroups[i].drawSelectionOutline(context, selectedDepths[i]);
+    if (Settings.instance.debugCutEdgeWireframe) {
+      this.beginCutEdgeWireframePass(context, isWood);
+      for (let i = 0; i < count; i++) {
+        tiles[i].drawCutEdgeWireframeOnly(context, 0, 0);
       }
+      gl.bindVertexArray(null);
     }
 
-    gl.disable(gl.DEPTH_TEST);
-    gl.depthMask(true);
+    if (Settings.instance.debugDieCutWireframe) {
+      const dcColor = Tile.getDieCutWireframeColor();
+      PrimitiveRenderer.beginWireframeBatch(gl);
+      for (let i = 0; i < count; i++) {
+        tiles[i].drawDieCutWireframeOnly(context, dcColor);
+      }
+      gl.bindVertexArray(null);
+    }
 
-    if (Settings.instance.drawBoundings) {
+    if (Settings.instance.hasTileDebugOverlay) {
       for (let i = 0; i < count; i++) {
         tiles[i].drawBoundings(context);
       }
     }
+  }
+
+  private beginCutEdgeWireframePass(context: RenderContext, isWood: boolean): void {
+    const tileSize = (this.jigsaw.width + this.jigsaw.height) * 0.5;
+    const clip = Tile.computeCutEdgeExtrusionClip(context, tileSize, isWood);
+    PrimitiveRenderer.beginCutEdgeWireframeBatch(context.gl, clip.x, clip.y, Tile.getCutEdgeWireframeColor());
   }
 
   private getCutEdgeExtrusion(tileSize: number, viewScale: number, isWood: boolean): { x: number; y: number } {
@@ -678,7 +756,7 @@ export class JigsawRenderer {
     tiles: readonly Tile[],
     targetFbo: WebGLFramebuffer | null = null
   ): void {
-    if (tiles.length === 0) return;
+    if (tiles.length === 0 || Settings.instance.debugWireframe) return;
     const tileSize = (this.jigsaw.width + this.jigsaw.height) * 0.5;
     const viewScale = Math.max(Math.hypot(context.view[0], context.view[1]), 1e-4);
     const tilePx = tileSize * viewScale;
@@ -719,7 +797,7 @@ export class JigsawRenderer {
     liftedGroups: ReadonlySet<TileGroup>,
     liftFactor = 1
   ): void {
-    if (!Settings.instance.liftedShadows) return;
+    if (!Settings.instance.liftedShadows || Settings.instance.debugWireframe) return;
     const gl = context.gl;
     const tileSize = (this.jigsaw.width + this.jigsaw.height) * 0.5;
     const viewScale = Math.max(Math.hypot(context.view[0], context.view[1]), 1e-4);
