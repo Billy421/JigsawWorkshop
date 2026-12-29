@@ -50,6 +50,20 @@ function jigsawPortableSingleFilePlugin(): Plugin {
       const embeddedBootstrap =
         `window.__JIGSAW_EMBEDDED_STYLES__=${JSON.stringify(embeddedStyles)};`;
 
+      // Prepare third-party license banner for bundled runtime dependencies
+      const earcutLicensePath = resolve(process.cwd(), 'node_modules', 'earcut', 'LICENSE');
+      let licenseBanner = '';
+      if (existsSync(earcutLicensePath)) {
+        const rawLicense = readFileSync(earcutLicensePath, 'utf8')
+          .trim()
+          .replace(/\*\//g, '*\\/')
+          .replace(/<\/script/gi, '<\\/script');
+        licenseBanner = `/*!\n * Third-Party Licenses (bundled runtime dependencies)\n *\n * earcut (https://github.com/mapbox/earcut)\n${rawLicense
+          .split(/\r?\n/)
+          .map((line) => (line ? ` * ${line}` : ' *'))
+          .join('\n')}\n */\n`;
+      }
+
       // Inline entry JS chunk as a classic <script> before </body>
       for (const [fileName, item] of Object.entries(bundle)) {
         if (item.type === 'chunk' && item.isEntry) {
@@ -62,7 +76,7 @@ function jigsawPortableSingleFilePlugin(): Plugin {
           html = html.replace(scriptRe, '');
           html = html.replace(
             '</body>',
-            () => `    <script>${escapedBootstrap}</script>\n    <script>\n${escapedJs}\n    </script>\n  </body>`
+            () => `    <script>${escapedBootstrap}</script>\n    <script>\n${licenseBanner}${escapedJs}\n    </script>\n  </body>`
           );
           delete bundle[fileName];
         }

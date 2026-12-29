@@ -2,11 +2,16 @@
   "name": "jigsaw-web",
   "private": true,
   "version": "1.0.0",
+  "description": "WebGL 2 jigsaw puzzle web application with custom cut styles, woodcut whimsies, sorting boxes, and local library",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Billy421/JigsawWeb.git"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "deploy": "deploy.bat",
     "preview": "vite preview",
     "test": "tsc -p tsconfig.test.json && esbuild tests/puzzleManagement.test.ts --bundle --platform=node --format=esm --outfile=dist/puzzleManagement.test.mjs && node --test dist/puzzleManagement.test.mjs"
   },
@@ -16,6 +21,6 @@
   "devDependencies": {
     "@types/earcut": "^2.1.4",
     "typescript": "^5.6.3",
-    "vite": "^5.4.11"
+    "vite": "^6.4.6"
   }
 }
