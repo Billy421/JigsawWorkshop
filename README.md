@@ -2,6 +2,9 @@
 
 A client-side **TypeScript + WebGL 2** jigsaw puzzle web application that runs completely locally in your browser — no backend or account required.
 
+- **Live Demo:** [Play Jigsaw Workshop on GitHub Pages](https://billy421.github.io/JigsawWorkshop/)
+- **Offline Download:** Download the latest portable ZIP from [GitHub Releases](https://github.com/Billy421/JigsawWorkshop/releases/latest), unzip it, and open `index.html` directly in your browser (no Node.js or web server required).
+
 > **Languages:** The UI and built-in online help (`F1` or `?`) are available in **English and German** (detected automatically from your browser language, switchable anytime in **Display → Language**, or via `?lang=en` / `?lang=de`).
 
 ---
@@ -64,7 +67,7 @@ npm test
 ```
 
 ### Portable Single-File Build
-Running `npm run build` uses a custom Vite plugin (`vite.config.ts`) that inlines JS, CSS, and built-in `.jpt` styles into `dist/index.html` and emits `dist/sample-data.js` alongside it. This allows opening `dist/index.html` directly via `file://` without a web server.
+Running `npm run build` uses a custom Vite plugin (`vite.config.ts`) that inlines JS, CSS, and built-in `.jpt` styles into `dist/index.html` and emits `dist/sample-data.js` alongside `dist/sample.jpg`. This allows opening `dist/index.html` directly via `file://` without a web server while keeping thumbnail previews working offline.
 
 ---
 
