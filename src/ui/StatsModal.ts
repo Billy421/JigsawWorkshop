@@ -11,6 +11,8 @@ import {
   formatDurationLong,
   getAllCompletedRuns,
   getBestCompletedRun,
+  getPreviousBestCompletedRun,
+  getProgressChartLegendLabels,
   isUntrackedLegacyCompletedRun,
   PuzzleRunStats,
 } from '../core/PuzzleStats';
@@ -310,9 +312,7 @@ export class StatsModal {
     const currentRun = stats?.currentRun;
     const allCompleted = getAllCompletedRuns(stats);
     const bestRun = getBestCompletedRun(stats);
-    const prevBestRun = stats?.completedRuns
-      .filter((r) => r.elapsedMs > 0)
-      .sort((a, b) => a.elapsedMs - b.elapsedMs)[0] ?? null;
+    const prevBestRun = getPreviousBestCompletedRun(stats);
 
     const isNewBest = Boolean(
       isDone &&
@@ -433,14 +433,19 @@ export class StatsModal {
         : null;
 
     if (compareRun) {
+      const { currentLabel, compareLabel } = getProgressChartLegendLabels(
+        currentRun,
+        compareRun,
+        bestRun
+      );
       const legend = document.createElement('div');
       legend.className = 'stats-chart-legend';
       const l1 = document.createElement('span');
       l1.className = 'stats-legend-item is-current';
-      l1.textContent = `Durchlauf #${currentRun.attempt}`;
+      l1.textContent = currentLabel;
       const l2 = document.createElement('span');
       l2.className = 'stats-legend-item is-best';
-      l2.textContent = `Bestzeit (#${compareRun.attempt})`;
+      l2.textContent = compareLabel;
       legend.append(l1, l2);
       chartHeader.appendChild(legend);
     }

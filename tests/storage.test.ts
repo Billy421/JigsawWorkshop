@@ -800,6 +800,8 @@ import {
   formatDurationLong,
   getAllCompletedRuns,
   getBestCompletedRun,
+  getPreviousBestCompletedRun,
+  getProgressChartLegendLabels,
   getStatusTimerDisplay,
   isUntrackedLegacyCompletedRun,
   PlayTimer,
@@ -891,11 +893,39 @@ test('PuzzleStats lifecycle, timeline compaction, pace, overview, formatting, an
   assert.equal(run2.currentRun.attempt, 2);
   assert.equal(run2.currentRun.elapsedMs, 0);
 
+  // Previous best run & legend labels while attempt #2 is active, slower, tied, and faster
+  const prevBestActive = getPreviousBestCompletedRun(run2)!;
+  assert.equal(prevBestActive.attempt, 1);
+  assert.deepEqual(
+    getProgressChartLegendLabels(run2.currentRun, prevBestActive, getBestCompletedRun(run2)),
+    { currentLabel: 'Durchlauf #2', compareLabel: 'Bestzeit (#1)' }
+  );
+
+  run2.currentRun.elapsedMs = 600_000;
+  run2.currentRun.completedAt = 720_000;
+  assert.equal(getPreviousBestCompletedRun(run2)?.attempt, 1);
+  assert.deepEqual(
+    getProgressChartLegendLabels(run2.currentRun, prevBestActive, getBestCompletedRun(run2)),
+    { currentLabel: 'Durchlauf #2', compareLabel: 'Bestzeit (#1)' }
+  );
+
+  // Tie with attempt #1 (strict < keeps #1 as best)
+  run2.currentRun.elapsedMs = prevBestActive.elapsedMs;
+  assert.deepEqual(
+    getProgressChartLegendLabels(run2.currentRun, prevBestActive, getBestCompletedRun(run2)),
+    { currentLabel: 'Durchlauf #2', compareLabel: 'Bestzeit (#1)' }
+  );
+
   // Attempt #2 finishes faster -> becomes best run
   run2.currentRun.elapsedMs = 120_000;
   run2.currentRun.completedAt = 720_000;
   assert.equal(getAllCompletedRuns(run2).length, 2);
   assert.equal(getBestCompletedRun(run2)?.attempt, 2);
+  assert.equal(getPreviousBestCompletedRun(run2)?.attempt, 1);
+  assert.deepEqual(
+    getProgressChartLegendLabels(run2.currentRun, prevBestActive, getBestCompletedRun(run2)),
+    { currentLabel: 'Durchlauf #2 (Bestzeit)', compareLabel: 'Vorherige Bestzeit (#1)' }
+  );
 
   // Overview stats
   const overview = computeOverviewStats([

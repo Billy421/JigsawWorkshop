@@ -260,8 +260,8 @@ export function isUntrackedLegacyCompletedRun(run: PuzzleRunStats): boolean {
   return Boolean(run.completedAt !== undefined && run.trackedFromProgress === 1 && run.elapsedMs === 0);
 }
 
-export function getBestCompletedRun(stats?: PuzzleStats): PuzzleRunStats | null {
-  const completed = getAllCompletedRuns(stats).filter((r) => r.elapsedMs > 0);
+function selectBestRun(runs: readonly PuzzleRunStats[]): PuzzleRunStats | null {
+  const completed = runs.filter((r) => r.elapsedMs > 0);
   if (completed.length === 0) return null;
   const fullTracked = completed.filter((r) => r.trackedFromProgress === undefined);
   const pool = fullTracked.length > 0 ? fullTracked : completed;
@@ -270,6 +270,37 @@ export function getBestCompletedRun(stats?: PuzzleStats): PuzzleRunStats | null 
     if (pool[i].elapsedMs < best.elapsedMs) best = pool[i];
   }
   return best;
+}
+
+export function getBestCompletedRun(stats?: PuzzleStats): PuzzleRunStats | null {
+  return selectBestRun(getAllCompletedRuns(stats));
+}
+
+export function getPreviousBestCompletedRun(stats?: PuzzleStats): PuzzleRunStats | null {
+  return stats ? selectBestRun(stats.completedRuns) : null;
+}
+
+export interface ProgressChartLegendLabels {
+  currentLabel: string;
+  compareLabel: string;
+}
+
+export function getProgressChartLegendLabels(
+  currentRun: PuzzleRunStats,
+  compareRun: PuzzleRunStats,
+  bestRun: PuzzleRunStats | null
+): ProgressChartLegendLabels {
+  const currentIsBest = Boolean(
+    currentRun.completedAt !== undefined && bestRun && bestRun.attempt === currentRun.attempt
+  );
+  return {
+    currentLabel: currentIsBest
+      ? `Durchlauf #${currentRun.attempt} (Bestzeit)`
+      : `Durchlauf #${currentRun.attempt}`,
+    compareLabel: currentIsBest
+      ? `Vorherige Bestzeit (#${compareRun.attempt})`
+      : `Bestzeit (#${compareRun.attempt})`,
+  };
 }
 
 export function computePaceMetrics(
