@@ -1765,10 +1765,12 @@ export class NewPuzzleModal {
   public async loadBuiltInSample(): Promise<void> {
     try {
       const blob = await this.fetchBuiltInSampleBlob();
-      await this.openWithBlob(blob, 'Tuscany.jpg', {
+      await this.openWithBlob(blob, 'Quebec-Autumn.jpg', {
         provider: 'sample',
-        title: 'Toskana (Beispielbild)',
-        license: 'Mitgeliefertes Beispiel',
+        title: 'Herbst in Québec (Beispielbild)',
+        author: 'Wilfredo Rodríguez (Wilfredor)',
+        license: 'CC0 1.0 (Public Domain)',
+        sourceUrl: 'https://commons.wikimedia.org/wiki/File:Autumnal_Retreat_in_Old_Quebec-_A_Canvas_of_Fading_Reds_and_Vibrant_Oranges.jpg',
       });
     } catch (err) {
       await appDialog.alert({
@@ -2287,12 +2289,12 @@ export class NewPuzzleModal {
     sampleCard.className = 'stock-card';
     sampleCard.innerHTML = `
       <div class="stock-thumb-wrap">
-        <img src="./sample.jpg" alt="Toskana Beispielbild" loading="lazy" />
+        <img src="./sample.jpg" alt="Herbst in Québec Beispielbild" loading="lazy" />
         <span class="res-badge res-good">Beispielbild</span>
       </div>
       <div class="stock-card-body">
-        <div class="stock-card-title">Toskana (Beispiel)</div>
-        <div class="stock-card-meta">Sofort spielbar · integriert</div>
+        <div class="stock-card-title">Herbst in Québec (Beispiel)</div>
+        <div class="stock-card-meta">Sofort spielbar · CC0 (Wikimedia)</div>
       </div>
     `;
     sampleCard.addEventListener('click', () => void this.loadBuiltInSample());
