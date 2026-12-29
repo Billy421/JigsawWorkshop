@@ -3,8 +3,13 @@ import { BoundingCircle } from './BoundingCircle';
 import { Bounds } from './Bounds';
 import { buildDieCutBevelMesh } from './DieCutBevel';
 import { Settings } from './Settings';
-import { triangulatePolygon } from './Triangulate';
-import { Circle, Color, Matrix2D, Point, Rect, Triangle, rgba } from './types';
+import {
+  IndexArray,
+  IndexedTriangulation,
+  buildTriangleWireframeIndices,
+  triangulateVertices,
+} from './Triangulate';
+import { Circle, Color, Matrix2D, Point, Rect, rgba } from './types';
 import type { LightSweepState } from './CompletionCelebration';
 import { PrimitiveRenderer, createShaderProgram } from '../gl/PrimitiveRenderer';
 import { RenderContext } from '../gl/RenderContext';
@@ -65,13 +70,18 @@ export class Tile {
 
   private _polygon: Point[] = [];
   private _polygonLineCoords: Float32Array | null = null;
-  private _triangles: Triangle[] | null = null;
-  private _triangleVertexCount = 0;
+  private _triVertices: Float32Array | null = null;
+  private _triIndices: IndexArray | null = null;
+  private _trianglesIndexCount = 0;
   private _boundingCircle: Circle | null = null;
 
   private _trianglesVAO: WebGLVertexArrayObject | null = null;
   private _trianglesVBO: WebGLBuffer | null = null;
-  private _trianglesFirstVertex = 0;
+  private _trianglesEBO: WebGLBuffer | null = null;
+  private _trianglesWireframeVAO: WebGLVertexArrayObject | null = null;
+  private _trianglesWireframeEBO: WebGLBuffer | null = null;
+  private _trianglesIndexOffset = 0;
+  private _trianglesIndexType = 0;
   private _dieCutVAO: WebGLVertexArrayObject | null = null;
   private _dieCutVBO: WebGLBuffer | null = null;
   private _dieCutFirstVertex = 0;
@@ -365,76 +375,101 @@ void main(void) {
       this._polygon = Tile.polygonFromPath(this.topPath, this.rightPath, this.bottomPath, this.leftPath);
     }
     this._polygonLineCoords = null;
-    const puzzlePolygon = this.buildPuzzleSpacePolygon();
-    this._triangles = triangulatePolygon(puzzlePolygon);
-    this._triangleVertexCount = this._triangles.length * 3;
+    const puzzleVertices = this.buildPuzzleSpaceVertices();
+    const indices = triangulateVertices(puzzleVertices);
+    this._triVertices = puzzleVertices;
+    this._triIndices = indices;
+    this._trianglesIndexCount = indices.length;
     this._boundingCircle = BoundingCircle.compute(this._polygon);
     this.buildDieCutMesh();
   }
 
   /**
-   * Builds the tile polygon in shared puzzle/image space using canonical neighbor seam vertices
-   * (top from top.bottomPath, left from left.rightPath) rounded to Float32 so adjacent tiles
-   * share bitwise-identical vertex coordinates along every interior edge.
+   * Builds the tile polygon vertices in shared puzzle/image space as a Float32Array using
+   * canonical neighbor seam vertices (top from top.bottomPath, left from left.rightPath)
+   * so adjacent tiles share bitwise-identical vertex coordinates along every interior edge.
    */
-  private buildPuzzleSpacePolygon(): Point[] {
+  public buildPuzzleSpaceVertices(): Float32Array {
     const ox = this.puzzleOffsetX;
     const oy = this.puzzleOffsetY;
-    const points: Point[] = [];
 
     if (this.edges) {
+      let totalVerts = 0;
       for (const edge of this.edges) {
-        for (let i = 0; i < edge.path.length - 1; i++) {
-          const p = edge.path[i];
-          points.push({ x: Math.fround(p.x + ox), y: Math.fround(p.y + oy) });
+        if (edge.path.length > 1) totalVerts += edge.path.length - 1;
+      }
+      const data = new Float32Array(totalVerts * 2);
+      let idx = 0;
+      for (const edge of this.edges) {
+        const path = edge.path;
+        for (let i = 0; i < path.length - 1; i++) {
+          const p = path[i];
+          data[idx++] = p.x + ox;
+          data[idx++] = p.y + oy;
         }
       }
-      return points;
+      return data;
     }
 
     const topLen = this.topPath.length;
+    const rightLen = this.rightPath.length;
+    const bottomLen = this.bottomPath.length;
+    const leftLen = this.leftPath.length;
+    const totalVerts =
+      Math.max(0, topLen - 1) +
+      Math.max(0, rightLen - 1) +
+      Math.max(0, bottomLen - 1) +
+      Math.max(0, leftLen - 1);
+    const data = new Float32Array(totalVerts * 2);
+    let idx = 0;
+
     if (this.top && this.top.bottomPath.length === topLen) {
       const nox = this.top.puzzleOffsetX;
       const noy = this.top.puzzleOffsetY;
       const bp = this.top.bottomPath;
       for (let i = 0; i < topLen - 1; i++) {
         const p = bp[topLen - 1 - i];
-        points.push({ x: Math.fround(p.x + nox), y: Math.fround(p.y + noy) });
+        data[idx++] = p.x + nox;
+        data[idx++] = p.y + noy;
       }
     } else {
       for (let i = 0; i < topLen - 1; i++) {
         const p = this.topPath[i];
-        points.push({ x: Math.fround(p.x + ox), y: Math.fround(p.y + oy) });
+        data[idx++] = p.x + ox;
+        data[idx++] = p.y + oy;
       }
     }
 
-    for (let i = 0; i < this.rightPath.length - 1; i++) {
+    for (let i = 0; i < rightLen - 1; i++) {
       const p = this.rightPath[i];
-      points.push({ x: Math.fround(p.x + ox), y: Math.fround(p.y + oy) });
+      data[idx++] = p.x + ox;
+      data[idx++] = p.y + oy;
     }
 
-    for (let i = 0; i < this.bottomPath.length - 1; i++) {
+    for (let i = 0; i < bottomLen - 1; i++) {
       const p = this.bottomPath[i];
-      points.push({ x: Math.fround(p.x + ox), y: Math.fround(p.y + oy) });
+      data[idx++] = p.x + ox;
+      data[idx++] = p.y + oy;
     }
 
-    const leftLen = this.leftPath.length;
     if (this.left && this.left.rightPath.length === leftLen) {
       const nox = this.left.puzzleOffsetX;
       const noy = this.left.puzzleOffsetY;
       const rp = this.left.rightPath;
       for (let i = 0; i < leftLen - 1; i++) {
         const p = rp[leftLen - 1 - i];
-        points.push({ x: Math.fround(p.x + nox), y: Math.fround(p.y + noy) });
+        data[idx++] = p.x + nox;
+        data[idx++] = p.y + noy;
       }
     } else {
       for (let i = 0; i < leftLen - 1; i++) {
         const p = this.leftPath[i];
-        points.push({ x: Math.fround(p.x + ox), y: Math.fround(p.y + oy) });
+        data[idx++] = p.x + ox;
+        data[idx++] = p.y + oy;
       }
     }
 
-    return points;
+    return data;
   }
 
   public buildDieCutMesh(): void {
@@ -451,17 +486,12 @@ void main(void) {
     this._dieCutVertexCount = mesh.vertexCount;
   }
 
-  public buildTriangleVertexData(): Float32Array {
-    if (!this._triangles) this.triangulate();
-    const tris = this._triangles!;
-    const data = new Float32Array(tris.length * 6);
-    let idx = 0;
-    for (const t of tris) {
-      data[idx++] = t.points[0].x; data[idx++] = t.points[0].y;
-      data[idx++] = t.points[1].x; data[idx++] = t.points[1].y;
-      data[idx++] = t.points[2].x; data[idx++] = t.points[2].y;
-    }
-    return data;
+  public getTriangleMeshData(): IndexedTriangulation {
+    if (!this._triVertices || !this._triIndices) this.triangulate();
+    return {
+      vertices: this._triVertices!,
+      indices: this._triIndices!,
+    };
   }
 
   public buildDieCutVertexData(): Float32Array {
@@ -474,8 +504,9 @@ void main(void) {
   public attachSharedBuffers(
     gl: WebGL2RenderingContext,
     triVao: WebGLVertexArrayObject | null,
-    triFirst: number,
-    triCount: number,
+    triIndexOffset: number,
+    triIndexCount: number,
+    triIndexType: number,
     dcVao: WebGLVertexArrayObject | null,
     dcFirst: number,
     dcCount: number,
@@ -487,8 +518,12 @@ void main(void) {
     this.dispose();
     this._trianglesVAO = triVao;
     this._trianglesVBO = null;
-    this._trianglesFirstVertex = triFirst;
-    this._triangleVertexCount = triCount;
+    this._trianglesEBO = null;
+    this._trianglesWireframeVAO = null;
+    this._trianglesWireframeEBO = null;
+    this._trianglesIndexOffset = triIndexOffset;
+    this._trianglesIndexCount = triIndexCount;
+    this._trianglesIndexType = triIndexType;
 
     this._dieCutVAO = dcVao;
     this._dieCutVBO = null;
@@ -512,21 +547,43 @@ void main(void) {
     this._cutEdgeKey = ceKey;
     this._ownsCutEdgeBuffer = false;
 
-    this._triangles = null;
+    this._triVertices = null;
+    this._triIndices = null;
     this._dieCutVertices = new Float32Array(0);
   }
 
+  public attachSharedWireframeVao(vao: WebGLVertexArrayObject | null): void {
+    this._trianglesWireframeVAO = vao;
+  }
+
   private prepare(gl: WebGL2RenderingContext): void {
-    if (!this._triangles || (this._dieCutVertexCount > 0 && this._dieCutVertices.length === 0)) {
+    if (!this._triVertices || !this._triIndices || (this._dieCutVertexCount > 0 && this._dieCutVertices.length === 0)) {
       this.triangulate();
     }
-    const data = this.buildTriangleVertexData();
+    const { vertices, indices } = this.getTriangleMeshData();
 
-    this._trianglesVBO = gl.createBuffer()!;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this._trianglesVBO);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-    this._trianglesVAO = PrimitiveRenderer.createTriangleVao(gl, this._trianglesVBO);
-    this._trianglesFirstVertex = 0;
+    if (vertices.length > 0 && indices.length > 0) {
+      gl.bindVertexArray(null);
+      this._trianglesVBO = gl.createBuffer()!;
+      gl.bindBuffer(gl.ARRAY_BUFFER, this._trianglesVBO);
+      gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+      this._trianglesEBO = gl.createBuffer()!;
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this._trianglesEBO);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+      this._trianglesVAO = PrimitiveRenderer.createIndexedTriangleVao(gl, this._trianglesVBO, this._trianglesEBO);
+      this._trianglesIndexOffset = 0;
+      this._trianglesIndexCount = indices.length;
+      this._trianglesIndexType = indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
+    } else {
+      this._trianglesVAO = null;
+      this._trianglesVBO = null;
+      this._trianglesEBO = null;
+      this._trianglesIndexOffset = 0;
+      this._trianglesIndexCount = 0;
+      this._trianglesIndexType = 0;
+    }
+    this._trianglesWireframeVAO = null;
+    this._trianglesWireframeEBO = null;
 
     if (this._dieCutVertexCount > 0) {
       this._dieCutVBO = gl.createBuffer()!;
@@ -537,8 +594,8 @@ void main(void) {
     }
 
     // Release CPU-side geometry copies after uploading static buffers to the GPU
-    this._triangleVertexCount = data.length / 2;
-    this._triangles = null;
+    this._triVertices = null;
+    this._triIndices = null;
     this._dieCutVertices = new Float32Array(0);
     this._ownsStaticBuffers = true;
     this._glPrepared = gl;
@@ -556,19 +613,26 @@ void main(void) {
       if (this._ownsStaticBuffers) {
         if (this._trianglesVAO) this._glPrepared.deleteVertexArray(this._trianglesVAO);
         if (this._trianglesVBO) this._glPrepared.deleteBuffer(this._trianglesVBO);
+        if (this._trianglesEBO) this._glPrepared.deleteBuffer(this._trianglesEBO);
+        if (this._trianglesWireframeVAO) this._glPrepared.deleteVertexArray(this._trianglesWireframeVAO);
+        if (this._trianglesWireframeEBO) this._glPrepared.deleteBuffer(this._trianglesWireframeEBO);
         if (this._dieCutVAO) this._glPrepared.deleteVertexArray(this._dieCutVAO);
         if (this._dieCutVBO) this._glPrepared.deleteBuffer(this._dieCutVBO);
       }
       this._trianglesVAO = null;
       this._trianglesVBO = null;
+      this._trianglesEBO = null;
+      this._trianglesWireframeVAO = null;
+      this._trianglesWireframeEBO = null;
       this._dieCutVAO = null;
       this._dieCutVBO = null;
       this._glPrepared = null;
     }
     this._ownsStaticBuffers = false;
-    this._trianglesFirstVertex = 0;
+    this._trianglesIndexOffset = 0;
+    this._trianglesIndexCount = 0;
+    this._trianglesIndexType = 0;
     this._dieCutFirstVertex = 0;
-    this._triangleVertexCount = 0;
   }
 
   public calculateBounds(): Bounds {
@@ -628,14 +692,14 @@ void main(void) {
   public drawTextureOnly(context: RenderContext, _texture: Texture, depth = 0): void {
     const gl = context.gl;
     if (this._glPrepared !== gl) this.prepare(gl);
-    if (this._triangleVertexCount <= 0) return;
+    if (this._trianglesIndexCount <= 0 || !this._trianglesVAO) return;
 
     const { mvp } = context.computeTileMatrices(this.getRenderPuzzleMatrix());
     gl.uniformMatrix4fv(Tile._texMvpLoc, false, mvp);
     gl.uniform1f(Tile._texDepthLoc, depth);
 
     gl.bindVertexArray(this._trianglesVAO);
-    gl.drawArrays(gl.TRIANGLES, this._trianglesFirstVertex, this._triangleVertexCount);
+    gl.drawElements(gl.TRIANGLES, this._trianglesIndexCount, this._trianglesIndexType, this._trianglesIndexOffset);
   }
 
   public drawDieCutOnly(context: RenderContext, depth = 0): void {
@@ -767,19 +831,36 @@ void main(void) {
   public drawWireframeOnly(context: RenderContext, color: Color): void {
     const gl = context.gl;
     if (this._glPrepared !== gl) this.prepare(gl);
-    if (this._triangleVertexCount <= 0 || !this._trianglesVAO) return;
+    if (this._trianglesIndexCount <= 0) return;
+
+    if (!this._trianglesWireframeVAO && this._ownsStaticBuffers && this._trianglesVBO) {
+      const verts = this.buildPuzzleSpaceVertices();
+      const tris = triangulateVertices(verts);
+      const lineIndices = buildTriangleWireframeIndices(tris, this._trianglesIndexType === gl.UNSIGNED_INT);
+      gl.bindVertexArray(null);
+      this._trianglesWireframeEBO = gl.createBuffer()!;
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this._trianglesWireframeEBO);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, lineIndices, gl.STATIC_DRAW);
+      this._trianglesWireframeVAO = PrimitiveRenderer.createIndexedTriangleVao(
+        gl,
+        this._trianglesVBO,
+        this._trianglesWireframeEBO
+      );
+    }
+    if (!this._trianglesWireframeVAO) return;
 
     const { mvp } = context.computeTileMatrices(this.getRenderPuzzleMatrix());
-    PrimitiveRenderer.drawWireframeVaoBatched(
+    PrimitiveRenderer.drawIndexedWireframeVaoBatched(
       gl,
       mvp,
       color.r / 255,
       color.g / 255,
       color.b / 255,
       color.a / 255,
-      this._trianglesVAO,
-      this._triangleVertexCount,
-      this._trianglesFirstVertex
+      this._trianglesWireframeVAO,
+      this._trianglesIndexCount * 2,
+      this._trianglesIndexType,
+      this._trianglesIndexOffset * 2
     );
   }
 
@@ -883,13 +964,14 @@ void main(void) {
   public drawShadowMaskBatched(context: RenderContext, offsetX: number, offsetY: number): void {
     const gl = context.gl;
     if (this._glPrepared !== gl) this.prepare(gl);
-    if (this._triangleVertexCount <= 0) return;
-    PrimitiveRenderer.drawShadowVaoBatched(
+    if (this._trianglesIndexCount <= 0 || !this._trianglesVAO) return;
+    PrimitiveRenderer.drawIndexedShadowVaoBatched(
       gl,
       context.computeOffsetTileMvp(this.getRenderPuzzleMatrix(), offsetX, offsetY),
-      this._trianglesVAO!,
-      this._triangleVertexCount,
-      this._trianglesFirstVertex
+      this._trianglesVAO,
+      this._trianglesIndexCount,
+      this._trianglesIndexType,
+      this._trianglesIndexOffset
     );
   }
 
@@ -897,18 +979,20 @@ void main(void) {
   public drawShadowBatched(context: RenderContext): void {
     const gl = context.gl;
     if (this._glPrepared !== gl) this.prepare(gl);
-    if (this._triangleVertexCount <= 0) return;
+    if (this._trianglesIndexCount <= 0 || !this._trianglesVAO) return;
 
     const s = this.tileSize;
     const farX = s * 0.035;
     const farY = s * 0.045;
-    const vertexCount = this._triangleVertexCount;
+    const indexCount = this._trianglesIndexCount;
+    const indexType = this._trianglesIndexType;
+    const byteOffset = this._trianglesIndexOffset;
     const puzzleMat = this.getRenderPuzzleMatrix();
-    PrimitiveRenderer.drawVaoTrianglesBatched(
-      gl, context.computeOffsetTileMvp(puzzleMat, farX, farY), 0, 0, 0, 40 / 255, this._trianglesVAO!, vertexCount, this._trianglesFirstVertex
+    PrimitiveRenderer.drawIndexedVaoTrianglesBatched(
+      gl, context.computeOffsetTileMvp(puzzleMat, farX, farY), 0, 0, 0, 40 / 255, this._trianglesVAO, indexCount, indexType, byteOffset
     );
-    PrimitiveRenderer.drawVaoTrianglesBatched(
-      gl, context.computeOffsetTileMvp(puzzleMat, farX * 0.5, farY * 0.5), 0, 0, 0, 65 / 255, this._trianglesVAO!, vertexCount, this._trianglesFirstVertex
+    PrimitiveRenderer.drawIndexedVaoTrianglesBatched(
+      gl, context.computeOffsetTileMvp(puzzleMat, farX * 0.5, farY * 0.5), 0, 0, 0, 65 / 255, this._trianglesVAO, indexCount, indexType, byteOffset
     );
   }
 

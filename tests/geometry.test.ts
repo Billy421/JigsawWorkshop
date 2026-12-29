@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import {
+  buildTriangleWireframeIndices,
+  triangulatePolygonIndexed,
+  triangulateVertices,
+} from '../src/core/Triangulate';
 import { buildDieCutBevelMesh } from '../src/core/DieCutBevel';
 import {
   TilePathMethod,
@@ -1831,4 +1836,59 @@ test('SamSegmenter.clearImageCache and disposeModel dispose cached tensors and m
   assert.equal(modelDisposed, 1);
   assert.equal(segPriv.cachedEmbedding, null);
   assert.equal(segPriv.modelPromise, null);
+});
+
+test('Triangulate returns TypedArrays matching polygon area and builds wireframe edge indices', () => {
+  // Concave L-shape: 100x100 minus top-right 50x50 = 7500
+  const lShape: Point[] = [
+    { x: 0, y: 0 },
+    { x: 50, y: 0 },
+    { x: 50, y: 50 },
+    { x: 100, y: 50 },
+    { x: 100, y: 100 },
+    { x: 0, y: 100 },
+  ];
+
+  const { vertices, indices } = triangulatePolygonIndexed(lShape);
+  assert.ok(vertices instanceof Float32Array);
+  assert.ok(indices instanceof Uint16Array);
+  assert.equal(vertices.length, lShape.length * 2);
+  assert.equal(indices.length % 3, 0);
+
+  let triArea = 0;
+  for (let i = 0; i < indices.length; i += 3) {
+    const i0 = indices[i] * 2;
+    const i1 = indices[i + 1] * 2;
+    const i2 = indices[i + 2] * 2;
+    const ax = vertices[i0], ay = vertices[i0 + 1];
+    const bx = vertices[i1], by = vertices[i1 + 1];
+    const cx = vertices[i2], cy = vertices[i2 + 1];
+    triArea += Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) * 0.5;
+  }
+  assert.ok(Math.abs(triArea - 7500) < 1e-3, `expected area 7500, got ${triArea}`);
+
+  const wf16 = buildTriangleWireframeIndices(indices);
+  assert.ok(wf16 instanceof Uint16Array);
+  assert.equal(wf16.length, indices.length * 2);
+  for (let t = 0; t < indices.length / 3; t++) {
+    const a = indices[t * 3];
+    const b = indices[t * 3 + 1];
+    const c = indices[t * 3 + 2];
+    assert.deepEqual(Array.from(wf16.slice(t * 6, t * 6 + 6)), [a, b, b, c, c, a]);
+  }
+
+  const wf32 = buildTriangleWireframeIndices(indices, true);
+  assert.ok(wf32 instanceof Uint32Array);
+  assert.deepEqual(Array.from(wf32), Array.from(wf16));
+
+  // Verify Uint32Array path when vertexCount > 65535
+  const bigVerts = new Float32Array(65536 * 2);
+  for (let i = 0; i < 65536; i++) {
+    const ang = (i / 65536) * Math.PI * 2;
+    bigVerts[i * 2] = Math.cos(ang);
+    bigVerts[i * 2 + 1] = Math.sin(ang);
+  }
+  const bigIdx = triangulateVertices(bigVerts);
+  assert.ok(bigIdx instanceof Uint32Array, 'expected Uint32Array for > 65535 vertices');
+  assert.ok(bigIdx.length > 0 && bigIdx.length % 3 === 0);
 });

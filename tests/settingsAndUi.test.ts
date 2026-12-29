@@ -1930,7 +1930,7 @@ test('JigsawRenderer skips shadows and draws wireframe lines when Settings.debug
   const origBeginSoft = PrimitiveRenderer.beginSoftShadowPass;
   const origBeginWire = PrimitiveRenderer.beginWireframeBatch;
   const origBeginColor = PrimitiveRenderer.beginColorBatch;
-  const origDrawWire = PrimitiveRenderer.drawWireframeVaoBatched;
+  const origDrawWire = PrimitiveRenderer.drawIndexedWireframeVaoBatched;
   const origDrawDyn = PrimitiveRenderer.drawDynamicBatched;
 
   let softShadowCalls = 0;
@@ -1948,6 +1948,7 @@ test('JigsawRenderer skips shadows and draws wireframe lines when Settings.debug
       ONE_MINUS_SRC_ALPHA: 0x0303,
       ONE: 1,
       LINE_LOOP: 0x0002,
+      UNSIGNED_SHORT: 0x1403,
       enable: () => {},
       blendFuncSeparate: () => {},
       bindVertexArray: () => {},
@@ -1957,11 +1958,15 @@ test('JigsawRenderer skips shadows and draws wireframe lines when Settings.debug
     const tileInternal = tile as unknown as {
       _glPrepared: unknown;
       _trianglesVAO: unknown;
-      _triangleVertexCount: number;
+      _trianglesWireframeVAO: unknown;
+      _trianglesIndexCount: number;
+      _trianglesIndexType: number;
     };
     tileInternal._glPrepared = gl;
     tileInternal._trianglesVAO = {};
-    tileInternal._triangleVertexCount = 6;
+    tileInternal._trianglesWireframeVAO = {};
+    tileInternal._trianglesIndexCount = 6;
+    tileInternal._trianglesIndexType = 0x1403;
 
     const renderer = new JigsawRenderer(jigsaw);
     const rInternal = renderer as unknown as { _imageTexture: unknown; _atlasGl: unknown };
@@ -1982,7 +1987,7 @@ test('JigsawRenderer skips shadows and draws wireframe lines when Settings.debug
     PrimitiveRenderer.beginSoftShadowPass = () => { softShadowCalls++; return false; };
     PrimitiveRenderer.beginWireframeBatch = () => {};
     PrimitiveRenderer.beginColorBatch = () => {};
-    PrimitiveRenderer.drawWireframeVaoBatched = () => { wireframeDraws++; };
+    PrimitiveRenderer.drawIndexedWireframeVaoBatched = () => { wireframeDraws++; };
     PrimitiveRenderer.drawDynamicBatched = () => { perimeterDraws++; };
 
     s.contactShadows = true;
@@ -1995,7 +2000,7 @@ test('JigsawRenderer skips shadows and draws wireframe lines when Settings.debug
     PrimitiveRenderer.beginSoftShadowPass = origBeginSoft;
     PrimitiveRenderer.beginWireframeBatch = origBeginWire;
     PrimitiveRenderer.beginColorBatch = origBeginColor;
-    PrimitiveRenderer.drawWireframeVaoBatched = origDrawWire;
+    PrimitiveRenderer.drawIndexedWireframeVaoBatched = origDrawWire;
     PrimitiveRenderer.drawDynamicBatched = origDrawDyn;
     s.debugWireframe = savedWf;
     s.contactShadows = savedContact;
@@ -2108,6 +2113,8 @@ test('Die-cut and cut-edge wireframe helpers set uFlatColor, adapt contrast, and
       SRC_ALPHA: 0x0302,
       ONE_MINUS_SRC_ALPHA: 0x0303,
       ONE: 1,
+      TRIANGLES: 0x0004,
+      UNSIGNED_SHORT: 0x1403,
       clearDepth: () => {},
       clear: () => {},
       enable: () => {},
@@ -2119,12 +2126,14 @@ test('Die-cut and cut-edge wireframe helpers set uFlatColor, adapt contrast, and
       uniformMatrix4fv: () => {},
       uniform1f: () => {},
       drawArrays: () => {},
+      drawElements: () => {},
     } as unknown as WebGL2RenderingContext;
 
     const ti = tile as unknown as {
       _glPrepared: unknown;
       _trianglesVAO: unknown;
-      _triangleVertexCount: number;
+      _trianglesIndexCount: number;
+      _trianglesIndexType: number;
       _dieCutVAO: unknown;
       _dieCutVertexCount: number;
       _cutEdgeGl: unknown;
@@ -2134,7 +2143,8 @@ test('Die-cut and cut-edge wireframe helpers set uFlatColor, adapt contrast, and
     };
     ti._glPrepared = glSolid;
     ti._trianglesVAO = {};
-    ti._triangleVertexCount = 6;
+    ti._trianglesIndexCount = 6;
+    ti._trianglesIndexType = 0x1403;
     ti._dieCutVAO = {};
     ti._dieCutVertexCount = 6;
     ti._cutEdgeGl = glSolid;

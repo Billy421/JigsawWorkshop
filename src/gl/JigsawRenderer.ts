@@ -4,7 +4,12 @@ import { Jigsaw } from '../core/Jigsaw';
 import { Settings } from '../core/Settings';
 import { Tile } from '../core/Tile';
 import { TileGroup } from '../core/TileGroup';
-import { triangulatePolygon } from '../core/Triangulate';
+import {
+  IndexArray,
+  IndexedTriangulation,
+  triangulatePolygonIndexed,
+  triangulateVertices,
+} from '../core/Triangulate';
 import { Point, rgba } from '../core/types';
 import { BackgroundRenderer } from './BackgroundRenderer';
 import { PrimitiveRenderer } from './PrimitiveRenderer';
@@ -46,7 +51,12 @@ export class JigsawRenderer {
   private _imageTexture: Texture | null = null;
   private _atlasGl: WebGL2RenderingContext | null = null;
   private _atlasTriVbo: WebGLBuffer | null = null;
+  private _atlasTriEbo: WebGLBuffer | null = null;
   private _atlasTriVao: WebGLVertexArrayObject | null = null;
+  private _atlasTriUseUint32 = false;
+  private _atlasTriWireframeGl: WebGL2RenderingContext | null = null;
+  private _atlasTriWireframeEbo: WebGLBuffer | null = null;
+  private _atlasTriWireframeVao: WebGLVertexArrayObject | null = null;
   private _atlasDcVbo: WebGLBuffer | null = null;
   private _atlasDcVao: WebGLVertexArrayObject | null = null;
   private _atlasCeVbo: WebGLBuffer | null = null;
@@ -62,9 +72,13 @@ export class JigsawRenderer {
   private readonly _liftedBoxGroups = new Set<TileGroup>();
   private readonly _shadowTiles: Tile[] = [];
   private readonly _emptyGroups: ReadonlySet<TileGroup> = new Set<TileGroup>();
-  private _outlineMeshData: Float32Array | null = null;
+  private _outlineGl: WebGL2RenderingContext | null = null;
+  private _outlineVbo: WebGLBuffer | null = null;
+  private _outlineEbo: WebGLBuffer | null = null;
+  private _outlineVao: WebGLVertexArrayObject | null = null;
+  private _outlineIndexCount = 0;
+  private _outlineIndexType = 0;
   private _outlineLoopCoords: Float32Array | null = null;
-  private _outlineBuilt = false;
 
   constructor(private readonly jigsaw: Jigsaw) {}
 
@@ -93,27 +107,67 @@ export class JigsawRenderer {
       return;
     }
 
-    const triChunks: Float32Array[] = new Array(tiles.length);
+    const triMeshes: IndexedTriangulation[] = new Array(tiles.length);
     const dcChunks: Float32Array[] = new Array(tiles.length);
     const ceChunks: Float32Array[] = new Array(tiles.length);
     const ceKeys: string[] = new Array(tiles.length);
 
-    let totalTriFloats = 0;
+    let totalTriVertFloats = 0;
+    let totalTriIndices = 0;
     let totalDcFloats = 0;
     let totalCeFloats = 0;
 
     for (let i = 0; i < tiles.length; i++) {
       const t = tiles[i];
-      const tri = t.buildTriangleVertexData();
+      const tri = t.getTriangleMeshData();
       const dc = t.buildDieCutVertexData();
       const ce = t.buildCutEdgeVertexData();
-      triChunks[i] = tri;
+      triMeshes[i] = tri;
       dcChunks[i] = dc;
       ceChunks[i] = ce;
       ceKeys[i] = t.outlineKey();
-      totalTriFloats += tri.length;
+      totalTriVertFloats += tri.vertices.length;
+      totalTriIndices += tri.indices.length;
       totalDcFloats += dc.length;
       totalCeFloats += ce.length;
+    }
+
+    const totalTriVerts = totalTriVertFloats >>> 1;
+    const useUint32 = totalTriVerts > 65535;
+    const indexType = useUint32 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
+    const indexBytes = useUint32 ? 4 : 2;
+
+    let triVbo: WebGLBuffer | null = null;
+    let triEbo: WebGLBuffer | null = null;
+    let triVao: WebGLVertexArrayObject | null = null;
+    if (totalTriVertFloats > 0 && totalTriIndices > 0) {
+      const packedVerts = new Float32Array(totalTriVertFloats);
+      const packedIndices: IndexArray = useUint32
+        ? new Uint32Array(totalTriIndices)
+        : new Uint16Array(totalTriIndices);
+      let vertOff = 0;
+      let idxOff = 0;
+      for (let i = 0; i < triMeshes.length; i++) {
+        const mesh = triMeshes[i];
+        const verts = mesh.vertices;
+        const idxs = mesh.indices;
+        const vertBase = vertOff >>> 1;
+        if (verts.length > 0) {
+          packedVerts.set(verts, vertOff);
+          vertOff += verts.length;
+        }
+        for (let j = 0; j < idxs.length; j++) {
+          packedIndices[idxOff++] = vertBase + idxs[j];
+        }
+      }
+      gl.bindVertexArray(null);
+      triVbo = gl.createBuffer()!;
+      gl.bindBuffer(gl.ARRAY_BUFFER, triVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, packedVerts, gl.STATIC_DRAW);
+      triEbo = gl.createBuffer()!;
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, triEbo);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, packedIndices, gl.STATIC_DRAW);
+      triVao = PrimitiveRenderer.createIndexedTriangleVao(gl, triVbo, triEbo);
     }
 
     const uploadAtlas = (
@@ -137,30 +191,35 @@ export class JigsawRenderer {
       return { vbo, vao };
     };
 
-    const triAtlas = uploadAtlas(triChunks, totalTriFloats, PrimitiveRenderer.createTriangleVao);
     const dcAtlas = uploadAtlas(dcChunks, totalDcFloats, PrimitiveRenderer.createDieCutVao);
     const ceAtlas = uploadAtlas(ceChunks, totalCeFloats, PrimitiveRenderer.createCutEdgeVao);
 
     this._atlasGl = gl;
-    this._atlasTriVbo = triAtlas.vbo;
-    this._atlasTriVao = triAtlas.vao;
+    this._atlasTriVbo = triVbo;
+    this._atlasTriEbo = triEbo;
+    this._atlasTriVao = triVao;
+    this._atlasTriUseUint32 = useUint32;
+    this._atlasTriWireframeGl = null;
+    this._atlasTriWireframeEbo = null;
+    this._atlasTriWireframeVao = null;
     this._atlasDcVbo = dcAtlas.vbo;
     this._atlasDcVao = dcAtlas.vao;
     this._atlasCeVbo = ceAtlas.vbo;
     this._atlasCeVao = ceAtlas.vao;
 
-    let triFirst = 0;
+    let idxOff = 0;
     let dcFirst = 0;
     let ceFirst = 0;
     for (let i = 0; i < tiles.length; i++) {
-      const triCount = triChunks[i].length / 2;
+      const tileIdxCount = triMeshes[i].indices.length;
       const dcCount = dcChunks[i].length / 6;
       const ceCount = ceChunks[i].length / 5;
       tiles[i].attachSharedBuffers(
         gl,
-        triAtlas.vao,
-        triFirst,
-        triCount,
+        triVao,
+        idxOff * indexBytes,
+        tileIdxCount,
+        indexType,
         dcAtlas.vao,
         dcFirst,
         dcCount,
@@ -169,9 +228,72 @@ export class JigsawRenderer {
         ceCount,
         ceKeys[i]
       );
-      triFirst += triCount;
+      idxOff += tileIdxCount;
       dcFirst += dcCount;
       ceFirst += ceCount;
+    }
+  }
+
+  private ensureTileWireframeAtlas(gl: WebGL2RenderingContext): void {
+    if (this._atlasTriWireframeGl === gl || !this._atlasTriVbo) return;
+
+    const tiles = this.jigsaw.getAllTiles();
+    if (tiles.length === 0) {
+      this._atlasTriWireframeGl = gl;
+      return;
+    }
+
+    const triLists: IndexArray[] = new Array(tiles.length);
+    const vertCounts: number[] = new Array(tiles.length);
+    let totalLineIndices = 0;
+    for (let i = 0; i < tiles.length; i++) {
+      const verts = tiles[i].buildPuzzleSpaceVertices();
+      const tris = triangulateVertices(verts);
+      triLists[i] = tris;
+      vertCounts[i] = verts.length >>> 1;
+      totalLineIndices += Math.floor(tris.length / 3) * 6;
+    }
+
+    if (totalLineIndices === 0) {
+      this._atlasTriWireframeGl = gl;
+      return;
+    }
+
+    const packed: IndexArray = this._atlasTriUseUint32
+      ? new Uint32Array(totalLineIndices)
+      : new Uint16Array(totalLineIndices);
+    let vertBase = 0;
+    let dst = 0;
+    for (let i = 0; i < triLists.length; i++) {
+      const tris = triLists[i];
+      const triCount = Math.floor(tris.length / 3);
+      for (let t = 0; t < triCount; t++) {
+        const src = t * 3;
+        const a = vertBase + tris[src];
+        const b = vertBase + tris[src + 1];
+        const c = vertBase + tris[src + 2];
+        packed[dst++] = a;
+        packed[dst++] = b;
+        packed[dst++] = b;
+        packed[dst++] = c;
+        packed[dst++] = c;
+        packed[dst++] = a;
+      }
+      vertBase += vertCounts[i];
+    }
+
+    gl.bindVertexArray(null);
+    const wfEbo = gl.createBuffer()!;
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, wfEbo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, packed, gl.STATIC_DRAW);
+    const wfVao = PrimitiveRenderer.createIndexedTriangleVao(gl, this._atlasTriVbo, wfEbo);
+
+    this._atlasTriWireframeEbo = wfEbo;
+    this._atlasTriWireframeVao = wfVao;
+    this._atlasTriWireframeGl = gl;
+
+    for (let i = 0; i < tiles.length; i++) {
+      tiles[i].attachSharedWireframeVao(wfVao);
     }
   }
 
@@ -179,6 +301,9 @@ export class JigsawRenderer {
     if (this._atlasGl) {
       if (this._atlasTriVao) this._atlasGl.deleteVertexArray(this._atlasTriVao);
       if (this._atlasTriVbo) this._atlasGl.deleteBuffer(this._atlasTriVbo);
+      if (this._atlasTriEbo) this._atlasGl.deleteBuffer(this._atlasTriEbo);
+      if (this._atlasTriWireframeVao) this._atlasGl.deleteVertexArray(this._atlasTriWireframeVao);
+      if (this._atlasTriWireframeEbo) this._atlasGl.deleteBuffer(this._atlasTriWireframeEbo);
       if (this._atlasDcVao) this._atlasGl.deleteVertexArray(this._atlasDcVao);
       if (this._atlasDcVbo) this._atlasGl.deleteBuffer(this._atlasDcVbo);
       if (this._atlasCeVao) this._atlasGl.deleteVertexArray(this._atlasCeVao);
@@ -187,10 +312,29 @@ export class JigsawRenderer {
     this._atlasGl = null;
     this._atlasTriVao = null;
     this._atlasTriVbo = null;
+    this._atlasTriEbo = null;
+    this._atlasTriUseUint32 = false;
+    this._atlasTriWireframeGl = null;
+    this._atlasTriWireframeVao = null;
+    this._atlasTriWireframeEbo = null;
     this._atlasDcVao = null;
     this._atlasDcVbo = null;
     this._atlasCeVao = null;
     this._atlasCeVbo = null;
+  }
+
+  private disposeOutlineBuffers(): void {
+    if (this._outlineGl) {
+      if (this._outlineVao) this._outlineGl.deleteVertexArray(this._outlineVao);
+      if (this._outlineVbo) this._outlineGl.deleteBuffer(this._outlineVbo);
+      if (this._outlineEbo) this._outlineGl.deleteBuffer(this._outlineEbo);
+    }
+    this._outlineGl = null;
+    this._outlineVao = null;
+    this._outlineVbo = null;
+    this._outlineEbo = null;
+    this._outlineIndexCount = 0;
+    this._outlineIndexType = 0;
   }
 
   public invalidateTileAtlas(): void {
@@ -199,6 +343,7 @@ export class JigsawRenderer {
 
   public dispose(): void {
     this.disposeTileAtlas();
+    this.disposeOutlineBuffers();
     if (this._imageTexture) {
       this._imageTexture.dispose();
       this._imageTexture = null;
@@ -224,36 +369,45 @@ export class JigsawRenderer {
       const alpha = Settings.instance.backColor.a / 255;
       const outline = this.jigsaw.outline;
       if (outline && outline.length >= 3) {
-        if (!this._outlineBuilt) {
-          this._outlineBuilt = true;
-          const tris = triangulatePolygon(outline);
-          const iw = this.jigsaw.imageWidth || 1;
-          const ih = this.jigsaw.imageHeight || 1;
-          const mesh = new Float32Array(tris.length * 3 * 4);
-          let idx = 0;
-          for (const t of tris) {
-            for (const pt of t.points) {
-              mesh[idx++] = pt.x;
-              mesh[idx++] = pt.y;
-              mesh[idx++] = pt.x / iw;
-              mesh[idx++] = pt.y / ih;
+        if (this._outlineGl !== gl) {
+          this.disposeOutlineBuffers();
+          const { vertices, indices } = triangulatePolygonIndexed(outline);
+          this._outlineLoopCoords = vertices;
+          if (indices.length > 0) {
+            const vertCount = vertices.length >>> 1;
+            const invW = 1 / (this.jigsaw.imageWidth || 1);
+            const invH = 1 / (this.jigsaw.imageHeight || 1);
+            const mesh = new Float32Array(vertCount * 4);
+            for (let i = 0; i < vertCount; i++) {
+              const x = vertices[i * 2];
+              const y = vertices[i * 2 + 1];
+              const dst = i * 4;
+              mesh[dst] = x;
+              mesh[dst + 1] = y;
+              mesh[dst + 2] = x * invW;
+              mesh[dst + 3] = y * invH;
             }
+            gl.bindVertexArray(null);
+            this._outlineVbo = gl.createBuffer()!;
+            gl.bindBuffer(gl.ARRAY_BUFFER, this._outlineVbo);
+            gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.STATIC_DRAW);
+            this._outlineEbo = gl.createBuffer()!;
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this._outlineEbo);
+            gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+            this._outlineVao = PrimitiveRenderer.createIndexedTexturedVao(gl, this._outlineVbo, this._outlineEbo);
+            this._outlineIndexCount = indices.length;
+            this._outlineIndexType = indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
           }
-          this._outlineMeshData = mesh;
-          const loop = new Float32Array(outline.length * 2);
-          for (let i = 0; i < outline.length; i++) {
-            loop[i * 2] = outline[i].x;
-            loop[i * 2 + 1] = outline[i].y;
-          }
-          this._outlineLoopCoords = loop;
+          this._outlineGl = gl;
         }
-        if (this._outlineMeshData && this._outlineMeshData.length > 0) {
-          PrimitiveRenderer.drawTexturedTriangles(
+        if (this._outlineVao && this._outlineIndexCount > 0) {
+          PrimitiveRenderer.drawIndexedTexturedTrianglesVao(
             gl,
             context.viewProjection,
             texture.handle,
-            this._outlineMeshData,
-            this._outlineMeshData.length / 4,
+            this._outlineVao,
+            this._outlineIndexCount,
+            this._outlineIndexType,
             rgba(255, 255, 255, Math.round(alpha * 255))
           );
         }
@@ -485,6 +639,7 @@ export class JigsawRenderer {
           }
         }
         if (Settings.instance.debugWireframe) {
+          this.ensureTileWireframeAtlas(gl);
           const { meshColor, outlineColor } = Tile.getWireframeColors();
           PrimitiveRenderer.beginWireframeBatch(gl);
           for (const g of liftedGroups) {
@@ -630,6 +785,7 @@ export class JigsawRenderer {
     const gl = context.gl;
     const isWood = tiles[0]?.isWoodFinish ?? false;
     if (Settings.instance.debugWireframe) {
+      this.ensureTileWireframeAtlas(gl);
       const { meshColor, outlineColor } = Tile.getWireframeColors();
       PrimitiveRenderer.beginWireframeBatch(gl);
       for (let i = 0; i < count; i++) {

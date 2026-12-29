@@ -211,20 +211,31 @@ test('Connected tiles share bitwise-identical puzzle-space seams and drift-free 
       assert.equal(m.m21, groupMat.m21);
       assert.equal(m.m22, groupMat.m22);
 
-      const tris = (tile as unknown as { _triangles: { points: { x: number; y: number }[] }[] })._triangles;
-      assert.ok(tris && tris.length > 0);
+      const tPriv = tile as unknown as {
+        _triVertices: Float32Array | null;
+        _triIndices: Uint16Array | Uint32Array | null;
+      };
+      assert.ok(tPriv._triVertices && tPriv._triVertices.length > 0);
+      assert.ok(tPriv._triIndices && tPriv._triIndices.length > 0);
+      const verts = tPriv._triVertices;
+      const idxs = tPriv._triIndices;
       const vertSet = new Set<string>();
-      for (const tri of tris) {
-        for (const p of tri.points) {
-          vertSet.add(`${p.x},${p.y}`);
-        }
+      for (let i = 0; i < idxs.length; i++) {
+        const vi = idxs[i] * 2;
+        vertSet.add(`${verts[vi]},${verts[vi + 1]}`);
       }
 
       if (tile.right) {
-        const rightTris = (tile.right as unknown as { _triangles: { points: { x: number; y: number }[] }[] })._triangles;
+        const rPriv = tile.right as unknown as {
+          _triVertices: Float32Array | null;
+          _triIndices: Uint16Array | Uint32Array | null;
+        };
+        const rVerts = rPriv._triVertices!;
+        const rIdxs = rPriv._triIndices!;
         const rightVerts = new Set<string>();
-        for (const tri of rightTris) {
-          for (const p of tri.points) rightVerts.add(`${p.x},${p.y}`);
+        for (let i = 0; i < rIdxs.length; i++) {
+          const vi = rIdxs[i] * 2;
+          rightVerts.add(`${rVerts[vi]},${rVerts[vi + 1]}`);
         }
         for (const p of tile.rightPath) {
           const key = `${Math.fround(p.x + tile.puzzleOffsetX)},${Math.fround(p.y + tile.puzzleOffsetY)}`;
@@ -234,10 +245,16 @@ test('Connected tiles share bitwise-identical puzzle-space seams and drift-free 
       }
 
       if (tile.bottom) {
-        const bottomTris = (tile.bottom as unknown as { _triangles: { points: { x: number; y: number }[] }[] })._triangles;
+        const bPriv = tile.bottom as unknown as {
+          _triVertices: Float32Array | null;
+          _triIndices: Uint16Array | Uint32Array | null;
+        };
+        const bVerts = bPriv._triVertices!;
+        const bIdxs = bPriv._triIndices!;
         const bottomVerts = new Set<string>();
-        for (const tri of bottomTris) {
-          for (const p of tri.points) bottomVerts.add(`${p.x},${p.y}`);
+        for (let i = 0; i < bIdxs.length; i++) {
+          const vi = bIdxs[i] * 2;
+          bottomVerts.add(`${bVerts[vi]},${bVerts[vi + 1]}`);
         }
         for (const p of tile.bottomPath) {
           const key = `${Math.fround(p.x + tile.puzzleOffsetX)},${Math.fround(p.y + tile.puzzleOffsetY)}`;
@@ -1168,28 +1185,33 @@ test('TileGroup.checkMatch updates target box bounds on snap and multi-snaps tou
   );
 });
 
-test('Tile releases CPU geometry (_triangles and _dieCutVertices) after GPU upload and survives dispose/re-prepare', () => {
+test('Tile releases CPU geometry (_triVertices, _triIndices, and _dieCutVertices) after GPU upload and survives dispose/re-prepare', () => {
   TilePathMethod.seedRandom(123);
   const fakeImage = { width: 200, height: 200 } as HTMLCanvasElement;
   const jigsaw = Jigsaw.createNew('cpu-mem.jpg', fakeImage, 2, 2, false, false, false);
   const tile = jigsaw.tileGroups[0].tiles[0];
 
   const tilePriv = tile as unknown as {
-    _triangles: unknown[] | null;
-    _triangleVertexCount: number;
+    _triVertices: Float32Array | null;
+    _triIndices: Uint16Array | Uint32Array | null;
+    _trianglesIndexCount: number;
     _dieCutVertices: Float32Array;
     _dieCutVertexCount: number;
     prepare: (gl: WebGL2RenderingContext) => void;
   };
-  assert.ok(tilePriv._triangles && tilePriv._triangles.length > 0);
+  assert.ok(tilePriv._triVertices && tilePriv._triVertices.length > 0);
+  assert.ok(tilePriv._triIndices && tilePriv._triIndices.length > 0);
   assert.ok(tilePriv._dieCutVertices.length > 0);
-  const origTriCount = tilePriv._triangleVertexCount;
+  const origIdxCount = tilePriv._trianglesIndexCount;
   const origDcCount = tilePriv._dieCutVertexCount;
 
   const gl = {
     ARRAY_BUFFER: 0x8892,
+    ELEMENT_ARRAY_BUFFER: 0x8893,
     STATIC_DRAW: 0x88e4,
     FLOAT: 0x1406,
+    UNSIGNED_SHORT: 0x1403,
+    UNSIGNED_INT: 0x1405,
     createBuffer: () => ({}),
     bindBuffer: () => {},
     bufferData: () => {},
@@ -1202,18 +1224,20 @@ test('Tile releases CPU geometry (_triangles and _dieCutVertices) after GPU uplo
   } as unknown as WebGL2RenderingContext;
 
   tilePriv.prepare(gl);
-  assert.equal(tilePriv._triangles, null, '_triangles must be released after GPU upload');
+  assert.equal(tilePriv._triVertices, null, '_triVertices must be released after GPU upload');
+  assert.equal(tilePriv._triIndices, null, '_triIndices must be released after GPU upload');
   assert.equal(tilePriv._dieCutVertices.length, 0, '_dieCutVertices must be released after GPU upload');
-  assert.equal(tilePriv._triangleVertexCount, origTriCount);
+  assert.equal(tilePriv._trianglesIndexCount, origIdxCount);
   assert.equal(tilePriv._dieCutVertexCount, origDcCount);
 
   // Simulate context loss + restore (dispose then re-prepare)
   tile.dispose();
-  assert.equal(tilePriv._triangleVertexCount, 0);
+  assert.equal(tilePriv._trianglesIndexCount, 0);
   tilePriv.prepare(gl);
-  assert.equal(tilePriv._triangleVertexCount, origTriCount);
+  assert.equal(tilePriv._trianglesIndexCount, origIdxCount);
   assert.equal(tilePriv._dieCutVertexCount, origDcCount);
-  assert.equal(tilePriv._triangles, null);
+  assert.equal(tilePriv._triVertices, null);
+  assert.equal(tilePriv._triIndices, null);
 });
 
 test('Jigsaw.releaseFullImage/restoreFullImage preserve dimensions and preview image', () => {
@@ -1234,7 +1258,7 @@ test('Jigsaw.releaseFullImage/restoreFullImage preserve dimensions and preview i
   assert.equal(jigsaw.getPreviewImage(), restoredImg);
 });
 
-test('JigsawRenderer.ensureTileAtlas packs all tiles into 3 shared VBOs/VAOs and releases CPU geometry', () => {
+test('JigsawRenderer.ensureTileAtlas packs all tiles into indexed shared buffers/VAOs and releases CPU geometry', () => {
   TilePathMethod.seedRandom(77);
   const fakeImage = { width: 200, height: 200 } as HTMLCanvasElement;
   const jigsaw = Jigsaw.createNew('atlas-test.jpg', fakeImage, 2, 2, false, false, false);
@@ -1244,16 +1268,42 @@ test('JigsawRenderer.ensureTileAtlas packs all tiles into 3 shared VBOs/VAOs and
   let vaosCreated = 0;
   let buffersDeleted = 0;
   let vaosDeleted = 0;
+  let boundVao: unknown = null;
+  let uploadedTriVerts: Float32Array | null = null;
+  let uploadedTriIndices: Uint16Array | Uint32Array | null = null;
+  let uploadedWfIndices: Uint16Array | Uint32Array | null = null;
+  let activeBufferTarget = 0;
+  const eboBindsWhileTriVaoBound: unknown[] = [];
+  let triVaoSentinel: unknown = null;
 
   const gl = {
     ARRAY_BUFFER: 0x8892,
+    ELEMENT_ARRAY_BUFFER: 0x8893,
     STATIC_DRAW: 0x88e4,
     FLOAT: 0x1406,
+    UNSIGNED_SHORT: 0x1403,
+    UNSIGNED_INT: 0x1405,
     createBuffer: () => ({ id: ++buffersCreated }),
-    bindBuffer: () => {},
-    bufferData: () => {},
-    createVertexArray: () => ({ id: ++vaosCreated }),
-    bindVertexArray: () => {},
+    bindBuffer: (target: number) => {
+      activeBufferTarget = target;
+      if (target === 0x8893 && triVaoSentinel !== null && boundVao === triVaoSentinel) {
+        eboBindsWhileTriVaoBound.push(boundVao);
+      }
+    },
+    bufferData: (target: number, data: ArrayBufferView) => {
+      if (target === 0x8892 && !uploadedTriVerts && data instanceof Float32Array) {
+        uploadedTriVerts = data;
+      } else if (target === 0x8893 && (data instanceof Uint16Array || data instanceof Uint32Array)) {
+        if (!uploadedTriIndices) uploadedTriIndices = data;
+        else uploadedWfIndices = data;
+      }
+    },
+    createVertexArray: () => {
+      const vao = { id: ++vaosCreated };
+      if (vaosCreated === 1) triVaoSentinel = vao;
+      return vao;
+    },
+    bindVertexArray: (vao: unknown) => { boundVao = vao; },
     enableVertexAttribArray: () => {},
     vertexAttribPointer: () => {},
     deleteBuffer: () => { buffersDeleted++; },
@@ -1261,20 +1311,31 @@ test('JigsawRenderer.ensureTileAtlas packs all tiles into 3 shared VBOs/VAOs and
   } as unknown as WebGL2RenderingContext;
 
   renderer.ensureTileAtlas(gl);
-  assert.equal(buffersCreated, 3, 'expected 3 shared VBOs (triangles, dieCut, cutEdge)');
+  assert.equal(buffersCreated, 4, 'expected 4 shared buffers (triVBO, triEBO, dieCutVBO, cutEdgeVBO)');
   assert.equal(vaosCreated, 3, 'expected 3 shared VAOs');
+  assert.ok(activeBufferTarget > 0);
+
+  assert.ok(uploadedTriVerts && uploadedTriIndices);
+  const totalVerts = (uploadedTriVerts as Float32Array).length >>> 1;
+  const triIdxs = uploadedTriIndices as Uint16Array | Uint32Array;
+  assert.ok(totalVerts < triIdxs.length, 'indexed mesh should reuse shared vertices across triangles');
+  for (let i = 0; i < triIdxs.length; i++) {
+    assert.ok(triIdxs[i] < totalVerts, `index ${triIdxs[i]} out of bounds [0, ${totalVerts})`);
+  }
 
   for (const tile of jigsaw.getAllTiles()) {
     const priv = tile as unknown as {
-      _triangles: unknown[] | null;
+      _triVertices: Float32Array | null;
+      _triIndices: Uint16Array | Uint32Array | null;
       _dieCutVertices: Float32Array;
-      _triangleVertexCount: number;
+      _trianglesIndexCount: number;
       _dieCutVertexCount: number;
       _cutEdgeVertexCount: number;
     };
-    assert.equal(priv._triangles, null);
+    assert.equal(priv._triVertices, null);
+    assert.equal(priv._triIndices, null);
     assert.equal(priv._dieCutVertices.length, 0);
-    assert.ok(priv._triangleVertexCount > 0);
+    assert.ok(priv._trianglesIndexCount > 0);
     assert.ok(priv._dieCutVertexCount > 0);
     assert.ok(priv._cutEdgeVertexCount > 0);
   }
@@ -1284,10 +1345,19 @@ test('JigsawRenderer.ensureTileAtlas packs all tiles into 3 shared VBOs/VAOs and
   assert.equal(buffersDeleted, 0);
   assert.equal(vaosDeleted, 0);
 
-  // Disposing renderer frees the 3 shared VBOs + 3 shared VAOs
+  // Lazy wireframe atlas must use a separate VAO/EBO and never mutate _atlasTriVao's EBO
+  eboBindsWhileTriVaoBound.length = 0;
+  (renderer as unknown as { ensureTileWireframeAtlas: (g: WebGL2RenderingContext) => void }).ensureTileWireframeAtlas(gl);
+  assert.equal(buffersCreated, 5, 'expected 5th buffer for lazy wireframe EBO');
+  assert.equal(vaosCreated, 4, 'expected 4th VAO for lazy wireframe VAO');
+  assert.equal(eboBindsWhileTriVaoBound.length, 0, 'wireframe atlas must not rebind EBO while _atlasTriVao is bound');
+  assert.ok(uploadedWfIndices);
+  assert.equal((uploadedWfIndices as Uint16Array | Uint32Array).length, triIdxs.length * 2);
+
+  // Disposing renderer frees all 5 shared buffers + 4 shared VAOs
   renderer.dispose();
-  assert.equal(buffersDeleted, 3);
-  assert.equal(vaosDeleted, 3);
+  assert.equal(buffersDeleted, 5);
+  assert.equal(vaosDeleted, 4);
 });
 
 test('Tile.hit returns accurate results before and after move and rotate with AABB quick-reject', () => {

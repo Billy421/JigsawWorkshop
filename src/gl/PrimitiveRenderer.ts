@@ -1008,6 +1008,38 @@ void main() {
     return vao;
   }
 
+  public static createIndexedTriangleVao(
+    gl: WebGL2RenderingContext,
+    vbo: WebGLBuffer,
+    ebo: WebGLBuffer
+  ): WebGLVertexArrayObject {
+    const vao = gl.createVertexArray()!;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+    gl.bindVertexArray(null);
+    return vao;
+  }
+
+  public static createIndexedTexturedVao(
+    gl: WebGL2RenderingContext,
+    vbo: WebGLBuffer,
+    ebo: WebGLBuffer
+  ): WebGLVertexArrayObject {
+    const vao = gl.createVertexArray()!;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 4 * 4, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 4 * 4, 2 * 4);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+    gl.bindVertexArray(null);
+    return vao;
+  }
+
   public static createDieCutVao(gl: WebGL2RenderingContext, vbo: WebGLBuffer): WebGLVertexArrayObject {
     const vao = gl.createVertexArray()!;
     gl.bindVertexArray(vao);
@@ -1226,6 +1258,25 @@ void main() {
     gl.drawElements(gl.LINES, triCount * 6, gl.UNSIGNED_INT, firstVertex * 2 * 4);
   }
 
+  public static drawIndexedWireframeVaoBatched(
+    gl: WebGL2RenderingContext,
+    mvp: Float32Array,
+    r: number,
+    g: number,
+    b: number,
+    a: number,
+    vao: WebGLVertexArrayObject,
+    indexCount: number,
+    indexType: number,
+    byteOffset = 0
+  ): void {
+    if (indexCount <= 0) return;
+    gl.uniformMatrix4fv(this._colorMvpLoc, false, mvp);
+    gl.uniform4f(this._colorColorLoc, r, g, b, a);
+    gl.bindVertexArray(vao);
+    gl.drawElements(gl.LINES, indexCount, indexType, byteOffset);
+  }
+
   public static drawDynamicBatched(
     gl: WebGL2RenderingContext,
     mvp: Float32Array,
@@ -1258,6 +1309,20 @@ void main() {
     gl.drawArrays(gl.TRIANGLES, firstVertex, vertexCount);
   }
 
+  public static drawIndexedShadowVaoBatched(
+    gl: WebGL2RenderingContext,
+    mvp: Float32Array,
+    vao: WebGLVertexArrayObject,
+    indexCount: number,
+    indexType: number,
+    byteOffset = 0
+  ): void {
+    if (indexCount <= 0) return;
+    gl.uniformMatrix4fv(this._colorMvpLoc, false, mvp);
+    gl.bindVertexArray(vao);
+    gl.drawElements(gl.TRIANGLES, indexCount, indexType, byteOffset);
+  }
+
   public static drawVaoTrianglesBatched(
     gl: WebGL2RenderingContext,
     mvp: Float32Array,
@@ -1274,6 +1339,25 @@ void main() {
     gl.uniform4f(this._colorColorLoc, r, g, b, a);
     gl.bindVertexArray(vao);
     gl.drawArrays(gl.TRIANGLES, firstVertex, vertexCount);
+  }
+
+  public static drawIndexedVaoTrianglesBatched(
+    gl: WebGL2RenderingContext,
+    mvp: Float32Array,
+    r: number,
+    g: number,
+    b: number,
+    a: number,
+    vao: WebGLVertexArrayObject,
+    indexCount: number,
+    indexType: number,
+    byteOffset = 0
+  ): void {
+    if (indexCount <= 0) return;
+    gl.uniformMatrix4fv(this._colorMvpLoc, false, mvp);
+    gl.uniform4f(this._colorColorLoc, r, g, b, a);
+    gl.bindVertexArray(vao);
+    gl.drawElements(gl.TRIANGLES, indexCount, indexType, byteOffset);
   }
 
   public static beginVertexColorBatch(gl: WebGL2RenderingContext): void {
@@ -1516,6 +1600,34 @@ void main() {
     gl.bindBuffer(gl.ARRAY_BUFFER, this._textureVbo);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
     gl.drawArrays(gl.TRIANGLES, 0, vertexCount);
+    gl.bindVertexArray(null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.useProgram(null);
+  }
+
+  public static drawIndexedTexturedTrianglesVao(
+    gl: WebGL2RenderingContext,
+    mvp: Float32Array,
+    texture: WebGLTexture,
+    vao: WebGLVertexArrayObject,
+    indexCount: number,
+    indexType: number,
+    color: Color = { r: 255, g: 255, b: 255, a: 255 }
+  ): void {
+    if (indexCount <= 0) return;
+    this.ensureInitialized(gl);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+    gl.useProgram(this._textureProgram);
+    gl.uniformMatrix4fv(this._textureMvpLoc, false, mvp);
+    gl.uniform4f(this._textureColorLoc, color.r / 255, color.g / 255, color.b / 255, color.a / 255);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.uniform1i(this._textureSamplerLoc, 0);
+
+    gl.bindVertexArray(vao);
+    gl.drawElements(gl.TRIANGLES, indexCount, indexType, 0);
     gl.bindVertexArray(null);
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.useProgram(null);
