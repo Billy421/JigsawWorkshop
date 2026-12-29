@@ -396,8 +396,8 @@ test('DieCutBevel leaves no corner or split holes on simultaneous collapses and 
     });
   };
 
-  checkStyleSamples('Jumbo.jpt', 42, [790]);
-  checkStyleSamples('Schmidt.jpt', 1000, [38, 116, 260]);
+  checkStyleSamples('Wavy.jpt', 42, [790]);
+  checkStyleSamples('Varied.jpt', 1000, [38, 116, 260]);
 });
 
 test('PiecesPreview generates valid shapes, preserves global PRNG, and lays out grid vs. scattered & rotation', () => {
@@ -543,11 +543,11 @@ test('TilePathMethod clone/equals and PathEditor 2x2/3x3 interlocking preview gr
   }
 });
 
-test('Manufacturer .jpt presets are registered and define valid bevel/preview geometry', () => {
+test('Built-in .jpt presets are registered and define valid bevel/preview geometry', () => {
   const tilePathSource = readFileSync(resolve(process.cwd(), 'src/core/TilePathMethod.ts'), 'utf8');
   assert.ok(!tilePathSource.includes("'Classic.jpt'"), 'Classic.jpt must be removed from TilePathMethod.loadBuiltInStyles');
   assert.ok(!tilePathSource.includes("'NewDefault.jpt'"), 'NewDefault.jpt must be removed from TilePathMethod.loadBuiltInStyles');
-  const presets = ['Ravensburger.jpt', 'Schmidt.jpt', 'Clementoni.jpt', 'Educa.jpt', 'Jumbo.jpt', 'Billy.jpt', 'Wentworth.jpt', 'Liberty.jpt', 'Whimsies.jpt'];
+  const presets = ['Standard.jpt', 'Varied.jpt', 'Regular.jpt', 'Slender.jpt', 'Wavy.jpt', 'Billy.jpt', 'Woodcut.jpt', 'Ornate.jpt', 'Whimsies.jpt'];
 
   for (const file of presets) {
     assert.ok(tilePathSource.includes(`'${file}'`), `${file} must be registered in TilePathMethod.loadBuiltInStyles`);
@@ -607,7 +607,7 @@ test('Manufacturer .jpt presets are registered and define valid bevel/preview ge
       c._flapMax = num('flapMax');
       c._interpolations = Math.trunc(num('interpolations'));
       c._interpolationDistance = num('interpolationDistance');
-      if (file === 'Ravensburger.jpt') {
+      if (file === 'Standard.jpt') {
         assert.equal(c._excess, 0.75);
         assert.equal(c._breadthMin, 0.6);
         assert.equal(c._breadthMax, 0.9);
@@ -1771,7 +1771,7 @@ test('TilePathMethod.deserializeXml parses built-in presets, round-trips all cla
   }
 
   // Parse real built-in .jpt preset files directly
-  for (const file of ['Ravensburger.jpt', 'Wentworth.jpt', 'Whimsies.jpt', 'Triangles.jpt']) {
+  for (const file of ['Standard.jpt', 'Woodcut.jpt', 'Whimsies.jpt', 'Triangles.jpt']) {
     const xml = readFileSync(resolve('public/styles', file), 'utf8');
     const parsed = TilePathMethod.deserializeXml(xml);
     assert.ok(parsed, `failed to parse built-in preset ${file}`);
@@ -1871,9 +1871,9 @@ test('Triangulate returns TypedArrays matching polygon area and builds wireframe
   assert.ok(wf16 instanceof Uint16Array);
   assert.equal(wf16.length, indices.length * 2);
   for (let t = 0; t < indices.length / 3; t++) {
-    const a = indices[t * 3];
-    const b = indices[t * 3 + 1];
-    const c = indices[t * 3 + 2];
+    const a: number = indices[t * 3];
+    const b: number = indices[t * 3 + 1];
+    const c: number = indices[t * 3 + 2];
     assert.deepEqual(Array.from(wf16.slice(t * 6, t * 6 + 6)), [a, b, b, c, c, a]);
   }
 

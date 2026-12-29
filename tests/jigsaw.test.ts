@@ -147,7 +147,7 @@ test('Jigsaw.moveToBox moves single and multi-selected groups and reports whethe
 
   // Box 2 -> box 0 releases it back to loose tiles
   assert.equal(jigsaw.moveToBox(g1, 0), true);
-  assert.equal(g1.box, null);
+  assert.equal(g1.box === null, true);
   assert.equal(jigsaw.getBoxCounts()[1], 0);
   assert.equal(jigsaw.getTileGroupsCount(), 4);
 
@@ -363,7 +363,7 @@ test('Jigsaw captureState and restoreState support undo/redo of moves, box trans
   // Undo step 2 (remove from box 2)
   const beforeBox = history.undo(jigsaw.captureState())!;
   jigsaw.restoreState(beforeBox);
-  assert.equal(rightTile.tileGroup.box, null);
+  assert.equal(rightTile.tileGroup.box === null, true);
   assert.equal(jigsaw.getBoxCounts()[1], 0);
   assert.equal(jigsaw.getTileGroupsCount(), 6);
 

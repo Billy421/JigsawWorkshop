@@ -89,11 +89,10 @@ Optional query parameters can be appended to the URL (and combined, e.g. `?cheat
 
 ---
 
-## Credits & Disclaimers
+## Credits
 
 - **Built-in sample image (`public/sample.jpg`):** *Autumnal Retreat in Old Quebec - A Canvas of Fading Reds and Vibrant Oranges* by **Wilfredo Rodríguez (Wilfredor)** via [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Autumnal_Retreat_in_Old_Quebec-_A_Canvas_of_Fading_Reds_and_Vibrant_Oranges.jpg), dedicated to the public domain under **CC0 1.0**.
 - **Runtime dependency:** [`earcut`](https://github.com/mapbox/earcut) (ISC License).
-- **Trademark disclaimer:** Some built-in `.jpt` cut-style presets use brand names purely to describe inspired piece-geometry characteristics. JigsawWeb is not affiliated with, sponsored by, or endorsed by any trademark owner.
 
 ---
 

@@ -60,7 +60,7 @@ function jigsawPortableSingleFilePlugin(): Plugin {
           .replace(/<\/script/gi, '<\\/script');
         licenseBanner = `/*!\n * Third-Party Licenses (bundled runtime dependencies)\n *\n * earcut (https://github.com/mapbox/earcut)\n${rawLicense
           .split(/\r?\n/)
-          .map((line) => (line ? ` * ${line}` : ' *'))
+          .map((line: string) => (line ? ` * ${line}` : ' *'))
           .join('\n')}\n */\n`;
       }
 

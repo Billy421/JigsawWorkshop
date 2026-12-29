@@ -165,14 +165,14 @@ export abstract class TilePathMethod {
   public static async loadBuiltInStyles(): Promise<void> {
     if (TilePathMethod._styles.length === 0) TilePathMethod.initDefaults();
     const styleFiles = [
-      'Ravensburger.jpt',
-      'Schmidt.jpt',
-      'Clementoni.jpt',
-      'Educa.jpt',
-      'Jumbo.jpt',
+      'Standard.jpt',
+      'Varied.jpt',
+      'Regular.jpt',
+      'Slender.jpt',
+      'Wavy.jpt',
       'Billy.jpt',
-      'Wentworth.jpt',
-      'Liberty.jpt',
+      'Woodcut.jpt',
+      'Ornate.jpt',
       'Whimsies.jpt',
       'Arrows.jpt',
       'Blocks.jpt',
@@ -688,7 +688,7 @@ function pathSelfIntersects(points: Point[]): boolean {
 
 /**
  * Woodcut / laser-cut style puzzle edge generator producing curled asymmetric tabs,
- * S-wave shoulders, and double opposing/crown earlets inspired by Wentworth & Liberty puzzles.
+ * S-wave shoulders, and double opposing/crown earlets inspired by traditional laser-cut wooden puzzles.
  */
 export class TilePathMethodWoodcut extends TilePathMethod {
   private static _inst: TilePathMethodWoodcut | null = null;

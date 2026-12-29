@@ -182,7 +182,7 @@ test('IndexedDbPuzzleRepository handles image dedupe, puzzle CRUD, sync save, an
 
     // 2. Save two puzzles referencing img1 and track lastOpenedPuzzleId
     const cutConfig = {
-      presetName: 'Ravensburger',
+      presetName: 'Standard',
       methodName: 'Classic',
       pathXml: '<Classic variance="0.3" excess="0.75" />',
     };

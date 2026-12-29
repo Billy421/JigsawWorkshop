@@ -1072,7 +1072,7 @@ test('PuzzleCutConfig captures, parses, sanitizes, formats, and describes Classi
   const classic = new TilePathMethodClassic();
   classic._excess = 0.75;
   classic._variance = 0.3;
-  const classicPreset = { name: 'RavensburgerTest', method: classic.clone() };
+  const classicPreset = { name: 'StandardTest', method: classic.clone() };
 
   const woodcut = new TilePathMethodWoodcut();
   woodcut._whimsies = true;
@@ -1086,15 +1086,15 @@ test('PuzzleCutConfig captures, parses, sanitizes, formats, and describes Classi
 
   // Classic exact preset match
   const classicCfg = capturePuzzleCutConfig(classic, 'rectangle', styles);
-  assert.equal(classicCfg.presetName, 'RavensburgerTest');
+  assert.equal(classicCfg.presetName, 'StandardTest');
   assert.equal(classicCfg.methodName, 'Classic');
   assert.equal(classicCfg.shapeId, undefined);
-  assert.equal(formatCutConfigSummary(classicCfg), 'RavensburgerTest');
+  assert.equal(formatCutConfigSummary(classicCfg), 'StandardTest');
   const classicParsed = parsePuzzleCutConfigMethod(classicCfg);
   assert.ok(classicParsed instanceof TilePathMethodClassic);
   assert.equal(classicParsed.equals(classic), true);
   const classicParams = describeCutConfigParameters(classicCfg);
-  assert.ok(classicParams.some((p) => p.label === 'Vorlage' && p.value === 'RavensburgerTest'));
+  assert.ok(classicParams.some((p) => p.label === 'Vorlage' && p.value === 'StandardTest'));
   assert.ok(classicParams.some((p) => p.label === 'Algorithmus' && p.value === 'Classic'));
   assert.ok(classicParams.some((p) => p.label === 'Nasengröße' && p.value === '75 %'));
   assert.ok(classicParams.some((p) => p.label === 'Kopfbreite'));
@@ -1133,7 +1133,7 @@ test('PuzzleCutConfig captures, parses, sanitizes, formats, and describes Classi
   try {
     (TilePathMethod as unknown as { _styles: typeof styles })._styles = styles;
     assert.equal(TilePathMethod.findStyleIndex(classic), 0);
-    assert.equal(TilePathMethod.findStyleName(classic), 'RavensburgerTest');
+    assert.equal(TilePathMethod.findStyleName(classic), 'StandardTest');
     assert.equal(TilePathMethod.findStyleIndex(woodcutSea, false), -1);
     assert.equal(TilePathMethod.findStyleIndex(woodcutSea, true), 1);
     assert.equal(TilePathMethod.findStyleName(woodcutSea, true), 'WhimsiesTest');
@@ -1163,7 +1163,7 @@ test('PuzzleBundle (.jgwz) round-trips optional cutConfig, omits legacy, and str
   const classic = new TilePathMethodClassic();
   classic._variance = 0.4;
   const cutConfig = {
-    presetName: 'Schmidt',
+    presetName: 'Varied',
     methodName: classic.name,
     pathXml: classic.serializeXml(),
   };
