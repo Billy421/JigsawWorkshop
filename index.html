@@ -54,6 +54,25 @@
               <span data-i18n="toolbar.reference">Vorlage</span>
             </button>
           </div>
+          <div class="btn-segment" role="group" data-i18n-aria-label="toolbar.viewHistoryAria" aria-label="Ansichtsverlauf">
+            <button id="btn-view-back" type="button" class="btn btn-history" data-i18n-title="toolbar.viewBackTitle" data-i18n-aria-label="toolbar.viewBack" title="Vorheriger Bildausschnitt (Strg+←)" aria-label="Vorheriger Bildausschnitt" disabled>
+              <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M12.5 8H3.75" />
+                <path d="M7.5 4.25 3.75 8l3.75 3.75" />
+              </svg>
+            </button>
+            <button id="btn-view-forward" type="button" class="btn btn-history" data-i18n-title="toolbar.viewForwardTitle" data-i18n-aria-label="toolbar.viewForward" title="Nächster Bildausschnitt (Strg+→)" aria-label="Nächster Bildausschnitt" disabled>
+              <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3.5 8h8.75" />
+                <path d="M8.5 4.25 12.25 8 8.5 11.75" />
+              </svg>
+            </button>
+            <button id="btn-view-mark" type="button" class="btn btn-history btn-view-mark" data-i18n-title="toolbar.viewMarkTitle" data-i18n-aria-label="toolbar.viewMark" title="Aktuellen Bildausschnitt im Verlauf merken (Strg+↓)" aria-label="Bildausschnitt merken" aria-pressed="false" disabled>
+              <svg class="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M4.5 2.75h7a.75.75 0 0 1 .75.75v9.75L8 10.5l-4.25 2.75V3.5a.75.75 0 0 1 .75-.75Z" />
+              </svg>
+            </button>
+          </div>
         </div>
 
         <div id="box-buttons" class="box-buttons toolbar-boxes"></div>

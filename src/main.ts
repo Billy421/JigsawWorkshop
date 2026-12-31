@@ -31,6 +31,16 @@ import { Sound } from './core/Sound';
 import { Tile } from './core/Tile';
 import { TileGroup } from './core/TileGroup';
 import { UndoHistory } from './core/UndoHistory';
+import {
+  ViewBookmark,
+  ViewHistory,
+  VIEW_TRANSITION_DURATION_MS,
+  applyViewBookmark,
+  areViewBookmarksNearlyEqual,
+  captureViewBookmark,
+  computeBoundsViewBookmark,
+  interpolateViewBookmark,
+} from './core/ViewHistory';
 import { fillBirchWoodBackground } from './core/ForegroundSegmenter';
 import { computeCropSourceRect, scaleNormalizedOutline } from './core/PuzzleShapes';
 import { hasUrlOption } from './core/UrlOptions';
@@ -127,6 +137,20 @@ class JigsawApp {
   private readonly wheelRotation = new WheelRotationAccumulator();
   private btnUndo = document.getElementById('btn-undo') as HTMLButtonElement;
   private btnRedo = document.getElementById('btn-redo') as HTMLButtonElement;
+
+  // View History state (in-memory only)
+  private readonly viewHistory = new ViewHistory(50);
+  private btnViewBack = document.getElementById('btn-view-back') as HTMLButtonElement;
+  private btnViewForward = document.getElementById('btn-view-forward') as HTMLButtonElement;
+  private btnViewMark = document.getElementById('btn-view-mark') as HTMLButtonElement;
+  private viewMarkPulseTimer: number | undefined;
+  private lastViewHistoryUiKey = '';
+  private viewTransition: {
+    from: ViewBookmark;
+    to: ViewBookmark;
+    startTime: number;
+    durationMs: number;
+  } | null = null;
 
   // Play timer & stats state
   private readonly playTimer = new PlayTimer();
@@ -397,6 +421,8 @@ class JigsawApp {
       this.replayModal.refreshLocale();
       this.lastBoxButtonsKey = '';
       this.adjustBoxButtons();
+      this.lastViewHistoryUiKey = '';
+      this.updateViewHistoryButtons();
       this.updateStatus();
       this.updateStatusTimer();
       void this.refreshEmptyRecentList();
@@ -605,13 +631,23 @@ class JigsawApp {
 
     document.getElementById('btn-view-all')!.addEventListener('click', () => {
       this.cancelCompletionCelebration(true);
-      this.viewAll();
-      this.draw();
+      this.viewAll(true, true);
     });
     document.getElementById('btn-view-1to1')!.addEventListener('click', () => {
       this.cancelCompletionCelebration(true);
-      this.view1To1();
-      this.draw();
+      this.view1To1(true, true);
+    });
+    this.btnViewBack.addEventListener('click', (e) => {
+      this.navigateViewBack();
+      (e.currentTarget as HTMLButtonElement).blur();
+    });
+    this.btnViewForward.addEventListener('click', (e) => {
+      this.navigateViewForward();
+      (e.currentTarget as HTMLButtonElement).blur();
+    });
+    this.btnViewMark.addEventListener('click', (e) => {
+      this.markCurrentView();
+      (e.currentTarget as HTMLButtonElement).blur();
     });
     document.getElementById('btn-reference')!.addEventListener('click', (e) => {
       this.referencePanel.toggle();
@@ -1439,7 +1475,8 @@ class JigsawApp {
       this.sessionCountedForCurrentPuzzle = false;
       this.unsavedPlayTimeMs = 0;
       this.playTimer.reset(false);
-      this.viewAll();
+      this.clearViewHistory();
+      this.viewAll(false, false);
       this.invalidateSceneCache();
       this.adjustBoxButtons();
       this.updateStatus();
@@ -1708,6 +1745,7 @@ class JigsawApp {
     this.unsavedPlayTimeMs = 0;
     this.playTimer.reset(true);
     this.clearUndoHistory();
+    this.clearViewHistory();
     this.jigsaw.onTileGroupsLeftChanged = () => {
       this.updateStatus();
       this.markDirty();
@@ -1722,8 +1760,9 @@ class JigsawApp {
     if (savedViewMatrix) {
       this.applyViewMatrixTuple(savedViewMatrix);
     } else {
-      this.viewAll();
+      this.viewAll(false, false);
     }
+    this.updateViewHistoryButtons();
     this.invalidateSceneCache();
     this.draw();
   }
@@ -1816,6 +1855,7 @@ class JigsawApp {
     for (const id of ['btn-view-all', 'btn-view-1to1', 'btn-reference', 'btn-hint', 'btn-edges', 'btn-unrotate']) {
       (document.getElementById(id) as HTMLButtonElement).disabled = !enabled;
     }
+    this.updateViewHistoryButtons();
   }
 
   private updateStatus(): void {
@@ -2004,8 +2044,7 @@ class JigsawApp {
           () => {
             if (this.jigsaw && this.jigsaw.getTileGroupsCount() > 0) {
               this.cancelCompletionCelebration(true);
-              this.viewTileGroups();
-              this.draw();
+              this.viewTileGroups(true, true);
             }
           },
           () => this.toggleDropTargetBox(0),
@@ -2042,8 +2081,7 @@ class JigsawApp {
           () => {
             if (this.jigsaw && this.jigsaw.getBoxCounts()[i] > 0) {
               this.cancelCompletionCelebration(true);
-              this.viewBox(boxId);
-              this.draw();
+              this.viewBox(boxId, true, true);
             }
           },
           () => this.toggleDropTargetBox(boxId),
@@ -2344,6 +2382,7 @@ class JigsawApp {
     this.boxPreviewPopover.hide();
     if (!this.jigsaw) return;
     this.cancelCompletionCelebration(true);
+    this.cancelViewTransition();
     this.recordPlayActivity();
     this.invalidateSceneCache();
     const posDev = this.getDevicePos(e);
@@ -2458,6 +2497,7 @@ class JigsawApp {
       const panDx = posDev.x - this.lastPosDevice.x;
       const panDy = posDev.y - this.lastPosDevice.y;
       if (panDx !== 0 || panDy !== 0) {
+        this.cancelViewTransition();
         this.viewMatrix.translate(panDx, panDy, 'append');
       }
       if (selected || selectedBox) {
@@ -2639,12 +2679,14 @@ class JigsawApp {
   }
 
   private zoomAtWorldPoint(posWorld: Point, scale: number): void {
+    this.cancelViewTransition();
     const curScale = Math.hypot(this.viewMatrix.m11, this.viewMatrix.m12) || 1;
     const targetScale = Math.max(0.02, Math.min(20, curScale * scale));
     const effectiveScale = targetScale / curScale;
     this.viewMatrix.translate(posWorld.x, posWorld.y);
     this.viewMatrix.scale(effectiveScale, effectiveScale);
     this.viewMatrix.translate(-posWorld.x, -posWorld.y);
+    this.updateViewHistoryButtons();
     this.draw();
   }
 
@@ -2742,6 +2784,21 @@ class JigsawApp {
         if (key === 'y' && !e.shiftKey) {
           e.preventDefault();
           this.performRedo();
+          return;
+        }
+        if (e.key === 'ArrowLeft' && !e.shiftKey) {
+          e.preventDefault();
+          this.navigateViewBack();
+          return;
+        }
+        if (e.key === 'ArrowRight' && !e.shiftKey) {
+          e.preventDefault();
+          this.navigateViewForward();
+          return;
+        }
+        if (e.key === 'ArrowDown' && !e.shiftKey) {
+          e.preventDefault();
+          this.markCurrentView();
           return;
         }
       }
@@ -2892,6 +2949,9 @@ class JigsawApp {
   }
 
   private moveAll(tdx: number, tdy: number, ctrlKey: boolean): void {
+    if (tdx !== 0 || tdy !== 0) {
+      this.cancelViewTransition();
+    }
     this.viewMatrix.translate(tdx, tdy, 'append');
     const mtdx = tdx / this.viewMatrix.m11;
     const mtdy = tdy / this.viewMatrix.m22;
@@ -2950,48 +3010,181 @@ class JigsawApp {
     this.autoScrollRafId = window.requestAnimationFrame((t) => this.onAutoScrollFrame(t));
   }
 
-  private viewAll(): void {
-    if (!this.jigsaw) return;
-    this.viewTransform(this.jigsaw.calculateBounds());
-  }
-
-  private viewTileGroups(): void {
-    if (!this.jigsaw) return;
-    this.viewTransform(this.jigsaw.calculateBoundsTileGroups());
-  }
-
-  private viewBox(boxId: number): void {
-    if (!this.jigsaw) return;
-    this.viewTransform(this.jigsaw.calculateBoundsBox(boxId));
-  }
-
-  private view1To1(): void {
-    const scaleX = 1 / this.viewMatrix.m11;
-    const scaleY = 1 / this.viewMatrix.m22;
+  private getViewportSize(): { width: number; height: number } {
+    if (this.canvasCssWidth > 0 && this.canvasCssHeight > 0) {
+      return { width: this.canvasCssWidth, height: this.canvasCssHeight };
+    }
     const rect = this.canvas.getBoundingClientRect();
-    const centerWorld = this.deviceToWorld({ x: rect.width / 2, y: rect.height / 2 });
-    this.viewMatrix.translate(centerWorld.x, centerWorld.y);
-    this.viewMatrix.scale(scaleX, scaleY);
-    this.viewMatrix.translate(-centerWorld.x, -centerWorld.y);
+    return { width: rect.width, height: rect.height };
   }
 
-  private viewTransform(bounds: Bounds | null): void {
-    if (!bounds || bounds.width <= 0 || bounds.height <= 0) return;
-    const margin = 20;
-    const rect = this.canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const availW = Math.max(1, rect.width - 2 * margin);
-    const availH = Math.max(1, rect.height - 2 * margin);
-    const sx = availW / bounds.width;
-    const sy = availH / bounds.height;
-    const s = Math.max(0.02, Math.min(sx, sy));
-    const offsetX = (rect.width - bounds.width * s) / 2;
-    const offsetY = (rect.height - bounds.height * s) / 2;
+  private captureCurrentView(): ViewBookmark | null {
+    const { width, height } = this.getViewportSize();
+    return captureViewBookmark(this.viewMatrix, width, height);
+  }
 
-    this.viewMatrix.reset();
-    this.viewMatrix.translate(offsetX, offsetY);
-    this.viewMatrix.scale(s, s);
-    this.viewMatrix.translate(-bounds.xMin, -bounds.yMin);
+  private getLogicalCurrentView(): ViewBookmark | null {
+    return this.viewTransition ? this.viewTransition.to : this.captureCurrentView();
+  }
+
+  private prefersReducedMotion(): boolean {
+    return (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+  }
+
+  private cancelViewTransition(): void {
+    this.viewTransition = null;
+  }
+
+  private clearViewHistory(): void {
+    this.cancelViewTransition();
+    this.viewHistory.clear();
+    if (this.viewMarkPulseTimer !== undefined) {
+      window.clearTimeout(this.viewMarkPulseTimer);
+      this.viewMarkPulseTimer = undefined;
+    }
+    this.btnViewMark.classList.remove('is-just-marked');
+    this.lastViewHistoryUiKey = '';
+    this.updateViewHistoryButtons();
+  }
+
+  private syncDraggedToPointer(): void {
+    if (!this.jigsaw || (!this.jigsaw.selected && !this.jigsaw.selectedBox)) return;
+    const clampedDev = this.clampToCanvas(this.lastPosDevice);
+    this.moveDraggedToWorld(this.deviceToWorld(clampedDev), 0, 0);
+  }
+
+  private startViewTransition(target: ViewBookmark, animate = true): void {
+    this.tdx = 0;
+    this.tdy = 0;
+    this.stopAutoScroll();
+    const { width, height } = this.getViewportSize();
+    const from = this.captureCurrentView();
+    if (!animate || !from || areViewBookmarksNearlyEqual(from, target) || this.prefersReducedMotion()) {
+      this.viewTransition = null;
+      applyViewBookmark(this.viewMatrix, target, width, height);
+      this.syncDraggedToPointer();
+      this.invalidateSceneCache();
+    } else {
+      this.viewTransition = {
+        from,
+        to: target,
+        startTime: performance.now(),
+        durationMs: VIEW_TRANSITION_DURATION_MS,
+      };
+      this.invalidateSceneCache();
+    }
+    this.updateViewHistoryButtons();
+    this.draw();
+  }
+
+  private jumpToViewBookmark(target: ViewBookmark | null, recordHistory: boolean, animate: boolean): void {
+    if (!target) return;
+    if (recordHistory) {
+      const before = this.getLogicalCurrentView();
+      if (before) this.viewHistory.recordJump(before, target);
+    }
+    this.startViewTransition(target, animate);
+  }
+
+  private navigateViewBack(): void {
+    if (!this.jigsaw || this.rightDown || this.middleDown) return;
+    if (this.leftDown && !this.jigsaw.selected && !this.jigsaw.selectedBox) return;
+    const current = this.getLogicalCurrentView();
+    if (!current) return;
+    const prev = this.viewHistory.back(current);
+    if (!prev) return;
+    this.cancelCompletionCelebration(true);
+    this.recordPlayActivity();
+    this.startViewTransition(prev, true);
+  }
+
+  private navigateViewForward(): void {
+    if (!this.jigsaw || this.rightDown || this.middleDown) return;
+    if (this.leftDown && !this.jigsaw.selected && !this.jigsaw.selectedBox) return;
+    const current = this.getLogicalCurrentView();
+    if (!current) return;
+    const next = this.viewHistory.forward(current);
+    if (!next) return;
+    this.cancelCompletionCelebration(true);
+    this.recordPlayActivity();
+    this.startViewTransition(next, true);
+  }
+
+  private markCurrentView(): void {
+    if (!this.jigsaw) return;
+    const current = this.getLogicalCurrentView();
+    if (!current) return;
+    this.recordPlayActivity();
+    this.viewHistory.mark(current);
+
+    if (this.viewMarkPulseTimer !== undefined) {
+      window.clearTimeout(this.viewMarkPulseTimer);
+      this.viewMarkPulseTimer = undefined;
+    }
+    this.btnViewMark.classList.remove('is-just-marked');
+    void this.btnViewMark.offsetWidth;
+    this.btnViewMark.classList.add('is-just-marked');
+    this.viewMarkPulseTimer = window.setTimeout(() => {
+      this.viewMarkPulseTimer = undefined;
+      this.btnViewMark.classList.remove('is-just-marked');
+    }, 360);
+
+    this.lastViewHistoryUiKey = '';
+    this.updateViewHistoryButtons();
+  }
+
+  private updateViewHistoryButtons(): void {
+    const hasPuzzle = Boolean(this.jigsaw);
+    const logicalCurrent = hasPuzzle ? this.getLogicalCurrentView() : null;
+    const canBack = hasPuzzle && this.viewHistory.canBack(logicalCurrent);
+    const canForward = hasPuzzle && this.viewHistory.canForward(logicalCurrent);
+    const isMarked = hasPuzzle && this.viewHistory.isCurrentMarked(logicalCurrent);
+    const key = `${hasPuzzle ? 1 : 0}|${canBack ? 1 : 0}|${canForward ? 1 : 0}|${isMarked ? 1 : 0}`;
+    if (key === this.lastViewHistoryUiKey) return;
+    this.lastViewHistoryUiKey = key;
+    this.btnViewBack.disabled = !canBack;
+    this.btnViewForward.disabled = !canForward;
+    this.btnViewMark.disabled = !hasPuzzle;
+    this.btnViewMark.setAttribute('aria-pressed', String(isMarked));
+    this.btnViewMark.title = isMarked
+      ? t('toolbar.viewMarkActiveTitle')
+      : t('toolbar.viewMarkTitle');
+  }
+
+  private viewAll(recordHistory = false, animate = false): void {
+    if (!this.jigsaw) return;
+    this.viewTransform(this.jigsaw.calculateBounds(), recordHistory, animate);
+  }
+
+  private viewTileGroups(recordHistory = false, animate = false): void {
+    if (!this.jigsaw) return;
+    this.viewTransform(this.jigsaw.calculateBoundsTileGroups(), recordHistory, animate);
+  }
+
+  private viewBox(boxId: number, recordHistory = false, animate = false): void {
+    if (!this.jigsaw) return;
+    this.viewTransform(this.jigsaw.calculateBoundsBox(boxId), recordHistory, animate);
+  }
+
+  private view1To1(recordHistory = false, animate = false): void {
+    const current = this.getLogicalCurrentView();
+    if (!current) return;
+    const target: ViewBookmark = {
+      centerX: current.centerX,
+      centerY: current.centerY,
+      scale: 1,
+    };
+    this.jumpToViewBookmark(target, recordHistory, animate);
+  }
+
+  private viewTransform(bounds: Bounds | null, recordHistory = false, animate = false): void {
+    const { width, height } = this.getViewportSize();
+    const target = computeBoundsViewBookmark(bounds, width, height, 20);
+    this.jumpToViewBookmark(target, recordHistory, animate);
   }
 
   private clearLiftAnimation(): void {
@@ -3015,6 +3208,7 @@ class JigsawApp {
     if (!this.jigsaw) return;
     const group = this.jigsaw.getSingleCompletedGroup();
     if (!group) return;
+    this.cancelViewTransition();
     Sound.complete(undefined, this.jigsaw.isWoodFinish ? 'wood' : 'cardboard');
     const reducedMotion =
       typeof window !== 'undefined' &&
@@ -3144,6 +3338,7 @@ class JigsawApp {
   private renderScene(): void {
     if (this.contextLost || this.gl.isContextLost()) return;
     this.adjustBoxButtons();
+    this.updateViewHistoryButtons();
     const gl = this.gl;
     const width = this.canvasCssWidth;
     const height = this.canvasCssHeight;
@@ -3151,9 +3346,26 @@ class JigsawApp {
 
     let liftAnimating = false;
     let celebrationAnimating = false;
+    let viewTransitionAnimating = false;
     let celebrationCutLineOpacity = 1.0;
     let celebrationSweep: LightSweepState | null = null;
     if (this.jigsaw && this.jigsawRenderer) {
+      if (this.viewTransition) {
+        const elapsed = performance.now() - this.viewTransition.startTime;
+        const rawT =
+          this.viewTransition.durationMs > 0
+            ? Math.min(1, Math.max(0, elapsed / this.viewTransition.durationMs))
+            : 1;
+        const current = interpolateViewBookmark(this.viewTransition.from, this.viewTransition.to, rawT);
+        applyViewBookmark(this.viewMatrix, current, width, height);
+        this.syncDraggedToPointer();
+        if (rawT < 1) {
+          viewTransitionAnimating = true;
+        } else {
+          this.viewTransition = null;
+          this.invalidateSceneCache();
+        }
+      }
       if (this.completionCelebration) {
         const res = this.completionCelebration.update(performance.now(), this.viewMatrix, width, height);
         celebrationCutLineOpacity = res.cutLineOpacity;
@@ -3220,6 +3432,7 @@ class JigsawApp {
         (liftedGroups.size > 0 || liftedBox !== null) &&
         !this.rightDown &&
         !isAutoScrolling &&
+        !this.viewTransition &&
         !this.completionCelebration &&
         celebrationCutLineOpacity >= 0.999 &&
         !celebrationSweep;
@@ -3305,7 +3518,7 @@ class JigsawApp {
       PrimitiveRenderer.drawRectangle(gl, screenMVP, c2, x - 1, y - 1, w + 2, h + 2);
     }
 
-    if (liftAnimating || celebrationAnimating) {
+    if (liftAnimating || celebrationAnimating || viewTransitionAnimating) {
       this.draw();
     }
   }

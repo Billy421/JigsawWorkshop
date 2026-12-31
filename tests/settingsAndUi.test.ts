@@ -73,6 +73,15 @@ import { PrimitiveRenderer, SHADOW_BUFFER_SCALE } from '../src/gl/PrimitiveRende
 import { JigsawRenderer } from '../src/gl/JigsawRenderer';
 import { RenderContext } from '../src/gl/RenderContext';
 import { Matrix2D, rgba } from '../src/core/types';
+import {
+  ViewBookmark,
+  ViewHistory,
+  applyViewBookmark,
+  areViewBookmarksNearlyEqual,
+  captureViewBookmark,
+  computeBoundsViewBookmark,
+  interpolateViewBookmark,
+} from '../src/core/ViewHistory';
 
 test('hasUrlOption parses boolean URL query flags accurately', () => {
   assert.equal(hasUrlOption('cheat', ''), false);
@@ -2800,5 +2809,138 @@ test('i18n locale detection, URL override, Settings persistence, and live switch
     Settings.instance.language = origSetting;
     setLocale(origLocale, { silent: true });
   }
+});
+
+test('ViewHistory bookmark capture, apply, bounds fit, equality, and interpolation', () => {
+  const m = new Matrix2D();
+  assert.equal(captureViewBookmark(m, 0, 600), null);
+  assert.equal(captureViewBookmark(m, 800, 0), null);
+
+  const original: ViewBookmark = { centerX: 420, centerY: -180, scale: 1.5 };
+  applyViewBookmark(m, original, 1000, 600);
+  const roundTripped = captureViewBookmark(m, 1000, 600);
+  assert.ok(roundTripped);
+  assert.ok(Math.abs(roundTripped.centerX - original.centerX) < 1e-6);
+  assert.ok(Math.abs(roundTripped.centerY - original.centerY) < 1e-6);
+  assert.ok(Math.abs(roundTripped.scale - original.scale) < 1e-6);
+
+  // Resized viewport keeps the same world center and zoom scale
+  applyViewBookmark(m, original, 1600, 900);
+  const resized = captureViewBookmark(m, 1600, 900);
+  assert.ok(resized);
+  assert.ok(Math.abs(resized.centerX - original.centerX) < 1e-6);
+  assert.ok(Math.abs(resized.centerY - original.centerY) < 1e-6);
+  assert.ok(Math.abs(resized.scale - original.scale) < 1e-6);
+
+  // computeBoundsViewBookmark centers bounds with margin
+  const bounds = new Bounds(100, 200, 500, 400);
+  const fit = computeBoundsViewBookmark(bounds, 840, 440, 20);
+  assert.ok(fit);
+  assert.equal(fit.centerX, 300);
+  assert.equal(fit.centerY, 300);
+  assert.ok(Math.abs(fit.scale - 2) < 1e-6);
+  assert.equal(computeBoundsViewBookmark(null, 800, 600), null);
+  assert.equal(computeBoundsViewBookmark(new Bounds(10, 10, 10, 50), 800, 600), null);
+
+  // areViewBookmarksNearlyEqual thresholds
+  const base: ViewBookmark = { centerX: 0, centerY: 0, scale: 1 };
+  assert.equal(areViewBookmarksNearlyEqual(base, { centerX: 5, centerY: 5, scale: 1.005 }), true);
+  assert.equal(areViewBookmarksNearlyEqual(base, { centerX: 10, centerY: 0, scale: 1 }), false);
+  assert.equal(areViewBookmarksNearlyEqual(base, { centerX: 0, centerY: 0, scale: 1.02 }), false);
+
+  // interpolateViewBookmark endpoints, ease-out, and monotonic zoom
+  const target: ViewBookmark = { centerX: 400, centerY: 200, scale: 4 };
+  assert.deepEqual(interpolateViewBookmark(base, target, 0), base);
+  assert.deepEqual(interpolateViewBookmark(base, target, 1), target);
+  assert.deepEqual(interpolateViewBookmark(base, target, -0.5), base);
+  assert.deepEqual(interpolateViewBookmark(base, target, 1.5), target);
+
+  const mid1 = interpolateViewBookmark(base, target, 0.25);
+  const mid2 = interpolateViewBookmark(base, target, 0.5);
+  const mid3 = interpolateViewBookmark(base, target, 0.75);
+  assert.ok(mid1.scale > base.scale && mid2.scale > mid1.scale && mid3.scale > mid2.scale && target.scale > mid3.scale);
+  assert.ok(mid2.scale < (base.scale + target.scale) * 0.5 || mid2.centerX > base.centerX);
+  assert.ok(mid1.centerX > base.centerX && mid2.centerX > mid1.centerX && mid3.centerX > mid2.centerX);
+  assert.ok(mid1.centerY > base.centerY && mid2.centerY > mid1.centerY && mid3.centerY > mid2.centerY);
+
+  // Ease-out: constant-scale transition covers > 50% in first half
+  const panOnlyTarget: ViewBookmark = { centerX: 100, centerY: 0, scale: 1 };
+  const panMid = interpolateViewBookmark(base, panOnlyTarget, 0.5);
+  assert.ok(panMid.centerX > 50);
+});
+
+test('ViewHistory handles automatic jumps, marks, deduplication, and back/forward navigation', () => {
+  const viewA: ViewBookmark = { centerX: 0, centerY: 0, scale: 1 };
+  const viewB: ViewBookmark = { centerX: 400, centerY: 100, scale: 0.5 };
+  const viewC: ViewBookmark = { centerX: -250, centerY: 300, scale: 2 };
+  const viewPanned: ViewBookmark = { centerX: 120, centerY: 60, scale: 1 };
+
+  const history = new ViewHistory(3);
+  assert.equal(history.canBack(viewA), false);
+  assert.equal(history.canForward(viewA), false);
+  assert.equal(history.back(viewA), null);
+
+  // Jump A -> B records A
+  assert.equal(history.recordJump(viewA, viewB), true);
+  assert.equal(history.backCount, 1);
+  assert.equal(history.canBack(viewB), true);
+
+  // Back from B returns A and puts B on forward stack
+  assert.deepEqual(history.back(viewB), viewA);
+  assert.equal(history.backCount, 0);
+  assert.equal(history.forwardCount, 1);
+  assert.equal(history.canForward(viewA), true);
+
+  // No-op jump does NOT clear forward stack
+  assert.equal(history.recordJump(viewA, { centerX: 2, centerY: 1, scale: 1.002 }), false);
+  assert.equal(history.forwardCount, 1);
+
+  // Panning between back and forward preserves forward stack and records panned spot on back
+  assert.deepEqual(history.forward(viewPanned), viewB);
+  assert.equal(history.forwardCount, 0);
+  assert.deepEqual(history.back(viewB), viewPanned);
+
+  // Mark edge case: lone marked entry equal to current keeps canBack false and does not delete mark
+  history.clear();
+  assert.equal(history.mark(viewA), true);
+  assert.equal(history.mark({ centerX: 1, centerY: 1, scale: 1.001 }), false);
+  assert.equal(history.backCount, 1);
+  assert.equal(history.isCurrentMarked(viewA), true);
+  assert.equal(history.canBack(viewA), false);
+  assert.equal(history.back(viewA), null);
+  assert.equal(history.backCount, 1, 'calling back on lone marked view must keep the mark intact');
+
+  // Once user pans away from the marked view, Back becomes available and returns to the mark
+  assert.equal(history.canBack(viewPanned), true);
+  assert.deepEqual(history.back(viewPanned), viewA);
+  assert.deepEqual(history.forward(viewA), viewPanned);
+
+  // Mark while standing on top of an older entry: Back skips redundant top and returns older entry
+  history.clear();
+  history.recordJump(viewA, viewB);
+  assert.equal(history.mark(viewB), true);
+  assert.equal(history.backCount, 2);
+  assert.equal(history.canBack(viewB), true);
+  assert.deepEqual(history.back(viewB), viewA);
+  assert.deepEqual(history.forward(viewA), viewB);
+
+  // Max entries trimming
+  history.clear();
+  const v1: ViewBookmark = { centerX: 0, centerY: 0, scale: 1 };
+  const v2: ViewBookmark = { centerX: 100, centerY: 0, scale: 1 };
+  const v3: ViewBookmark = { centerX: 200, centerY: 0, scale: 1 };
+  const v4: ViewBookmark = { centerX: 300, centerY: 0, scale: 1 };
+  const v5: ViewBookmark = { centerX: 400, centerY: 0, scale: 1 };
+  history.recordJump(v1, v2);
+  history.recordJump(v2, v3);
+  history.recordJump(v3, v4);
+  history.recordJump(v4, v5);
+  assert.equal(history.backCount, 3);
+  assert.deepEqual(history.back(v5), v4);
+  assert.deepEqual(history.back(v4), v3);
+  assert.deepEqual(history.back(v3), v2);
+  assert.equal(history.back(v2), null);
+  // Suppress unused warning check via using viewC
+  assert.equal(history.mark(viewC), true);
 });
 

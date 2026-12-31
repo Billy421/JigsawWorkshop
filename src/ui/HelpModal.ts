@@ -69,7 +69,7 @@ export const HELP_SECTIONS_DE: readonly HelpSection[] = [
     icon: '🖱️',
     title: 'Maus & Tastatur',
     subtitle: 'Alle Gesten, Ansichtsfunktionen und Tastenkürzel',
-    keywords: ['maus', 'tastatur', 'kürzel', 'shortcut', 'zoom', 'drehen', 'verschieben', 'auswahl', 'shift', 'strg', 'alt', 'scroll', 'trackpad', 'touchpad', 'mauspad', 'pinch', 'pfeiltasten', 'vorlage', 'referenzbild', 'leertaste', 'darstellung', 'stanzkanten', 'schatten', 'kontaktschatten', 'greifen', 'boxen', 'klickton', 'lautstärke', 'sound', 'ton', 'stumm', 'rückgängig', 'wiederholen', 'undo', 'redo', 'verlauf'],
+    keywords: ['maus', 'tastatur', 'kürzel', 'shortcut', 'zoom', 'drehen', 'verschieben', 'auswahl', 'shift', 'strg', 'alt', 'scroll', 'trackpad', 'touchpad', 'mauspad', 'pinch', 'pfeiltasten', 'vorlage', 'referenzbild', 'leertaste', 'darstellung', 'stanzkanten', 'schatten', 'kontaktschatten', 'greifen', 'boxen', 'klickton', 'lautstärke', 'sound', 'ton', 'stumm', 'rückgängig', 'wiederholen', 'undo', 'redo', 'verlauf', 'bildausschnitt', 'ansichtsverlauf', 'merken', 'zurück', 'vor'],
     blocks: [
       {
         heading: 'Maussteuerung',
@@ -145,6 +145,21 @@ export const HELP_SECTIONS_DE: readonly HelpSection[] = [
             details: 'Stellt einen rückgängig gemachten Schritt wieder her (alternativ: Strg + Umschalt + Z).',
           },
           {
+            keys: ['Strg', '←'],
+            action: 'Vorheriger Bildausschnitt',
+            details: 'Springt sanft zum vorherigen Bildausschnitt im Ansichtsverlauf. Sprünge über „Alles“, „1:1“ und Sortierboxen werden automatisch aufgezeichnet – ein mit der Maus gehaltenes Teil oder eine Box kann dabei direkt mitgenommen werden.',
+          },
+          {
+            keys: ['Strg', '→'],
+            action: 'Nächster Bildausschnitt',
+            details: 'Wechselt im Ansichtsverlauf wieder sanft nach vorn (funktioniert ebenfalls mit gehaltenem Teil oder gehaltener Box).',
+          },
+          {
+            keys: ['Strg', '↓'],
+            action: 'Bildausschnitt merken',
+            details: 'Speichert die aktuelle Kameraposition explizit im Ansichtsverlauf, z. B. bevor du frei verschiebst oder zoomst.',
+          },
+          {
             keys: ['Strg', 'S'],
             action: 'Sofort speichern',
             details: 'Speichert den aktuellen Spielstand sofort lokal im Browser.',
@@ -188,6 +203,7 @@ export const HELP_SECTIONS_DE: readonly HelpSection[] = [
           'Rückgängig / Wiederholen: Über die beiden Pfeil-Buttons links in der Werkzeugleiste (oder Strg+Z / Strg+Y) kannst du bis zu 1000 Schritte – inklusive Verschieben, Drehen, Einrasten und Sortieren in Boxen – rückgängig machen und wiederherstellen.',
           'Alles: Passt den Zoom so an, dass alle freien Teile und belegten Boxen vollständig sichtbar sind.',
           '1:1: Setzt den Zoom exakt auf die Originalgröße (100 %) rund um die Bildschirmmitte.',
+          'Ansichtsverlauf (Vorheriger Bildausschnitt / Nächster Bildausschnitt / Bildausschnitt merken): Die drei Buttons neben „Vorlage“ (oder Strg+←, Strg+→, Strg+↓) wechseln sanft zwischen bis zu 50 gespeicherten Bildausschnitten der aktuellen Sitzung. Sprünge über „Alles“, „1:1“ und die Box-Buttons werden automatisch erfasst; mit dem Lesezeichen-Symbol merkst du dir eine Position vor manuellem Verschieben. Ein mit der Maus gehaltenes Teil oder eine Box fährt beim Zurück-/Vorspringen einfach mit.',
           'Vorlage: Blendet ein frei verschieb- und skalierbares Vorlagebild (Schachteldeckel) auf der Spielfläche ein – inklusive Zoom per Mausrad oder Doppelklick und Ausschnitt-Kontur bei Holzschnitt-Formen (auch über die Leertaste). Beim Skalieren bleibt das Seitenverhältnis standardmäßig erhalten und lässt sich über den Button in der Titelleiste der Vorlage umschalten.',
           'Darstellung: Öffnet das schwebende Darstellungsfenster für Puzzleteile & Effekte (plastische Stanzkanten, sichtbare Schnittkanten/Teiledicke, Kontaktschatten liegender Teile, Schatten beim Greifen (angehobene Teile & Boxen), Lift-Animation beim Anheben/Absetzen), Tisch & Sortierboxen (farbige Sortierbox-Flächen, Box-Namen auf Spielfläche, Tischbeleuchtung/Vignette, Auto-Kontrast bei neuen Puzzles, „Sortierboxen & Farben…“ und „Standard“ zum Zurücksetzen) sowie Sprache (sofortiges Umschalten zwischen Deutsch und English).',
           'Unterlage: Öffnet die Auswahl für Tischoberflächen (Filz-Varianten, Schneidematte, Schieferstein, Holz, Kork, Leinen, Travertin, Aquarellpapier oder Einfarbig mit Farbwähler) sowie den Button „Auto-Kontrast für aktuelles Bild“. Die gewählte Unterlage wird zusammen mit jedem Puzzle gespeichert.',
@@ -425,7 +441,7 @@ export const HELP_SECTIONS_EN: readonly HelpSection[] = [
     icon: '🖱️',
     title: 'Mouse & Keyboard',
     subtitle: 'All gestures, view controls, and keyboard shortcuts',
-    keywords: ['mouse', 'keyboard', 'shortcut', 'zoom', 'rotate', 'pan', 'select', 'shift', 'ctrl', 'alt', 'scroll', 'trackpad', 'touchpad', 'pinch', 'arrows', 'reference', 'space', 'display', 'language', 'bevels', 'shadows', 'sound', 'click', 'volume', 'mute', 'undo', 'redo', 'history'],
+    keywords: ['mouse', 'keyboard', 'shortcut', 'zoom', 'rotate', 'pan', 'select', 'shift', 'ctrl', 'alt', 'scroll', 'trackpad', 'touchpad', 'pinch', 'arrows', 'reference', 'space', 'display', 'language', 'bevels', 'shadows', 'sound', 'click', 'volume', 'mute', 'undo', 'redo', 'history', 'view history', 'bookmark', 'previous view', 'next view'],
     blocks: [
       {
         heading: 'Mouse controls',
@@ -501,6 +517,21 @@ export const HELP_SECTIONS_EN: readonly HelpSection[] = [
             details: 'Redoes an undone action (also Ctrl + Shift + Z).',
           },
           {
+            keys: ['Ctrl', '←'],
+            action: 'Previous view',
+            details: 'Smoothly glides back to the previous view in history. Jumps via “All”, “1:1”, and sorting boxes are recorded automatically — a held piece or box stays under your cursor while jumping.',
+          },
+          {
+            keys: ['Ctrl', '→'],
+            action: 'Next view',
+            details: 'Smoothly glides forward in the view history (also works while holding a piece or box).',
+          },
+          {
+            keys: ['Ctrl', '↓'],
+            action: 'Bookmark view',
+            details: 'Explicitly saves the current camera position into the view history before free panning or zooming.',
+          },
+          {
             keys: ['Ctrl', 'S'],
             action: 'Save now',
             details: 'Immediately saves your current progress locally in your browser.',
@@ -544,6 +575,7 @@ export const HELP_SECTIONS_EN: readonly HelpSection[] = [
           'Undo / Redo: Up to 1,000 steps including moves, rotations, snaps, and box transfers (also Ctrl+Z / Ctrl+Y).',
           'All: Fits the camera so all free pieces and filled sorting boxes are visible.',
           '1:1: Resets zoom to exact original size (100%) centered on the viewport.',
+          'View history (Previous view / Next view / Bookmark view): The three buttons next to “Reference” (or Ctrl+←, Ctrl+→, Ctrl+↓) smoothly glide between up to 50 views in the current session. Jumps via “All”, “1:1”, and box buttons are recorded automatically; use the bookmark button to save a position before free panning. Any piece or box held with the mouse moves along with you when jumping back or forward.',
           'Reference: Shows a draggable, resizable, zoomable reference image (box lid) clipped to woodcut outer shapes (Space). Aspect ratio lock can be toggled in its header.',
           'Display: Opens the popover for pieces & effects (3D die-cut bevels, visible cut edges, contact shadows, lifted shadows, lift animation), table & sorting boxes (sorting box fills, box names on board, vignette, auto-contrast, “Sorting boxes & colors…”, reset), and Language (switch live between Deutsch and English).',
           'Surface: Choose table surfaces (felt variants, cutting mat, slate, wood, cork, linen, travertine, watercolor paper, or custom solid color) plus “Auto-contrast for current image”. Saved per puzzle.',

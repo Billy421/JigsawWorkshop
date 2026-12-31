@@ -317,6 +317,38 @@ html, body, #app {
   color: #b7d2ff;
 }
 
+.btn-segment .btn-view-mark[aria-pressed="true"] {
+  background: rgba(76, 139, 245, 0.22);
+  color: #ffffff;
+}
+
+.btn-segment .btn-view-mark[aria-pressed="true"] .btn-icon {
+  color: #b7d2ff;
+}
+
+.btn-segment .btn-view-mark[aria-pressed="true"] .btn-icon path {
+  fill: rgba(138, 180, 248, 0.35);
+}
+
+@keyframes viewMarkPulse {
+  0% {
+    transform: scale(1);
+    color: #8ab4f8;
+  }
+  45% {
+    transform: scale(1.24);
+    color: #d4e4ff;
+  }
+  100% {
+    transform: scale(1);
+    color: #b7d2ff;
+  }
+}
+
+.btn-view-mark.is-just-marked .btn-icon {
+  animation: viewMarkPulse 0.32s ease-out;
+}
+
 .box-buttons {
   display: flex;
   flex-wrap: wrap;
