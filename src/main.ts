@@ -329,6 +329,7 @@ class JigsawApp {
     });
     this.referencePanel = new ReferenceImagePanel({
       getJigsaw: () => this.jigsaw,
+      getFullImageBlob: () => this.currentStoredImage?.blob ?? null,
     });
 
     this.newPuzzleModal = new NewPuzzleModal(
@@ -436,6 +437,7 @@ class JigsawApp {
     this.clearLiftAnimation();
     this.disposeSceneCache();
     this.cancelCompletionCelebration(false);
+    this.referencePanel.releaseFullImage();
     this.jigsawRenderer?.dispose();
     this.jigsaw?.dispose();
     if (!this.gl.isContextLost()) {
@@ -494,6 +496,7 @@ class JigsawApp {
     this.clearLiftAnimation();
     this.disposeSceneCache();
     this.cancelCompletionCelebration(false);
+    this.referencePanel.releaseFullImage();
     this.jigsawRenderer?.dispose();
     this.jigsaw?.dispose();
     PrimitiveRenderer.resetContext();
@@ -536,6 +539,7 @@ class JigsawApp {
         this.draw();
       }).catch(() => {});
     }
+    this.referencePanel.refresh();
     this.draw();
   }
 

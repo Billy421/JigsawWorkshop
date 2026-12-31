@@ -59,8 +59,11 @@ import { computeAnchoredPopoverPosition } from '../src/ui/PopoverPosition';
 import {
   clampReferencePanelRect,
   computeInitialReferencePanelRect,
+  computeReferenceDrawRect,
   computeReferenceImageTransform,
   computeResizedReferencePanelRect,
+  getReferenceImageDimensions,
+  shouldLoadFullReferenceImage,
 } from '../src/ui/ReferenceImagePanel';
 import { Box } from '../src/core/Box';
 import { Tile } from '../src/core/Tile';
@@ -1720,6 +1723,66 @@ test('ReferenceImagePanel geometry helpers compute aspect-aware rect, clamp boun
   const rFree = computeResizedReferencePanelRect(start, 120, 10, 1600, 800, 1280, 720, false, headerH, 12);
   assert.equal(rFree.width, 432);
   assert.equal(rFree.height, 204);
+});
+
+test('ReferenceImagePanel full-resolution helpers detect downscaled previews and clip draw rects accurately', () => {
+  // Prefer naturalWidth/naturalHeight when available (HTMLImageElement), otherwise width/height (Canvas/ImageBitmap)
+  assert.deepEqual(
+    getReferenceImageDimensions({ naturalWidth: 4000, naturalHeight: 3000, width: 400, height: 300 } as HTMLImageElement),
+    { width: 4000, height: 3000 }
+  );
+  assert.deepEqual(
+    getReferenceImageDimensions({ width: 1024, height: 768 } as HTMLCanvasElement),
+    { width: 1024, height: 768 }
+  );
+
+  // Detect downscaled preview vs already full-res source
+  assert.equal(shouldLoadFullReferenceImage(4000, 3000, null), true);
+  assert.equal(
+    shouldLoadFullReferenceImage(4000, 3000, { width: 1024, height: 768 } as HTMLCanvasElement),
+    true
+  );
+  assert.equal(
+    shouldLoadFullReferenceImage(4000, 3000, { width: 4000, height: 3000 } as HTMLCanvasElement),
+    false
+  );
+  assert.equal(
+    shouldLoadFullReferenceImage(800, 600, { naturalWidth: 800, naturalHeight: 600, width: 200, height: 150 } as HTMLImageElement),
+    false
+  );
+  assert.equal(shouldLoadFullReferenceImage(0, 0, null), false);
+
+  // At 100% zoom, full source image is drawn inside padding
+  const tfFit = computeReferenceImageTransform(4000, 3000, 760, 570, 1, 0, 0, 6);
+  const drawFit = computeReferenceDrawRect(4000, 3000, 760, 570, tfFit, 1);
+  assert.ok(drawFit);
+  assert.equal(drawFit.sx, 0);
+  assert.equal(drawFit.sy, 0);
+  assert.ok(Math.abs(drawFit.sw - 4000) < 1e-9);
+  assert.ok(Math.abs(drawFit.sh - 3000) < 1e-9);
+
+  // At 600% zoom on a large panel, only ~1/6 of source image is sampled with exact scale parity
+  const tfZoom = computeReferenceImageTransform(4000, 3000, 760, 570, 6, 0, 0, 6);
+  const drawZoom = computeReferenceDrawRect(4000, 3000, 760, 570, tfZoom, 1);
+  assert.ok(drawZoom);
+  assert.ok(drawZoom.sx >= 0 && drawZoom.sy >= 0);
+  assert.ok(drawZoom.sx + drawZoom.sw <= 4000 + 1e-9);
+  assert.ok(drawZoom.sy + drawZoom.sh <= 3000 + 1e-9);
+  assert.ok(Math.abs(drawZoom.sw / 4000 - 1 / 6) < 0.02);
+  assert.ok(Math.abs(drawZoom.sw / drawZoom.dw - 4000 / tfZoom.dw) < 1e-9);
+  assert.ok(Math.abs(drawZoom.sh / drawZoom.dh - 3000 / tfZoom.dh) < 1e-9);
+
+  // Extreme corner pan stays strictly inside [0, srcWidth] x [0, srcHeight]
+  const tfCorner = computeReferenceImageTransform(4000, 3000, 760, 570, 6, 99999, -99999, 6);
+  const drawCorner = computeReferenceDrawRect(4000, 3000, 760, 570, tfCorner, 1);
+  assert.ok(drawCorner);
+  assert.ok(drawCorner.sx >= 0 && drawCorner.sx <= 1e-6);
+  assert.ok(drawCorner.sy + drawCorner.sh >= 3000 - 1e-6);
+  assert.ok(drawCorner.sy + drawCorner.sh <= 3000);
+
+  // Zero-sized inputs safely return null
+  assert.equal(computeReferenceDrawRect(0, 3000, 760, 570, tfFit), null);
+  assert.equal(computeReferenceDrawRect(4000, 3000, 0, 570, tfFit), null);
 });
 
 test('WheelInput normalizes wheel modes, smooths trackpad zoom/pinch, and accumulates rotation', () => {

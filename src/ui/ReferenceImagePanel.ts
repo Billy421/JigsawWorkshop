@@ -1,6 +1,20 @@
-import { Jigsaw } from '../core/Jigsaw';
+import { Jigsaw, PuzzleImageSource } from '../core/Jigsaw';
 import { computeWheelZoomScale } from '../core/WheelInput';
 import { t } from '../i18n';
+import { blobToImage } from '../storage/ImageUtils';
+
+export type ReferenceImageSource = PuzzleImageSource | ImageBitmap;
+
+export interface ReferenceDrawRect {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+  dx: number;
+  dy: number;
+  dw: number;
+  dh: number;
+}
 
 export interface ReferencePanelRect {
   x: number;
@@ -197,8 +211,75 @@ export function computeResizedReferencePanelRect(
   );
 }
 
+export function getReferenceImageDimensions(source: ReferenceImageSource): { width: number; height: number } {
+  const width = ('naturalWidth' in source && source.naturalWidth) || source.width;
+  const height = ('naturalHeight' in source && source.naturalHeight) || source.height;
+  return { width, height };
+}
+
+export function shouldLoadFullReferenceImage(
+  imageWidth: number,
+  imageHeight: number,
+  currentSource: ReferenceImageSource | null
+): boolean {
+  if (imageWidth <= 0 || imageHeight <= 0) return false;
+  if (!currentSource) return true;
+  const dims = getReferenceImageDimensions(currentSource);
+  return dims.width < imageWidth || dims.height < imageHeight;
+}
+
+export function computeReferenceDrawRect(
+  srcWidth: number,
+  srcHeight: number,
+  canvasWidth: number,
+  canvasHeight: number,
+  tf: Pick<ReferenceImageTransform, 'ox' | 'oy' | 'dw' | 'dh'>,
+  overscan = 1
+): ReferenceDrawRect | null {
+  if (srcWidth <= 0 || srcHeight <= 0 || canvasWidth <= 0 || canvasHeight <= 0 || tf.dw <= 0 || tf.dh <= 0) {
+    return null;
+  }
+
+  const pad = Math.max(0, overscan);
+  const dx = Math.max(-pad, tf.ox);
+  const dy = Math.max(-pad, tf.oy);
+  const dRight = Math.min(canvasWidth + pad, tf.ox + tf.dw);
+  const dBottom = Math.min(canvasHeight + pad, tf.oy + tf.dh);
+  const dw = dRight - dx;
+  const dh = dBottom - dy;
+  if (dw <= 0 || dh <= 0) return null;
+
+  const scaleX = srcWidth / tf.dw;
+  const scaleY = srcHeight / tf.dh;
+  const sx = Math.max(0, Math.min(srcWidth, (dx - tf.ox) * scaleX));
+  const sy = Math.max(0, Math.min(srcHeight, (dy - tf.oy) * scaleY));
+  const sw = Math.max(0, Math.min(srcWidth - sx, dw * scaleX));
+  const sh = Math.max(0, Math.min(srcHeight - sy, dh * scaleY));
+  if (sw <= 0 || sh <= 0) return null;
+
+  return { sx, sy, sw, sh, dx, dy, dw, dh };
+}
+
+function closeIfImageBitmap(source: ReferenceImageSource | null): void {
+  if (source && typeof ImageBitmap !== 'undefined' && source instanceof ImageBitmap) {
+    source.close();
+  }
+}
+
+async function decodeReferenceImage(blob: Blob): Promise<ReferenceImageSource> {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      return await createImageBitmap(blob);
+    } catch {
+      // Fallback to HTMLImageElement decoding
+    }
+  }
+  return blobToImage(blob);
+}
+
 export interface ReferenceImagePanelCallbacks {
   getJigsaw: () => Jigsaw | null;
+  getFullImageBlob?: () => Blob | null;
 }
 
 type InteractionMode = 'move' | 'pan' | 'resize' | null;
@@ -228,6 +309,10 @@ export class ReferenceImagePanel {
   private startRect: ReferencePanelRect = { x: 0, y: 0, width: 292, height: 220 };
   private startPanX = 0;
   private startPanY = 0;
+  private fullImage: ReferenceImageSource | null = null;
+  private fullImageJigsaw: Jigsaw | null = null;
+  private loadingJigsaw: Jigsaw | null = null;
+  private loadToken = 0;
 
   constructor(private readonly callbacks: ReferenceImagePanelCallbacks) {
     this.syncAspectUI();
@@ -267,13 +352,71 @@ export class ReferenceImagePanel {
     this.applyRect();
     this.panel.classList.remove('hidden');
     this.btnToggle.setAttribute('aria-pressed', 'true');
+    this.ensureFullImageLoaded(jigsaw);
     this.render();
   }
 
   public close(): void {
     this.endInteraction();
+    this.releaseFullImage();
+    this.canvas.width = 0;
+    this.canvas.height = 0;
     this.panel.classList.add('hidden');
     this.btnToggle.setAttribute('aria-pressed', 'false');
+  }
+
+  public releaseFullImage(): void {
+    this.loadToken++;
+    this.loadingJigsaw = null;
+    this.fullImageJigsaw = null;
+    closeIfImageBitmap(this.fullImage);
+    this.fullImage = null;
+  }
+
+  public refresh(): void {
+    if (!this.isOpen()) return;
+    const jigsaw = this.callbacks.getJigsaw();
+    if (!jigsaw) return;
+    this.ensureFullImageLoaded(jigsaw);
+    this.render();
+  }
+
+  private getRenderImage(jigsaw: Jigsaw): ReferenceImageSource | null {
+    if (this.fullImage && this.fullImageJigsaw === jigsaw) {
+      return this.fullImage;
+    }
+    return jigsaw.image ?? jigsaw.getPreviewImage();
+  }
+
+  private ensureFullImageLoaded(jigsaw: Jigsaw): void {
+    if (!this.isOpen()) return;
+    if (this.fullImage && this.fullImageJigsaw === jigsaw) return;
+    if (this.loadingJigsaw === jigsaw) return;
+    if (!shouldLoadFullReferenceImage(jigsaw.imageWidth, jigsaw.imageHeight, this.getRenderImage(jigsaw))) {
+      return;
+    }
+    const blob = this.callbacks.getFullImageBlob?.() ?? null;
+    if (!blob) return;
+
+    const token = ++this.loadToken;
+    this.loadingJigsaw = jigsaw;
+    void decodeReferenceImage(blob)
+      .then((decoded) => {
+        if (token !== this.loadToken || !this.isOpen() || this.callbacks.getJigsaw() !== jigsaw) {
+          closeIfImageBitmap(decoded);
+          return;
+        }
+        closeIfImageBitmap(this.fullImage);
+        this.fullImage = decoded;
+        this.fullImageJigsaw = jigsaw;
+        this.loadingJigsaw = null;
+        this.render();
+      })
+      .catch(() => {
+        if (token === this.loadToken) {
+          this.loadingJigsaw = null;
+        }
+      });
   }
 
   public toggle(): void {
@@ -282,6 +425,7 @@ export class ReferenceImagePanel {
   }
 
   public onPuzzleChanged(hasPuzzle: boolean): void {
+    this.releaseFullImage();
     this.zoom = 1;
     this.panX = 0;
     this.panY = 0;
@@ -299,6 +443,7 @@ export class ReferenceImagePanel {
         const { width: cw, height: ch } = this.getContainerSize();
         this.rect = computeInitialReferencePanelRect(jigsaw.imageWidth, jigsaw.imageHeight, cw, ch);
         this.applyRect();
+        this.ensureFullImageLoaded(jigsaw);
       }
       this.render();
     }
@@ -557,7 +702,7 @@ export class ReferenceImagePanel {
 
     const cssW = Math.max(1, this.canvasWrap.clientWidth);
     const cssH = Math.max(1, this.canvasWrap.clientHeight);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 3));
     const targetW = Math.max(1, Math.round(cssW * dpr));
     const targetH = Math.max(1, Math.round(cssH * dpr));
     if (this.canvas.width !== targetW) this.canvas.width = targetW;
@@ -570,14 +715,23 @@ export class ReferenceImagePanel {
     ctx.fillStyle = '#14171d';
     ctx.fillRect(0, 0, cssW, cssH);
 
-    const img = jigsaw.getPreviewImage();
-    if (!img) return;
+    const img = this.getRenderImage(jigsaw);
+    this.ensureFullImageLoaded(jigsaw);
+    if (!img) {
+      this.syncZoomUI();
+      return;
+    }
 
     const fullW = Math.max(1, jigsaw.imageWidth);
     const fullH = Math.max(1, jigsaw.imageHeight);
     const tf = computeReferenceImageTransform(fullW, fullH, cssW, cssH, this.zoom, this.panX, this.panY);
     this.panX = tf.panX;
     this.panY = tf.panY;
+
+    const { width: srcW, height: srcH } = getReferenceImageDimensions(img);
+    const drawRect = computeReferenceDrawRect(srcW, srcH, cssW, cssH, tf);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
 
     const outline = jigsaw.outline;
     if (outline && outline.length >= 3) {
@@ -590,16 +744,40 @@ export class ReferenceImagePanel {
         ctx.lineTo(tf.ox + outline[i].x * sx, tf.oy + outline[i].y * sy);
       }
       ctx.closePath();
-      ctx.save();
-      ctx.clip();
-      ctx.drawImage(img, tf.ox, tf.oy, tf.dw, tf.dh);
-      ctx.restore();
+      if (drawRect) {
+        ctx.save();
+        ctx.clip();
+        ctx.drawImage(
+          img,
+          drawRect.sx,
+          drawRect.sy,
+          drawRect.sw,
+          drawRect.sh,
+          drawRect.dx,
+          drawRect.dy,
+          drawRect.dw,
+          drawRect.dh
+        );
+        ctx.restore();
+      }
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.restore();
     } else {
-      ctx.drawImage(img, tf.ox, tf.oy, tf.dw, tf.dh);
+      if (drawRect) {
+        ctx.drawImage(
+          img,
+          drawRect.sx,
+          drawRect.sy,
+          drawRect.sw,
+          drawRect.sh,
+          drawRect.dx,
+          drawRect.dy,
+          drawRect.dw,
+          drawRect.dh
+        );
+      }
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
       ctx.lineWidth = 1;
       ctx.strokeRect(tf.ox + 0.5, tf.oy + 0.5, Math.max(0, tf.dw - 1), Math.max(0, tf.dh - 1));
