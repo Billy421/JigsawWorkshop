@@ -10,7 +10,7 @@ import {
   triangulatePolygonIndexed,
   triangulateVertices,
 } from '../core/Triangulate';
-import { Point, rgba } from '../core/types';
+import { rgba } from '../core/types';
 import { BackgroundRenderer } from './BackgroundRenderer';
 import { PrimitiveRenderer } from './PrimitiveRenderer';
 import { RenderContext } from './RenderContext';
@@ -20,6 +20,51 @@ export interface GroupDepthSlot {
   readonly depth: number;
   readonly rimDepth: number;
   readonly rimSpan: number;
+}
+
+export interface LiftTransformParams {
+  readonly pivotX: number;
+  readonly pivotY: number;
+  readonly scale: number;
+  readonly shiftX: number;
+  readonly shiftY: number;
+}
+
+/**
+ * Computes the visual lift transform for lifted tile group(s) or a lifted sorting box.
+ * Always pivots around the geometric bounds center so the lift animation is identical
+ * regardless of where the user clicked/grabbed, and caps diagonal scale growth at
+ * `2 * |shiftXPx|` so no edge moves rightward/downward into the drop shadow.
+ */
+export function computeLiftTransform(
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+  viewScale: number,
+  liftFactor: number,
+  kind: 'group' | 'box' = 'group'
+): LiftTransformParams {
+  const safeViewScale = Math.max(viewScale, 1e-4);
+  const f = Math.max(0, Math.min(1, liftFactor));
+  const cx = (minX + maxX) * 0.5;
+  const cy = (minY + maxY) * 0.5;
+  if (f <= 0) {
+    return { pivotX: cx, pivotY: cy, scale: 1, shiftX: 0, shiftY: 0 };
+  }
+  const maxExtraScale = kind === 'box' ? 0.028 : 0.032;
+  const shiftXPx = kind === 'box' ? -2.0 : -1.5;
+  const shiftYPx = kind === 'box' ? -3.5 : -2.5;
+  const maxDiagGrowPx = Math.abs(shiftXPx) * 2;
+  const diagPx = Math.hypot(maxX - minX, maxY - minY) * safeViewScale;
+  const extraScale = Math.min(maxExtraScale, maxDiagGrowPx / Math.max(diagPx, 1)) * f;
+  return {
+    pivotX: cx,
+    pivotY: cy,
+    scale: 1 + extraScale,
+    shiftX: (shiftXPx * f) / safeViewScale,
+    shiftY: (shiftYPx * f) / safeViewScale,
+  };
 }
 
 /**
@@ -531,7 +576,6 @@ export class JigsawRenderer {
     drawConnections: boolean,
     liftedGroups: Set<TileGroup>,
     liftFactor = 1,
-    liftPivot: Point | null = null,
     liftedBox: Box | null = null,
     showBoxBackground = true
   ): void {
@@ -547,14 +591,9 @@ export class JigsawRenderer {
       let boxLiftedContext = context;
       if (Settings.instance.liftAnimation && f > 0.001) {
         const b = liftedBox.calculateBounds();
-        const viewScale = Math.max(Math.hypot(context.view[0], context.view[1]), 1e-4);
-        const diagPx = Math.hypot(b.width, b.height) * viewScale;
-        const extraScale = Math.min(0.028, 14 / Math.max(diagPx, 1)) * f;
-        const shiftX = (-2.0 * f) / viewScale;
-        const shiftY = (-3.5 * f) / viewScale;
-        const px = liftPivot ? liftPivot.x : (b.xMin + b.xMax) * 0.5;
-        const py = liftPivot ? liftPivot.y : (b.yMin + b.yMax) * 0.5;
-        boxLiftedContext = context.withLiftTransform(px, py, 1 + extraScale, shiftX, shiftY);
+        const viewScale = Math.hypot(context.view[0], context.view[1]);
+        const t = computeLiftTransform(b.xMin, b.yMin, b.xMax, b.yMax, viewScale, f, 'box');
+        boxLiftedContext = context.withLiftTransform(t.pivotX, t.pivotY, t.scale, t.shiftX, t.shiftY);
       }
 
       const drawBoxLiftedShadow = showBoxBackground && Settings.instance.liftedShadows;
@@ -618,15 +657,9 @@ export class JigsawRenderer {
           }
         }
         if (Number.isFinite(minX)) {
-          const viewScale = Math.max(Math.hypot(context.view[0], context.view[1]), 1e-4);
-          const diagPx = Math.hypot(maxX - minX, maxY - minY) * viewScale;
-          const extraScale = Math.min(0.032, 12 / Math.max(diagPx, 1)) * f;
-          const liftScale = 1 + extraScale;
-          const shiftX = (-1.5 * f) / viewScale;
-          const shiftY = (-2.5 * f) / viewScale;
-          const px = liftPivot ? liftPivot.x : (minX + maxX) * 0.5;
-          const py = liftPivot ? liftPivot.y : (minY + maxY) * 0.5;
-          liftedContext = context.withLiftTransform(px, py, liftScale, shiftX, shiftY);
+          const viewScale = Math.hypot(context.view[0], context.view[1]);
+          const t = computeLiftTransform(minX, minY, maxX, maxY, viewScale, f, 'group');
+          liftedContext = context.withLiftTransform(t.pivotX, t.pivotY, t.scale, t.shiftX, t.shiftY);
         }
       }
 

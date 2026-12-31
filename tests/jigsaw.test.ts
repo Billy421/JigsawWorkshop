@@ -12,7 +12,7 @@ import { Tile, type TileEdge } from '../src/core/Tile';
 import { UndoHistory } from '../src/core/UndoHistory';
 import type { TileGroup } from '../src/core/TileGroup';
 import { TilePathMethod, TilePathMethodWoodcut } from '../src/core/TilePathMethod';
-import { computeGroupDepthSlot, JigsawRenderer } from '../src/gl/JigsawRenderer';
+import { computeGroupDepthSlot, computeLiftTransform, JigsawRenderer } from '../src/gl/JigsawRenderer';
 import { calculateProgress } from '../src/storage/ImageUtils';
 
 test('Jigsaw.peekPictureName reads v1 and v0 .jgw headers and handles corrupt buffers', () => {
@@ -406,6 +406,77 @@ test('computeGroupDepthSlot keeps all tile faces and cut-edge rims inside WebGL 
         `total=${totalGroups}, gi=${gi} overlaps previous group depth`
       );
       prevSlot = slot;
+    }
+  }
+});
+
+test('computeLiftTransform centers pivot, returns identity at 0, and keeps all corners lifted away from drop shadow', () => {
+  const zero = computeLiftTransform(100, 200, 900, 600, 1, 0, 'group');
+  assert.equal(zero.pivotX, 500);
+  assert.equal(zero.pivotY, 400);
+  assert.equal(zero.scale, 1);
+  assert.equal(zero.shiftX, 0);
+  assert.equal(zero.shiftY, 0);
+
+  const smallTile = computeLiftTransform(10, 20, 70, 80, 1, 1, 'group');
+  assert.equal(smallTile.pivotX, 40);
+  assert.equal(smallTile.pivotY, 50);
+  assert.ok(Math.abs(smallTile.scale - 1.032) < 1e-9, `expected small tile scale 1.032, got ${smallTile.scale}`);
+  assert.ok(Math.abs(smallTile.shiftX - -1.5) < 1e-9);
+  assert.ok(Math.abs(smallTile.shiftY - -2.5) < 1e-9);
+
+  const cornerDispPx = (
+    x: number,
+    y: number,
+    viewScale: number,
+    t: ReturnType<typeof computeLiftTransform>
+  ) => ({
+    dxPx: (x - t.pivotX) * viewScale * (t.scale - 1) + t.shiftX * viewScale,
+    dyPx: (y - t.pivotY) * viewScale * (t.scale - 1) + t.shiftY * viewScale,
+  });
+
+  for (const [minX, minY, maxX, maxY] of [
+    [0, 0, 800, 400],
+    [120, 50, 1120, 130],
+  ] as const) {
+    for (const viewScale of [1, 0.5]) {
+      const t = computeLiftTransform(minX, minY, maxX, maxY, viewScale, 1, 'group');
+      assert.equal(t.pivotX, (minX + maxX) * 0.5);
+      assert.equal(t.pivotY, (minY + maxY) * 0.5);
+
+      const left = cornerDispPx(minX, t.pivotY, viewScale, t);
+      const right = cornerDispPx(maxX, t.pivotY, viewScale, t);
+      assert.ok(Math.abs((left.dxPx + right.dxPx) * 0.5 - -1.5) < 1e-9);
+      assert.ok(Math.abs((left.dyPx + right.dyPx) * 0.5 - -2.5) < 1e-9);
+
+      for (const x of [minX, maxX]) {
+        for (const y of [minY, maxY]) {
+          const d = cornerDispPx(x, y, viewScale, t);
+          assert.ok(d.dxPx <= 1e-9, `group corner (${x},${y}) at scale=${viewScale} moved right: ${d.dxPx}`);
+          assert.ok(d.dyPx <= -1.0 + 1e-9, `group corner (${x},${y}) at scale=${viewScale} moved down too far: ${d.dyPx}`);
+        }
+      }
+    }
+  }
+
+  for (const viewScale of [1, 0.5]) {
+    const minX = -50;
+    const minY = -40;
+    const maxX = 950;
+    const maxY = 560;
+    const t = computeLiftTransform(minX, minY, maxX, maxY, viewScale, 1, 'box');
+    assert.equal(t.pivotX, 450);
+    assert.equal(t.pivotY, 260);
+    const center = cornerDispPx(t.pivotX, t.pivotY, viewScale, t);
+    assert.ok(Math.abs(center.dxPx - -2.0) < 1e-9);
+    assert.ok(Math.abs(center.dyPx - -3.5) < 1e-9);
+
+    for (const x of [minX, maxX]) {
+      for (const y of [minY, maxY]) {
+        const d = cornerDispPx(x, y, viewScale, t);
+        assert.ok(d.dxPx <= 1e-9, `box corner (${x},${y}) at scale=${viewScale} moved right: ${d.dxPx}`);
+        assert.ok(d.dyPx <= -1.5 + 1e-9, `box corner (${x},${y}) at scale=${viewScale} moved down too far: ${d.dyPx}`);
+      }
     }
   }
 });

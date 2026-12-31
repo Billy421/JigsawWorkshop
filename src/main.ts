@@ -170,7 +170,6 @@ class JigsawApp {
   private liftStartValue = 0;
   private liftTargetValue = 0;
   private liftCurrentValue = 0;
-  private liftPivotWorld: Point | null = null;
   private completionCelebration: CompletionCelebration | null = null;
 
   // Frame scheduling (coalesces multiple input events into one draw per display frame)
@@ -2368,12 +2367,12 @@ class JigsawApp {
         const before = this.jigsaw.captureState();
         this.jigsaw.select(posWorld);
         if (this.jigsaw.selected) {
-          this.startLiftUp(posWorld);
+          this.startLiftUp();
         } else {
           this.jigsaw.unselectAll();
           this.jigsaw.selectBox(posWorld);
           if (this.jigsaw.selectedBox) {
-            this.startLiftUp(posWorld);
+            this.startLiftUp();
           } else {
             this.clearLiftAnimation();
           }
@@ -2474,7 +2473,6 @@ class JigsawApp {
         const dx = targetWorld.x - lastWorld.x;
         const dy = targetWorld.y - lastWorld.y;
         this.moveDraggedToWorld(targetWorld, dx, dy);
-        this.liftPivotWorld = { ...targetWorld };
         this.lastPosDevice = posDev;
         this.draw();
         return;
@@ -2502,7 +2500,6 @@ class JigsawApp {
     const dx = targetWorld.x - lastWorld.x;
     const dy = targetWorld.y - lastWorld.y;
     this.moveDraggedToWorld(targetWorld, dx, dy);
-    this.liftPivotWorld = { ...targetWorld };
 
     this.lastPosDevice = posDev;
     this.draw();
@@ -2999,7 +2996,6 @@ class JigsawApp {
     this.liftStartValue = 0;
     this.liftTargetValue = 0;
     this.liftCurrentValue = 0;
-    this.liftPivotWorld = null;
   }
 
   private cancelCompletionCelebration(markDirtyIfMutated = false): void {
@@ -3042,7 +3038,7 @@ class JigsawApp {
     this.draw();
   }
 
-  private startLiftUp(pivot: Point): void {
+  private startLiftUp(): void {
     if (!Settings.instance.liftAnimation) {
       this.clearLiftAnimation();
       return;
@@ -3052,7 +3048,6 @@ class JigsawApp {
     this.liftStartTime = performance.now();
     this.liftStartValue = this.liftCurrentValue;
     this.liftTargetValue = 1;
-    this.liftPivotWorld = { ...pivot };
   }
 
   private startSettleDown(groups: readonly TileGroup[]): void {
@@ -3207,7 +3202,6 @@ class JigsawApp {
             this.settlingGroups.clear();
             this.settlingBox = null;
             this.liftCurrentValue = 0;
-            this.liftPivotWorld = null;
             liftedGroups = rawLifted;
             liftedBox = rawLiftedBox;
             this.invalidateSceneCache();
@@ -3259,7 +3253,6 @@ class JigsawApp {
           this.showConnections,
           liftedGroups,
           this.liftCurrentValue,
-          this.liftPivotWorld,
           liftedBox,
           this.showBoxBackground
         );
@@ -3282,7 +3275,6 @@ class JigsawApp {
           this.showConnections,
           liftedGroups,
           this.liftCurrentValue,
-          this.liftPivotWorld,
           liftedBox,
           this.showBoxBackground
         );
