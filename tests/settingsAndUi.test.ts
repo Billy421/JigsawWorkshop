@@ -201,13 +201,19 @@ test('Settings cutEdgeThickness defaults to true and can be toggled', () => {
   }
 });
 
-function createFakeAudioContext(initialState: 'running' | 'suspended' = 'running') {
+type FakeAudioContextState = 'running' | 'suspended' | 'interrupted' | 'closed';
+
+function createFakeAudioContext(initialState: FakeAudioContextState = 'running') {
   const peakGains: number[] = [];
+  const startTimes: number[] = [];
   let oscStarts = 0;
   let noiseStarts = 0;
   let resumeCalls = 0;
+  let closeCalls = 0;
   const oscTypes: string[] = [];
   let resolveResume: (() => void) | null = null;
+  let rejectResume: ((err?: unknown) => void) | null = null;
+  const listeners = new Map<string, Set<() => void>>();
 
   const makeAudioParam = (trackPeak = false) => ({
     setValueAtTime: (v: number) => {
@@ -219,19 +225,47 @@ function createFakeAudioContext(initialState: 'running' | 'suspended' = 'running
     exponentialRampToValueAtTime: () => {},
   });
 
+  const emitStateChange = () => {
+    const set = listeners.get('statechange');
+    if (set) {
+      for (const fn of set) fn();
+    }
+  };
+
   const ctx = {
-    state: initialState,
+    state: initialState as string,
     currentTime: 0,
     sampleRate: 44100,
     destination: {},
+    addEventListener: (event: string, listener: () => void) => {
+      let set = listeners.get(event);
+      if (!set) {
+        set = new Set();
+        listeners.set(event, set);
+      }
+      set.add(listener);
+    },
+    removeEventListener: (event: string, listener: () => void) => {
+      listeners.get(event)?.delete(listener);
+    },
     resume: () => {
       resumeCalls++;
-      return new Promise<void>((resolve) => {
+      return new Promise<void>((resolve, reject) => {
         resolveResume = () => {
           ctx.state = 'running';
+          emitStateChange();
           resolve();
         };
+        rejectResume = (err?: unknown) => {
+          reject(err ?? new Error('resume failed'));
+        };
       });
+    },
+    close: () => {
+      closeCalls++;
+      ctx.state = 'closed';
+      emitStateChange();
+      return Promise.resolve();
     },
     createBuffer: (_channels: number, length: number) => ({
       getChannelData: () => new Float32Array(length),
@@ -239,7 +273,10 @@ function createFakeAudioContext(initialState: 'running' | 'suspended' = 'running
     createBufferSource: () => ({
       buffer: null as unknown,
       connect: () => {},
-      start: () => { noiseStarts++; },
+      start: (when?: number) => {
+        noiseStarts++;
+        startTimes.push(when ?? ctx.currentTime);
+      },
       stop: () => {},
     }),
     createBiquadFilter: () => ({
@@ -253,9 +290,10 @@ function createFakeAudioContext(initialState: 'running' | 'suspended' = 'running
         type: 'triangle',
         frequency: makeAudioParam(false),
         connect: () => {},
-        start: () => {
+        start: (when?: number) => {
           oscStarts++;
           oscTypes.push(osc.type);
+          startTimes.push(when ?? ctx.currentTime);
         },
         stop: () => {},
       };
@@ -270,11 +308,15 @@ function createFakeAudioContext(initialState: 'running' | 'suspended' = 'running
   return {
     ctx,
     get peakGains() { return peakGains; },
+    get startTimes() { return startTimes; },
     get oscStarts() { return oscStarts; },
     get oscTypes() { return oscTypes; },
     get noiseStarts() { return noiseStarts; },
     get resumeCalls() { return resumeCalls; },
+    get closeCalls() { return closeCalls; },
     resolveResume: () => resolveResume?.(),
+    rejectResume: (err?: unknown) => rejectResume?.(err),
+    emitStateChange,
   };
 }
 
@@ -405,6 +447,326 @@ test('Sound.click resumes a suspended AudioContext before playing and Sound.unlo
     s.clickVolume = origVol;
     s.clickMuted = origMuted;
   }
+});
+
+interface SoundTestInternals {
+  _ctx: unknown;
+  _trackedCtx: unknown;
+  _noiseBuffer: unknown;
+  _noiseBufferCtx: unknown;
+  _silentBuffer: unknown;
+  _silentBufferCtx: unknown;
+  _listenersAttached: boolean;
+  _contextStale: boolean;
+  _needsWakeCheck: boolean;
+  _lastRunningWallMs: number;
+  _lastRunningAudioTime: number;
+  _lastRecoveryStartWallMs: number;
+  _lastRecoveryCompleteWallMs: number;
+  _lastRecreateWallMs: number;
+  _lastAudioActivityWallMs: number;
+  _lastPrimeWallMs: number;
+  _lastGestureWallMs: number;
+  _pendingResume: unknown;
+  _livenessTimer: ReturnType<typeof setTimeout> | null;
+  _now: () => number;
+  _resumeTimeoutMs: number;
+  _livenessProbeDelayMs: number;
+  onDeviceChange: () => void;
+  onWakeEvent: () => void;
+}
+
+function withSoundTestHarness(run: (si: SoundTestInternals, setFakeWindow: (ctor: unknown) => void) => void | Promise<void>) {
+  const s = Settings.instance;
+  const origVol = s.clickVolume;
+  const origMuted = s.clickMuted;
+  const si = Sound as unknown as SoundTestInternals;
+  const snap = {
+    _ctx: si._ctx,
+    _trackedCtx: si._trackedCtx,
+    _noiseBuffer: si._noiseBuffer,
+    _noiseBufferCtx: si._noiseBufferCtx,
+    _silentBuffer: si._silentBuffer,
+    _silentBufferCtx: si._silentBufferCtx,
+    _listenersAttached: si._listenersAttached,
+    _contextStale: si._contextStale,
+    _needsWakeCheck: si._needsWakeCheck,
+    _lastRunningWallMs: si._lastRunningWallMs,
+    _lastRunningAudioTime: si._lastRunningAudioTime,
+    _lastRecoveryStartWallMs: si._lastRecoveryStartWallMs,
+    _lastRecoveryCompleteWallMs: si._lastRecoveryCompleteWallMs,
+    _lastRecreateWallMs: si._lastRecreateWallMs,
+    _lastAudioActivityWallMs: si._lastAudioActivityWallMs,
+    _lastPrimeWallMs: si._lastPrimeWallMs,
+    _lastGestureWallMs: si._lastGestureWallMs,
+    _pendingResume: si._pendingResume,
+    _livenessTimer: si._livenessTimer,
+    _now: si._now,
+    _resumeTimeoutMs: si._resumeTimeoutMs,
+    _livenessProbeDelayMs: si._livenessProbeDelayMs,
+  };
+  const g = globalThis as unknown as { window?: unknown };
+  const hadWindow = 'window' in g;
+  const origWindow = g.window;
+
+  const resetTracking = () => {
+    if (si._livenessTimer !== null) {
+      clearTimeout(si._livenessTimer);
+      si._livenessTimer = null;
+    }
+    si._trackedCtx = null;
+    si._noiseBuffer = null;
+    si._noiseBufferCtx = null;
+    si._silentBuffer = null;
+    si._silentBufferCtx = null;
+    si._contextStale = false;
+    si._needsWakeCheck = false;
+    si._lastRunningWallMs = 0;
+    si._lastRunningAudioTime = 0;
+    si._lastRecoveryStartWallMs = 0;
+    si._lastRecoveryCompleteWallMs = 0;
+    si._lastRecreateWallMs = 0;
+    si._lastAudioActivityWallMs = 0;
+    si._lastPrimeWallMs = 0;
+    si._lastGestureWallMs = 0;
+    si._pendingResume = null;
+  };
+
+  resetTracking();
+  s.clickVolume = 0.5;
+  s.clickMuted = false;
+
+  const setFakeWindow = (ctor: unknown) => {
+    g.window = {
+      AudioContext: ctor,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+      setInterval: globalThis.setInterval.bind(globalThis),
+      clearInterval: globalThis.clearInterval.bind(globalThis),
+    };
+  };
+
+  const restore = () => {
+    if (si._livenessTimer !== null) {
+      clearTimeout(si._livenessTimer);
+      si._livenessTimer = null;
+    }
+    Object.assign(si, snap);
+    if (hadWindow) {
+      g.window = origWindow;
+    } else {
+      delete g.window;
+    }
+    s.clickVolume = origVol;
+    s.clickMuted = origMuted;
+  };
+
+  try {
+    const result = run(si, setFakeWindow);
+    if (result && typeof (result as Promise<void>).finally === 'function') {
+      return result.finally(restore);
+    }
+    restore();
+  } catch (err) {
+    restore();
+    throw err;
+  }
+}
+
+test('Sound recovers from interrupted AudioContext and schedules post-recovery lead-in', async () => {
+  await withSoundTestHarness(async (si) => {
+    let nowMs = 10_000;
+    si._now = () => nowMs;
+
+    const fake = createFakeAudioContext('interrupted');
+    si._ctx = fake.ctx;
+
+    Sound.click();
+    assert.equal(fake.resumeCalls, 1);
+    assert.equal(fake.oscStarts, 0);
+
+    fake.resolveResume();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    assert.equal(fake.noiseStarts, 1);
+    assert.equal(fake.oscStarts, 2);
+    assert.ok(fake.startTimes[0] > fake.ctx.currentTime, 'expected post-recovery lead-in delay');
+  });
+});
+
+test('Sound recreates a closed AudioContext on Sound.click()', () => {
+  withSoundTestHarness((si, setFakeWindow) => {
+    let nowMs = 10_000;
+    si._now = () => nowMs;
+
+    const fresh = createFakeAudioContext('running');
+    setFakeWindow(function () { return fresh.ctx; });
+
+    const closed = createFakeAudioContext('closed');
+    si._ctx = closed.ctx;
+
+    Sound.click();
+    assert.equal(closed.closeCalls, 1);
+    assert.equal(si._ctx, fresh.ctx);
+    assert.equal(fresh.noiseStarts, 1);
+    assert.equal(fresh.oscStarts, 2);
+    assert.ok(fresh.startTimes[0] > 0, 'expected lead-in after recreation');
+  });
+});
+
+test('Sound detects standby clock drift on a running context and recreates it', () => {
+  withSoundTestHarness((si, setFakeWindow) => {
+    let nowMs = 10_000;
+    si._now = () => nowMs;
+
+    const fresh = createFakeAudioContext('running');
+    setFakeWindow(function () { return fresh.ctx; });
+
+    const stale = createFakeAudioContext('running');
+    stale.ctx.currentTime = 1.0;
+    si._ctx = stale.ctx;
+
+    // First click establishes running baseline
+    Sound.click();
+    assert.equal(stale.oscStarts, 2);
+    assert.equal(stale.closeCalls, 0);
+
+    // Simulate 10 seconds of wall clock passing while audio clock only advanced 0.1s (standby)
+    nowMs += 10_000;
+    stale.ctx.currentTime = 1.1;
+
+    Sound.click();
+    assert.equal(stale.closeCalls, 1);
+    assert.equal(si._ctx, fresh.ctx);
+    assert.equal(fresh.noiseStarts, 1);
+    assert.equal(fresh.oscStarts, 2);
+  });
+});
+
+test('Sound detects a frozen running AudioContext and recreates it', () => {
+  withSoundTestHarness((si, setFakeWindow) => {
+    let nowMs = 10_000;
+    si._now = () => nowMs;
+
+    const fresh = createFakeAudioContext('running');
+    setFakeWindow(function () { return fresh.ctx; });
+
+    const frozen = createFakeAudioContext('running');
+    frozen.ctx.currentTime = 5.0;
+    si._ctx = frozen.ctx;
+
+    // Establish baseline
+    Sound.click();
+    assert.equal(frozen.oscStarts, 2);
+    assert.equal(frozen.closeCalls, 0);
+
+    // Advance wall clock by 500ms while currentTime stays completely frozen
+    nowMs += 500;
+    Sound.click();
+    assert.equal(frozen.closeCalls, 1);
+    assert.equal(si._ctx, fresh.ctx);
+    assert.equal(fresh.noiseStarts, 1);
+    assert.equal(fresh.oscStarts, 2);
+  });
+});
+
+test('Sound recreates AudioContext when resume() rejects or hangs past timeout', async () => {
+  // Case 1: resume() rejects
+  await withSoundTestHarness(async (si, setFakeWindow) => {
+    let nowMs = 10_000;
+    si._now = () => nowMs;
+
+    const fresh = createFakeAudioContext('running');
+    setFakeWindow(function () { return fresh.ctx; });
+
+    const broken = createFakeAudioContext('suspended');
+    si._ctx = broken.ctx;
+
+    Sound.click();
+    assert.equal(broken.resumeCalls, 1);
+
+    broken.rejectResume(new Error('device gone'));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    assert.equal(broken.closeCalls, 1);
+    assert.equal(si._ctx, fresh.ctx);
+    assert.equal(fresh.noiseStarts, 1);
+    assert.equal(fresh.oscStarts, 2);
+  });
+
+  // Case 2: resume() hangs past _resumeTimeoutMs
+  await withSoundTestHarness(async (si, setFakeWindow) => {
+    let nowMs = 20_000;
+    si._now = () => nowMs;
+    si._resumeTimeoutMs = 25;
+
+    const fresh = createFakeAudioContext('running');
+    setFakeWindow(function () { return fresh.ctx; });
+
+    const hung = createFakeAudioContext('suspended');
+    si._ctx = hung.ctx;
+
+    Sound.click();
+    assert.equal(hung.resumeCalls, 1);
+
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    assert.equal(hung.closeCalls, 1);
+    assert.equal(si._ctx, fresh.ctx);
+    assert.equal(fresh.noiseStarts, 1);
+    assert.equal(fresh.oscStarts, 2);
+  });
+});
+
+test('Sound marks context stale on devicechange or failed wake liveness probe and recreates on next unlock/click', async () => {
+  // devicechange
+  withSoundTestHarness((si, setFakeWindow) => {
+    let nowMs = 10_000;
+    si._now = () => nowMs;
+
+    const fresh = createFakeAudioContext('running');
+    setFakeWindow(function () { return fresh.ctx; });
+
+    const old = createFakeAudioContext('running');
+    si._ctx = old.ctx;
+    Sound.click();
+    assert.equal(old.closeCalls, 0);
+
+    si.onDeviceChange();
+    Sound.unlock();
+
+    assert.equal(old.closeCalls, 1);
+    assert.equal(si._ctx, fresh.ctx);
+    assert.ok(fresh.noiseStarts >= 1, 'expected silent prime buffer on unlock after recreate');
+  });
+
+  // wake liveness probe failure
+  await withSoundTestHarness(async (si, setFakeWindow) => {
+    let nowMs = 10_000;
+    si._now = () => nowMs;
+    si._livenessProbeDelayMs = 20;
+
+    const fresh = createFakeAudioContext('running');
+    setFakeWindow(function () { return fresh.ctx; });
+
+    const stalled = createFakeAudioContext('running');
+    stalled.ctx.currentTime = 2.0;
+    si._ctx = stalled.ctx;
+    Sound.click();
+
+    // Wake event triggers liveness probe; currentTime does not advance
+    si.onWakeEvent();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    Sound.click();
+    assert.equal(stalled.closeCalls, 1);
+    assert.equal(si._ctx, fresh.ctx);
+    assert.equal(fresh.oscStarts, 2);
+  });
 });
 
 test('DropTargetCursor builds a valid SVG cursor with box color, label, and contrast text', () => {
