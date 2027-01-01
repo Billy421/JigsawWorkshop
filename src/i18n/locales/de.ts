@@ -27,6 +27,24 @@ export const de = {
   'common.empty': 'Leer',
   'common.emptyLower': 'leer',
 
+  // Loading overlay
+  'loading.opening': 'Puzzle wird geöffnet…',
+  'loading.creating': 'Neues Puzzle wird erstellt…',
+  'loading.importing': 'Puzzle wird importiert…',
+  'loading.replaying': 'Puzzle wird neu gemischt…',
+  'loading.stage.storage': 'Spielstand & Bild werden geladen…',
+  'loading.stage.image': 'Bild wird vorbereitet…',
+  'loading.stage.unpack': 'Archiv wird entpackt…',
+  'loading.stage.generate': 'Puzzleteile werden erzeugt…',
+  'loading.stage.generateCount': 'Puzzleteile werden erzeugt… ({done} / {total})',
+  'loading.stage.tiles': 'Puzzleteile werden vorbereitet…',
+  'loading.stage.tilesCount': 'Puzzleteile werden vorbereitet… ({done} / {total})',
+  'loading.stage.graphics': 'Grafik & Stanzkanten werden aufgebaut…',
+  'loading.stage.graphicsCount': 'Grafik & Stanzkanten werden aufgebaut… ({done} / {total})',
+  'loading.stage.saving': 'Spielstand wird gespeichert…',
+  'loading.stage.rendering': 'Spielfläche wird gerendert…',
+  'loading.subtitlePieces': '{title} · {pieces}',
+
   // Plural / counts
   'count.pieceOne': '1 Teil',
   'count.pieceMany': '{n} Teile',

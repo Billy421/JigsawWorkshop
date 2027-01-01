@@ -1,3 +1,4 @@
+import { createTaskYielder, ProgressCallback } from './AsyncTask';
 import { Box, DEFAULT_BOX_COUNT } from './Box';
 import type { JigsawInitData, PuzzleImageSource } from './Jigsaw';
 import { distanceToPolygonBoundary, intersectPolygonWithConvex, pointInPolygon as polyContainsPoint } from './PolygonClip';
@@ -1282,6 +1283,154 @@ export function buildWhimsyPreviewGrid(
       dh,
     };
   });
+}
+
+export async function buildWhimsyJigsawDataAsync(
+  name: string,
+  image: PuzzleImageSource,
+  nx: number,
+  ny: number,
+  method: TilePathMethod,
+  moveToGrid = true,
+  rotate = true,
+  shuffle = true,
+  outline?: readonly Point[] | null,
+  onProgress?: ProgressCallback
+): Promise<JigsawInitData> {
+  const W = ('naturalWidth' in image && image.naturalWidth) || image.width;
+  const H = ('naturalHeight' in image && image.naturalHeight) || image.height;
+  const actualNy = ny <= 0 ? Math.max(1, Math.trunc((nx * H) / W)) : ny;
+  const estimatedCount = Math.max(1, nx * actualNy);
+  onProgress?.(0, estimatedCount);
+
+  const seed = Math.floor(Math.random() * 0x7fffffff);
+  const { cells, cellSize } = TilePathMethod.withSeed(seed, () =>
+    generateWhimsyLayout(W, H, nx * actualNy, method, outline)
+  );
+
+  const total = cells.length;
+  onProgress?.(Math.floor(total * 0.4), total);
+  const yielder = createTaskYielder(40);
+  await yielder.maybeYield();
+
+  const tiles: Tile[] = new Array(total);
+  const tileGroups: TileGroup[] = new Array(total);
+  const portions: Rect[] = new Array(total);
+
+  for (let i = 0; i < total; i++) {
+    const cell = cells[i];
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const edge of cell.edges) {
+      for (const p of edge.pts) {
+        if (p.x < minX) minX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y > maxY) maxY = p.y;
+      }
+    }
+
+    const px = Math.max(0, Math.floor(minX) - 2);
+    const py = Math.max(0, Math.floor(minY) - 2);
+    const pw = Math.max(4, Math.min(W, Math.ceil(maxX) + 2) - px);
+    const ph = Math.max(4, Math.min(H, Math.ceil(maxY) + 2) - py);
+    const portion: Rect = { x: px, y: py, width: pw, height: ph };
+    const destination: Rect = { x: 0, y: 0, width: pw, height: ph };
+    portions[i] = portion;
+
+    const tile = new Tile();
+    tile.isWhimsy = cell.isWhimsy;
+    tile.isWoodFinish = method instanceof TilePathMethodWoodcut;
+    tile.setDimensions(pw, ph, portion, destination);
+    tiles[i] = tile;
+
+    const group = new TileGroup();
+    group.addTile(tile);
+    tileGroups[i] = group;
+  }
+
+  for (let i = 0; i < total; i++) {
+    const cell = cells[i];
+    const p = portions[i];
+    const edges: TileEdge[] = cell.edges.map((e) => ({
+      neighbor: e.neighborCell >= 0 ? tiles[e.neighborCell] : null,
+      connected: false,
+      isBorder: e.isBorder,
+      neighborEdgeIndex: e.neighborEdge >= 0 ? e.neighborEdge : undefined,
+      path: e.pts.map((pt) => ({ x: Math.fround(pt.x - p.x), y: Math.fround(pt.y - p.y) })),
+    }));
+    tiles[i].edges = edges;
+    tiles[i].triangulate();
+    if ((i & 15) === 15 && (await yielder.maybeYield())) {
+      onProgress?.(Math.floor(total * 0.4 + (i + 1) * 0.6), total);
+    }
+  }
+
+  const order = tiles.map((_, idx) => idx);
+  if (shuffle) {
+    fisherYatesShuffle(order);
+  }
+
+  if (rotate) {
+    for (let i = 0; i < tiles.length; i++) {
+      const angle = (Math.floor(Math.random() * 32) * 360) / 32;
+      const p = portions[i];
+      tiles[i].tileGroup.rotate(p.width / 2, p.height / 2, angle);
+    }
+  }
+
+  if (moveToGrid) {
+    const gridCols = Math.max(1, Math.ceil(Math.sqrt(tiles.length * (W / H))));
+    let maxW = cellSize;
+    let maxH = cellSize;
+    for (const p of portions) {
+      if (p.width > maxW) maxW = p.width;
+      if (p.height > maxH) maxH = p.height;
+    }
+    const stepX = maxW + cellSize * 0.35;
+    const stepY = maxH + cellSize * 0.35;
+    for (let slot = 0; slot < order.length; slot++) {
+      const idx = order[slot];
+      const gx = slot % gridCols;
+      const gy = Math.floor(slot / gridCols);
+      tiles[idx].tileGroup.move(cellSize * 0.5 + gx * stepX, cellSize * 0.5 + gy * stepY);
+    }
+  } else {
+    for (const tile of tiles) {
+      tile.tileGroup.move(
+        Math.floor(Math.random() * (W * 0.65)),
+        Math.floor(Math.random() * (H * 0.65))
+      );
+    }
+  }
+
+  const avgSize = Math.max(16, Math.round(cellSize));
+  const boxes: Box[] = [];
+  for (let i = 1; i <= DEFAULT_BOX_COUNT; i++) {
+    boxes.push(new Box(i, avgSize));
+  }
+
+  const baseName = name.replace(/\.[^.]+$/, '') + '.jgw';
+  const storedOutline =
+    outline && outline.length >= 3
+      ? outline.map((p) => ({ x: Math.fround(p.x), y: Math.fround(p.y) }))
+      : null;
+  onProgress?.(total, total);
+  return {
+    filename: baseName,
+    pictureName: name,
+    nx,
+    ny: actualNy,
+    width: avgSize,
+    height: avgSize,
+    matrix: new Matrix2D(),
+    tileGroups,
+    boxes,
+    image,
+    outline: storedOutline,
+  };
 }
 
 export function buildWhimsyJigsawData(

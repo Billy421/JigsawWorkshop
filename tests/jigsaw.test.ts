@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createTaskYielder } from '../src/core/AsyncTask';
 import { BinaryReader, BinaryWriter } from '../src/core/BinaryIO';
 import { Bounds } from '../src/core/Bounds';
 import { buildDieCutBevelMesh } from '../src/core/DieCutBevel';
@@ -1733,6 +1734,118 @@ test('Jigsaw.resetWithSamePieces preserves exact Whimsy/shaped graph geometry, f
     assert.equal(reloaded.totalTiles, tiles.length);
     assert.equal(reloaded.getTileGroupsLeft(), tiles.length);
     assert.deepEqual(reloaded.outline, origOutline);
+  } finally {
+    TilePathMethod.current = prevMethod;
+  }
+});
+
+test('createTaskYielder yields once its time budget expires', async () => {
+  const yielder = createTaskYielder(0);
+  const yielded = await yielder.maybeYield();
+  assert.equal(yielded, true);
+
+  const generousYielder = createTaskYielder(60_000);
+  const yieldedImmediately = await generousYielder.maybeYield();
+  assert.equal(yieldedImmediately, false);
+});
+
+test('Jigsaw.createNewAsync and Jigsaw.deserializeAsync match sync behavior and report monotonic progress', async () => {
+  const fakeCanvas = { width: 800, height: 600 } as unknown as HTMLCanvasElement;
+  const createEvents: Array<{ done: number; total: number }> = [];
+  const created = await Jigsaw.createNewAsync(
+    'async-grid.jpg',
+    fakeCanvas,
+    8,
+    6,
+    true,
+    false,
+    false,
+    null,
+    (done, total) => createEvents.push({ done, total })
+  );
+
+  assert.equal(created.totalTiles, 48);
+  assert.equal(created.getTileGroupsLeft(), 48);
+  assert.ok(createEvents.length >= 2);
+  assert.equal(createEvents[0].done, 0);
+  assert.equal(createEvents[0].total, 48);
+  assert.equal(createEvents[createEvents.length - 1].done, 48);
+  assert.equal(createEvents[createEvents.length - 1].total, 48);
+  for (let i = 1; i < createEvents.length; i++) {
+    assert.ok(createEvents[i].done >= createEvents[i - 1].done, 'createNewAsync progress must be monotonic');
+  }
+
+  // Move one tile to box 2 so box state is also verified
+  const firstTile = created.getAllTiles()[0];
+  created.moveToBox(firstTile.tileGroup, 2);
+
+  const bytes = created.serialize();
+  const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  const syncResult = Jigsaw.deserialize('async-grid.jgw', buf, fakeCanvas);
+
+  const deserEvents: Array<{ done: number; total: number }> = [];
+  const asyncResult = await Jigsaw.deserializeAsync(
+    'async-grid.jgw',
+    buf,
+    fakeCanvas,
+    (done, total) => deserEvents.push({ done, total })
+  );
+
+  assert.equal(asyncResult.expectedPictureName, syncResult.expectedPictureName);
+  assert.equal(asyncResult.jigsaw.totalTiles, syncResult.jigsaw.totalTiles);
+  assert.equal(asyncResult.jigsaw.getTileGroupsLeft(), syncResult.jigsaw.getTileGroupsLeft());
+  assert.deepEqual(asyncResult.jigsaw.getBoxCounts(), syncResult.jigsaw.getBoxCounts());
+  assert.ok(deserEvents.length >= 2);
+  assert.equal(deserEvents[0].done, 0);
+  assert.equal(deserEvents[deserEvents.length - 1].done, 48);
+  assert.equal(deserEvents[deserEvents.length - 1].total, 48);
+  for (let i = 1; i < deserEvents.length; i++) {
+    assert.ok(deserEvents[i].done >= deserEvents[i - 1].done, 'deserializeAsync progress must be monotonic');
+  }
+});
+
+test('Jigsaw.createNewAsync and Jigsaw.deserializeAsync handle whimsy/outline graph puzzles cleanly', async () => {
+  const prevMethod = TilePathMethod.current;
+  try {
+    const wood = new TilePathMethodWoodcut();
+    wood._whimsies = true;
+    TilePathMethod.current = wood;
+    const fakeCanvas = { width: 600, height: 600 } as unknown as HTMLCanvasElement;
+    const heart = getPuzzleShapeById('heart')!;
+    const outline = scaleNormalizedOutline(heart.points!, 600, 600);
+
+    const createEvents: Array<{ done: number; total: number }> = [];
+    const jigsaw = await Jigsaw.createNewAsync(
+      'async-whimsy.jpg',
+      fakeCanvas,
+      5,
+      5,
+      true,
+      false,
+      false,
+      outline,
+      (done, total) => createEvents.push({ done, total })
+    );
+    assert.ok(jigsaw.totalTiles > 0);
+    assert.ok(jigsaw.outline && jigsaw.outline.length >= 3);
+    assert.ok(createEvents.length >= 2);
+    assert.equal(createEvents[createEvents.length - 1].done, jigsaw.totalTiles);
+
+    const bytes = jigsaw.serialize();
+    const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const deserEvents: Array<{ done: number; total: number }> = [];
+    const { jigsaw: reloaded } = await Jigsaw.deserializeAsync(
+      'async-whimsy.jgw',
+      buf,
+      fakeCanvas,
+      (done, total) => deserEvents.push({ done, total })
+    );
+
+    assert.equal(reloaded.totalTiles, jigsaw.totalTiles);
+    assert.equal(reloaded.getTileGroupsLeft(), jigsaw.getTileGroupsLeft());
+    assert.deepEqual(reloaded.outline, jigsaw.outline);
+    assert.ok(deserEvents.length >= 2);
+    assert.equal(deserEvents[deserEvents.length - 1].done, jigsaw.totalTiles);
   } finally {
     TilePathMethod.current = prevMethod;
   }

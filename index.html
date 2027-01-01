@@ -894,6 +894,24 @@
       </div>
     </div>
 
+    <!-- Loading Overlay -->
+    <div id="loading-overlay" class="loading-overlay hidden" role="status" aria-live="polite" aria-atomic="false" aria-hidden="true">
+      <div class="loading-card">
+        <div class="loading-header">
+          <progress class="loading-spinner" aria-hidden="true"></progress>
+          <div class="loading-headings">
+            <div id="loading-title" class="loading-title" data-i18n="loading.opening">Puzzle wird geöffnet…</div>
+            <div id="loading-subtitle" class="loading-subtitle hidden"></div>
+          </div>
+        </div>
+        <progress id="loading-progress" class="loading-progress" max="100" aria-labelledby="loading-title"></progress>
+        <div class="loading-meta">
+          <span id="loading-stage" class="loading-stage"></span>
+          <span id="loading-pct" class="loading-pct hidden"></span>
+        </div>
+      </div>
+    </div>
+
     <!-- Generic Dark-Mode Dialog (Alert / Confirm / Prompt) -->
     <div id="modal-app-dialog" class="modal modal-app-dialog hidden" role="dialog" aria-modal="true" aria-labelledby="app-dialog-title">
       <div class="modal-card modal-dialog-card">

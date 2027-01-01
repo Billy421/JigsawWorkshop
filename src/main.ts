@@ -80,6 +80,7 @@ import { DisplayPopover } from './ui/DisplayPopover';
 import { buildDropTargetCursorCss } from './ui/DropTargetCursor';
 import { HelpModal } from './ui/HelpModal';
 import { LibraryModal } from './ui/LibraryModal';
+import { LoadingOverlay } from './ui/LoadingOverlay';
 import { CreatePuzzleRequest, NewPuzzleModal } from './ui/NewPuzzleModal';
 import { PathEditorModal } from './ui/PathEditorModal';
 import { PerfOverlay } from './ui/PerfOverlay';
@@ -119,6 +120,9 @@ class JigsawApp {
   private soundPopover!: SoundPopover;
   private boxPreviewPopover!: BoxPreviewPopover;
   private referencePanel!: ReferenceImagePanel;
+  private loadingOverlay!: LoadingOverlay;
+  private isLoadingPuzzle = false;
+  private static readonly IMMEDIATE_LOADING_TILES_THRESHOLD = 250;
   private currentPuzzleId: string | null = null;
   private currentPuzzleMeta: StoredPuzzleMeta | null = null;
   private currentStoredImage: StoredImage | null = null;
@@ -403,6 +407,7 @@ class JigsawApp {
     this.helpModal = new HelpModal({
       onVisibilityChanged: () => this.syncTimerEnvironment(),
     });
+    this.loadingOverlay = new LoadingOverlay(() => this.syncTimerEnvironment());
     appDialog.setOnVisibilityChanged(() => this.syncTimerEnvironment());
 
     onLocaleChange(() => {
@@ -785,189 +790,337 @@ class JigsawApp {
     });
   }
 
+  private formatLoadingSubtitle(title: string, totalTiles?: number): string {
+    if (totalTiles !== undefined && totalTiles > 0) {
+      const pieces = totalTiles === 1 ? t('count.pieceOne') : t('count.pieceMany', { n: totalTiles });
+      return t('loading.subtitlePieces', { title, pieces });
+    }
+    return title;
+  }
+
+  private async prepareRendererForJigsaw(
+    jigsaw: Jigsaw,
+    startProgress: number,
+    endProgress: number
+  ): Promise<JigsawRenderer> {
+    const renderer = new JigsawRenderer(jigsaw);
+    if (!this.contextLost && !this.gl.isContextLost()) {
+      const span = endProgress - startProgress;
+      this.loadingOverlay.update({
+        stage: t('loading.stage.graphics'),
+        progress: startProgress,
+      });
+      await renderer.prepareResourcesAsync(this.gl, (done, total) => {
+        const ratio = total > 0 ? done / total : 1;
+        this.loadingOverlay.update({
+          stage: total > 0
+            ? t('loading.stage.graphicsCount', { done, total })
+            : t('loading.stage.graphics'),
+          progress: startProgress + ratio * span,
+        });
+      });
+    }
+    return renderer;
+  }
+
   private async createAndStorePuzzle(req: CreatePuzzleRequest): Promise<boolean> {
+    if (this.isLoadingPuzzle) return false;
     if (!(await this.confirmDiscardUnsavedChanges(t('app.action.createNew')))) {
       return false;
     }
-    await this.autoSave.flush();
 
-    let storedImage = req.storedImage;
-    let canvasImg: PuzzleImageSource;
-    let outline: Point[] | null = null;
-
-    if (req.shapeOutlineNorm && req.shapeOutlineNorm.length >= 3) {
-      const iw = req.imgElement.naturalWidth || req.imgElement.width;
-      const ih = req.imgElement.naturalHeight || req.imgElement.height;
-      const aspect = req.shapeAspect ?? iw / (ih || 1);
-      const crop = req.crop ?? { zoom: 1, panX: 0, panY: 0 };
-      const src = req.explicitCropRect ?? computeCropSourceRect(iw, ih, aspect, crop.zoom, crop.panX, crop.panY);
-
-      let outW = Math.max(64, Math.round(src.sw));
-      let outH = Math.max(64, Math.round(src.sh));
-      if (outW > this.maxTextureSize || outH > this.maxTextureSize) {
-        const s = Math.min(this.maxTextureSize / outW, this.maxTextureSize / outH);
-        outW = Math.max(64, Math.round(outW * s));
-        outH = Math.max(64, Math.round(outH * s));
-      }
-
-      canvasImg = document.createElement('canvas');
-      canvasImg.width = outW;
-      canvasImg.height = outH;
-      const ctx = canvasImg.getContext('2d')!;
-      const bgMode = req.cutoutBgMode ?? 'original';
-      const hasCutoutMask = Boolean(req.cutoutMaskCanvas && (bgMode === 'wood' || bgMode === 'transparent'));
-
-      if (hasCutoutMask && req.cutoutMaskCanvas) {
-        const fgCanvas = document.createElement('canvas');
-        fgCanvas.width = outW;
-        fgCanvas.height = outH;
-        const fgCtx = fgCanvas.getContext('2d')!;
-        fgCtx.drawImage(req.imgElement, src.sx, src.sy, src.sw, src.sh, 0, 0, outW, outH);
-        fgCtx.globalCompositeOperation = 'destination-in';
-        const mw = req.cutoutMaskCanvas.width;
-        const mh = req.cutoutMaskCanvas.height;
-        fgCtx.drawImage(
-          req.cutoutMaskCanvas,
-          (src.sx / (iw || 1)) * mw,
-          (src.sy / (ih || 1)) * mh,
-          (src.sw / (iw || 1)) * mw,
-          (src.sh / (ih || 1)) * mh,
-          0,
-          0,
-          outW,
-          outH
-        );
-        fgCtx.globalCompositeOperation = 'source-over';
-
-        if (bgMode === 'wood') {
-          fillBirchWoodBackground(ctx, 0, 0, outW, outH);
-        } else {
-          ctx.clearRect(0, 0, outW, outH);
-        }
-        ctx.drawImage(fgCanvas, 0, 0);
-      } else {
-        if (req.fillTransparentBackground) {
-          ctx.fillStyle = '#f4efe6';
-          ctx.fillRect(0, 0, outW, outH);
-        }
-        ctx.drawImage(req.imgElement, src.sx, src.sy, src.sw, src.sh, 0, 0, outW, outH);
-      }
-
-      const targetCanvas = canvasImg;
-      const encodeCanvas = (mime: string, q: number): Promise<Blob | null> =>
-        new Promise((resolve) => targetCanvas.toBlob((b) => resolve(b), mime, q));
-
-      let croppedBlob: Blob | null = null;
-      let cropExt = 'jpg';
-      if (hasCutoutMask && bgMode === 'transparent') {
-        croppedBlob = await encodeCanvas('image/webp', 0.92);
-        if (croppedBlob && croppedBlob.type === 'image/webp' && croppedBlob.size > 0) {
-          cropExt = 'webp';
-        } else {
-          croppedBlob = await encodeCanvas('image/png', 1);
-          cropExt = 'png';
-        }
-      } else {
-        croppedBlob = await encodeCanvas('image/jpeg', 0.92);
-      }
-      if (!croppedBlob) {
-        throw new Error(t('app.error.cropEncode'));
-      }
-      const baseTitle = sanitizeFileName(req.title, 'puzzle');
-      const cropFileName = `${baseTitle}-${req.shapeId ?? 'shape'}.${cropExt}`;
-      const prepared = await prepareImageForStorage(
-        croppedBlob,
-        cropFileName,
-        this.maxTextureSize,
-        req.storedImage.attribution
-      );
-      storedImage = await this.repo.saveImage(prepared);
-      outline = scaleNormalizedOutline(req.shapeOutlineNorm, canvasImg.width, canvasImg.height);
-    } else {
-      canvasImg = resizeImageIfTooBig(req.imgElement, this.maxTextureSize);
-    }
-
-    if (Settings.instance.autoContrastBackground) {
-      const { presetId } = recommendBackgroundPresetForImage(canvasImg);
-      Settings.instance.backgroundPreset = presetId;
-      this.backgroundPopover.refresh();
-    }
-    const jgwName = `${sanitizeFileName(req.title, 'puzzle')}.jgw`;
-    const cutConfig = capturePuzzleCutConfig(TilePathMethod.current, outline ? req.shapeId : undefined);
-    TilePathMethod.newRandom();
-    const jigsaw = Jigsaw.createNew(
-      storedImage.fileName,
-      canvasImg,
-      req.nx,
-      req.ny,
-      req.moveToGrid,
-      req.rotate,
-      true,
-      outline
-    );
-    jigsaw.filename = jgwName;
-
-    const now = Date.now();
-    const puzzleId = generateId();
-    const totalTiles = jigsaw.totalTiles;
-    const groupsLeft = jigsaw.getTileGroupsLeft();
-    const meta: StoredPuzzleMeta = {
-      id: puzzleId,
-      title: req.title,
-      jgwFileName: jgwName,
-      imageId: storedImage.id,
-      nx: jigsaw.nx,
-      ny: jigsaw.ny,
-      totalTiles,
-      groupsLeft,
-      progress: calculateProgress(totalTiles, groupsLeft),
-      createdAt: now,
-      updatedAt: now,
-      attribution: storedImage.attribution,
-      stats: createInitialPuzzleStats(totalTiles, groupsLeft, now),
-      cutConfig,
-    };
-
-    this.currentPuzzleId = puzzleId;
-    this.currentPuzzleMeta = meta;
-    this.currentStoredImage = storedImage;
-    this.setJigsaw(jigsaw);
-
-    const bytes = jigsaw.serialize();
-    const bufferCopy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-    await this.repo.savePuzzle(meta, {
-      puzzleId,
-      jgwBytes: bufferCopy,
-      viewMatrix: this.getViewMatrixTuple(),
-      background: this.getCurrentBackgroundConfig(),
+    this.isLoadingPuzzle = true;
+    const estimatedTiles = req.nx * req.ny;
+    const isLarge =
+      estimatedTiles >= JigsawApp.IMMEDIATE_LOADING_TILES_THRESHOLD ||
+      Boolean(req.shapeOutlineNorm && req.shapeOutlineNorm.length >= 3 && estimatedTiles >= 100);
+    this.loadingOverlay.begin({
+      title: t('loading.creating'),
+      subtitle: this.formatLoadingSubtitle(req.title, estimatedTiles),
+      stage: t('loading.stage.image'),
+      progress: 0.02,
+      immediate: isLarge,
     });
-    await this.repo.setLastOpenedPuzzleId(puzzleId);
-    this.unsavedPlayTimeMs = 0;
-    this.autoSave.reset('saved');
-    return true;
+
+    let createdJigsaw: Jigsaw | null = null;
+    let preparedRenderer: JigsawRenderer | null = null;
+
+    try {
+      if (isLarge) {
+        await this.loadingOverlay.ensureVisibleAndPaint();
+      }
+      await this.autoSave.flush();
+
+      let storedImage = req.storedImage;
+      let canvasImg: PuzzleImageSource;
+      let outline: Point[] | null = null;
+
+      if (req.shapeOutlineNorm && req.shapeOutlineNorm.length >= 3) {
+        const iw = req.imgElement.naturalWidth || req.imgElement.width;
+        const ih = req.imgElement.naturalHeight || req.imgElement.height;
+        const aspect = req.shapeAspect ?? iw / (ih || 1);
+        const crop = req.crop ?? { zoom: 1, panX: 0, panY: 0 };
+        const src = req.explicitCropRect ?? computeCropSourceRect(iw, ih, aspect, crop.zoom, crop.panX, crop.panY);
+
+        let outW = Math.max(64, Math.round(src.sw));
+        let outH = Math.max(64, Math.round(src.sh));
+        if (outW > this.maxTextureSize || outH > this.maxTextureSize) {
+          const s = Math.min(this.maxTextureSize / outW, this.maxTextureSize / outH);
+          outW = Math.max(64, Math.round(outW * s));
+          outH = Math.max(64, Math.round(outH * s));
+        }
+
+        canvasImg = document.createElement('canvas');
+        canvasImg.width = outW;
+        canvasImg.height = outH;
+        const ctx = canvasImg.getContext('2d')!;
+        const bgMode = req.cutoutBgMode ?? 'original';
+        const hasCutoutMask = Boolean(req.cutoutMaskCanvas && (bgMode === 'wood' || bgMode === 'transparent'));
+
+        if (hasCutoutMask && req.cutoutMaskCanvas) {
+          const fgCanvas = document.createElement('canvas');
+          fgCanvas.width = outW;
+          fgCanvas.height = outH;
+          const fgCtx = fgCanvas.getContext('2d')!;
+          fgCtx.drawImage(req.imgElement, src.sx, src.sy, src.sw, src.sh, 0, 0, outW, outH);
+          fgCtx.globalCompositeOperation = 'destination-in';
+          const mw = req.cutoutMaskCanvas.width;
+          const mh = req.cutoutMaskCanvas.height;
+          fgCtx.drawImage(
+            req.cutoutMaskCanvas,
+            (src.sx / (iw || 1)) * mw,
+            (src.sy / (ih || 1)) * mh,
+            (src.sw / (iw || 1)) * mw,
+            (src.sh / (ih || 1)) * mh,
+            0,
+            0,
+            outW,
+            outH
+          );
+          fgCtx.globalCompositeOperation = 'source-over';
+
+          if (bgMode === 'wood') {
+            fillBirchWoodBackground(ctx, 0, 0, outW, outH);
+          } else {
+            ctx.clearRect(0, 0, outW, outH);
+          }
+          ctx.drawImage(fgCanvas, 0, 0);
+        } else {
+          if (req.fillTransparentBackground) {
+            ctx.fillStyle = '#f4efe6';
+            ctx.fillRect(0, 0, outW, outH);
+          }
+          ctx.drawImage(req.imgElement, src.sx, src.sy, src.sw, src.sh, 0, 0, outW, outH);
+        }
+
+        const targetCanvas = canvasImg;
+        const encodeCanvas = (mime: string, q: number): Promise<Blob | null> =>
+          new Promise((resolve) => targetCanvas.toBlob((b) => resolve(b), mime, q));
+
+        let croppedBlob: Blob | null = null;
+        let cropExt = 'jpg';
+        if (hasCutoutMask && bgMode === 'transparent') {
+          croppedBlob = await encodeCanvas('image/webp', 0.92);
+          if (croppedBlob && croppedBlob.type === 'image/webp' && croppedBlob.size > 0) {
+            cropExt = 'webp';
+          } else {
+            croppedBlob = await encodeCanvas('image/png', 1);
+            cropExt = 'png';
+          }
+        } else {
+          croppedBlob = await encodeCanvas('image/jpeg', 0.92);
+        }
+        if (!croppedBlob) {
+          throw new Error(t('app.error.cropEncode'));
+        }
+        const baseTitle = sanitizeFileName(req.title, 'puzzle');
+        const cropFileName = `${baseTitle}-${req.shapeId ?? 'shape'}.${cropExt}`;
+        const prepared = await prepareImageForStorage(
+          croppedBlob,
+          cropFileName,
+          this.maxTextureSize,
+          req.storedImage.attribution
+        );
+        storedImage = await this.repo.saveImage(prepared);
+        outline = scaleNormalizedOutline(req.shapeOutlineNorm, canvasImg.width, canvasImg.height);
+      } else {
+        canvasImg = resizeImageIfTooBig(req.imgElement, this.maxTextureSize);
+      }
+
+      if (Settings.instance.autoContrastBackground) {
+        const { presetId } = recommendBackgroundPresetForImage(canvasImg);
+        Settings.instance.backgroundPreset = presetId;
+        this.backgroundPopover.refresh();
+      }
+      const jgwName = `${sanitizeFileName(req.title, 'puzzle')}.jgw`;
+      const cutConfig = capturePuzzleCutConfig(TilePathMethod.current, outline ? req.shapeId : undefined);
+      TilePathMethod.newRandom();
+
+      this.loadingOverlay.update({
+        stage: t('loading.stage.generate'),
+        progress: 0.1,
+      });
+      const jigsaw = await Jigsaw.createNewAsync(
+        storedImage.fileName,
+        canvasImg,
+        req.nx,
+        req.ny,
+        req.moveToGrid,
+        req.rotate,
+        true,
+        outline,
+        (done, total) => {
+          const ratio = total > 0 ? done / total : 1;
+          this.loadingOverlay.update({
+            stage: total > 0
+              ? t('loading.stage.generateCount', { done, total })
+              : t('loading.stage.generate'),
+            progress: 0.1 + ratio * 0.45,
+          });
+        }
+      );
+      createdJigsaw = jigsaw;
+      jigsaw.filename = jgwName;
+
+      const totalTiles = jigsaw.totalTiles;
+      this.loadingOverlay.update({
+        subtitle: this.formatLoadingSubtitle(req.title, totalTiles),
+      });
+      if (totalTiles >= JigsawApp.IMMEDIATE_LOADING_TILES_THRESHOLD) {
+        await this.loadingOverlay.ensureVisibleAndPaint();
+      }
+
+      const renderer = await this.prepareRendererForJigsaw(jigsaw, 0.55, 0.9);
+      preparedRenderer = renderer;
+
+      this.loadingOverlay.update({
+        stage: t('loading.stage.saving'),
+        progress: 0.92,
+      });
+
+      const now = Date.now();
+      const puzzleId = generateId();
+      const groupsLeft = jigsaw.getTileGroupsLeft();
+      const meta: StoredPuzzleMeta = {
+        id: puzzleId,
+        title: req.title,
+        jgwFileName: jgwName,
+        imageId: storedImage.id,
+        nx: jigsaw.nx,
+        ny: jigsaw.ny,
+        totalTiles,
+        groupsLeft,
+        progress: calculateProgress(totalTiles, groupsLeft),
+        createdAt: now,
+        updatedAt: now,
+        attribution: storedImage.attribution,
+        stats: createInitialPuzzleStats(totalTiles, groupsLeft, now),
+        cutConfig,
+      };
+
+      this.currentPuzzleId = puzzleId;
+      this.currentPuzzleMeta = meta;
+      this.currentStoredImage = storedImage;
+      this.setJigsaw(jigsaw, undefined, renderer, true);
+      createdJigsaw = null;
+      preparedRenderer = null;
+
+      const bytes = jigsaw.serialize();
+      const bufferCopy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      await this.repo.savePuzzle(meta, {
+        puzzleId,
+        jgwBytes: bufferCopy,
+        viewMatrix: this.getViewMatrixTuple(),
+        background: this.getCurrentBackgroundConfig(),
+      });
+      await this.repo.setLastOpenedPuzzleId(puzzleId);
+      this.unsavedPlayTimeMs = 0;
+      this.autoSave.reset('saved');
+      this.loadingOverlay.update({ stage: t('loading.stage.rendering'), progress: 1 });
+      this.newPuzzleModal.close();
+      return true;
+    } catch (err) {
+      preparedRenderer?.dispose();
+      createdJigsaw?.dispose();
+      throw err;
+    } finally {
+      this.loadingOverlay.end();
+      this.isLoadingPuzzle = false;
+    }
   }
 
   private async openStoredPuzzle(puzzleId: string, alertOnFail = true): Promise<boolean> {
+    if (this.isLoadingPuzzle) return false;
     if (alertOnFail && !(await this.confirmDiscardUnsavedChanges(t('app.action.openSelected')))) {
       return false;
     }
-    await this.autoSave.flush();
-    const loaded = await this.repo.loadPuzzle(puzzleId);
-    if (!loaded) {
-      if (alertOnFail) {
-        await appDialog.alert({
-          title: t('common.error'),
-          message: t('app.error.loadLibrary'),
-          tone: 'error',
-        });
-      }
-      return false;
-    }
+
+    this.isLoadingPuzzle = true;
+    const flushingLargeCurrent =
+      this.autoSave.dirty && (this.jigsaw?.totalTiles ?? 0) >= JigsawApp.IMMEDIATE_LOADING_TILES_THRESHOLD;
+    this.loadingOverlay.begin({
+      title: t('loading.opening'),
+      stage: flushingLargeCurrent ? t('loading.stage.saving') : t('loading.stage.storage'),
+      progress: null,
+      immediate: flushingLargeCurrent,
+    });
+
+    let loadedJigsaw: Jigsaw | null = null;
+    let preparedRenderer: JigsawRenderer | null = null;
 
     try {
+      if (flushingLargeCurrent) {
+        await this.loadingOverlay.ensureVisibleAndPaint();
+      }
+      await this.autoSave.flush();
+      if (flushingLargeCurrent) {
+        this.loadingOverlay.update({ stage: t('loading.stage.storage') });
+      }
+      const loaded = await this.repo.loadPuzzle(puzzleId);
+      if (!loaded) {
+        this.loadingOverlay.end();
+        if (alertOnFail) {
+          await appDialog.alert({
+            title: t('common.error'),
+            message: t('app.error.loadLibrary'),
+            tone: 'error',
+          });
+        }
+        return false;
+      }
+
+      const isLarge = loaded.meta.totalTiles >= JigsawApp.IMMEDIATE_LOADING_TILES_THRESHOLD;
+      this.loadingOverlay.update({
+        subtitle: this.formatLoadingSubtitle(loaded.meta.title, loaded.meta.totalTiles),
+        stage: t('loading.stage.image'),
+        progress: 0.08,
+      });
+      if (isLarge) {
+        await this.loadingOverlay.ensureVisibleAndPaint();
+      }
+
       const img = await blobToImage(loaded.image.blob);
       const canvasImg = resizeImageIfTooBig(img, this.maxTextureSize);
-      const { jigsaw } = Jigsaw.deserialize(loaded.meta.jgwFileName, loaded.state.jgwBytes, canvasImg);
+
+      this.loadingOverlay.update({
+        stage: t('loading.stage.tiles'),
+        progress: 0.14,
+      });
+      const { jigsaw } = await Jigsaw.deserializeAsync(
+        loaded.meta.jgwFileName,
+        loaded.state.jgwBytes,
+        canvasImg,
+        (done, total) => {
+          const ratio = total > 0 ? done / total : 1;
+          this.loadingOverlay.update({
+            stage: total > 0
+              ? t('loading.stage.tilesCount', { done, total })
+              : t('loading.stage.tiles'),
+            progress: 0.14 + ratio * 0.44,
+          });
+        }
+      );
+      loadedJigsaw = jigsaw;
       jigsaw.applyBoxNames(loaded.state.boxNames);
 
       const actualTotal = jigsaw.totalTiles;
@@ -995,17 +1148,37 @@ class JigsawApp {
         await this.repo.savePuzzle(meta, loaded.state);
       }
 
+      this.loadingOverlay.update({
+        subtitle: this.formatLoadingSubtitle(meta.title, actualTotal),
+      });
+      if (actualTotal >= JigsawApp.IMMEDIATE_LOADING_TILES_THRESHOLD) {
+        await this.loadingOverlay.ensureVisibleAndPaint();
+      }
+
+      const renderer = await this.prepareRendererForJigsaw(jigsaw, 0.58, 0.96);
+      preparedRenderer = renderer;
+
+      this.loadingOverlay.update({
+        stage: t('loading.stage.rendering'),
+        progress: 0.98,
+      });
+
       this.currentPuzzleId = meta.id;
       this.currentPuzzleMeta = meta;
       this.currentStoredImage = loaded.image;
       this.applyBackgroundConfig(loaded.state.background);
-      this.setJigsaw(jigsaw, loaded.state.viewMatrix);
+      this.setJigsaw(jigsaw, loaded.state.viewMatrix, renderer, true);
+      loadedJigsaw = null;
+      preparedRenderer = null;
 
       await this.repo.setLastOpenedPuzzleId(meta.id);
       this.unsavedPlayTimeMs = 0;
       this.autoSave.reset('saved');
       return true;
     } catch (err) {
+      preparedRenderer?.dispose();
+      loadedJigsaw?.dispose();
+      this.loadingOverlay.end();
       if (alertOnFail) {
         await appDialog.alert({
           title: t('common.error'),
@@ -1014,10 +1187,14 @@ class JigsawApp {
         });
       }
       return false;
+    } finally {
+      this.loadingOverlay.end();
+      this.isLoadingPuzzle = false;
     }
   }
 
   private async importFiles(files: FileList | File[]): Promise<void> {
+    if (this.isLoadingPuzzle) return;
     const list = Array.from(files);
     if (list.length === 0) return;
 
@@ -1053,11 +1230,37 @@ class JigsawApp {
   }
 
   private async importJgwzFile(file: File): Promise<void> {
+    if (this.isLoadingPuzzle) return;
     if (!(await this.confirmDiscardUnsavedChanges(t('app.action.importJgwz')))) return;
-    await this.autoSave.flush();
+
+    this.isLoadingPuzzle = true;
+    const isLargeFile = file.size >= 250 * 1024;
+    this.loadingOverlay.begin({
+      title: t('loading.importing'),
+      subtitle: file.name,
+      stage: t('loading.stage.unpack'),
+      progress: 0.04,
+      immediate: isLargeFile,
+    });
+
+    let loadedJigsaw: Jigsaw | null = null;
+    let preparedRenderer: JigsawRenderer | null = null;
+
     try {
+      if (isLargeFile) {
+        await this.loadingOverlay.ensureVisibleAndPaint();
+      }
+      await this.autoSave.flush();
       const buffer = await file.arrayBuffer();
       const { manifest, jgwBytes, imageBlob } = await importPuzzleBundle(buffer);
+
+      const displayTitle = manifest.title || file.name.replace(/\.jgwz$/i, '');
+      this.loadingOverlay.update({
+        subtitle: displayTitle,
+        stage: t('loading.stage.image'),
+        progress: 0.12,
+      });
+
       const prepared = await prepareImageForStorage(
         imageBlob,
         manifest.imageFileName || `${sanitizeFileName(manifest.title)}.jpg`,
@@ -1068,16 +1271,48 @@ class JigsawApp {
       const img = await blobToImage(storedImage.blob);
       const canvasImg = resizeImageIfTooBig(img, this.maxTextureSize);
       const jgwName = manifest.jgwFileName || `${sanitizeFileName(manifest.title)}.jgw`;
-      const { jigsaw } = Jigsaw.deserialize(jgwName, jgwBytes, canvasImg);
+
+      this.loadingOverlay.update({
+        stage: t('loading.stage.tiles'),
+        progress: 0.18,
+      });
+      const { jigsaw } = await Jigsaw.deserializeAsync(jgwName, jgwBytes, canvasImg, (done, total) => {
+        const ratio = total > 0 ? done / total : 1;
+        this.loadingOverlay.update({
+          subtitle: this.formatLoadingSubtitle(displayTitle, total),
+          stage: total > 0
+            ? t('loading.stage.tilesCount', { done, total })
+            : t('loading.stage.tiles'),
+          progress: 0.18 + ratio * 0.4,
+        });
+      });
+      loadedJigsaw = jigsaw;
       jigsaw.applyBoxNames(manifest.boxNames);
 
       const now = Date.now();
       const puzzleId = generateId();
       const totalTiles = jigsaw.totalTiles;
       const groupsLeft = jigsaw.getTileGroupsLeft();
+      const title = manifest.title || jgwName.replace(/\.jgw$/i, '');
+
+      this.loadingOverlay.update({
+        subtitle: this.formatLoadingSubtitle(title, totalTiles),
+      });
+      if (totalTiles >= JigsawApp.IMMEDIATE_LOADING_TILES_THRESHOLD) {
+        await this.loadingOverlay.ensureVisibleAndPaint();
+      }
+
+      const renderer = await this.prepareRendererForJigsaw(jigsaw, 0.58, 0.92);
+      preparedRenderer = renderer;
+
+      this.loadingOverlay.update({
+        stage: t('loading.stage.saving'),
+        progress: 0.94,
+      });
+
       const meta: StoredPuzzleMeta = {
         id: puzzleId,
-        title: manifest.title || jgwName.replace(/\.jgw$/i, ''),
+        title,
         jgwFileName: jgwName,
         imageId: storedImage.id,
         nx: jigsaw.nx,
@@ -1098,7 +1333,9 @@ class JigsawApp {
       this.currentPuzzleMeta = meta;
       this.currentStoredImage = storedImage;
       this.applyBackgroundConfig(manifest.background);
-      this.setJigsaw(jigsaw, manifest.viewMatrix);
+      this.setJigsaw(jigsaw, manifest.viewMatrix, renderer, true);
+      loadedJigsaw = null;
+      preparedRenderer = null;
 
       await this.repo.savePuzzle(meta, {
         puzzleId,
@@ -1111,11 +1348,17 @@ class JigsawApp {
       this.unsavedPlayTimeMs = 0;
       this.autoSave.reset('saved');
     } catch (err) {
+      preparedRenderer?.dispose();
+      loadedJigsaw?.dispose();
+      this.loadingOverlay.end();
       await appDialog.alert({
         title: t('app.error.importTitle'),
         message: t('app.error.importJgwz', { msg: (err as Error).message }),
         tone: 'error',
       });
+    } finally {
+      this.loadingOverlay.end();
+      this.isLoadingPuzzle = false;
     }
   }
 
@@ -1244,20 +1487,70 @@ class JigsawApp {
     buffer: ArrayBuffer,
     storedImage: StoredImage
   ): Promise<void> {
+    if (this.isLoadingPuzzle) return;
     if (!(await this.confirmDiscardUnsavedChanges(t('app.action.importJgw')))) return;
-    await this.autoSave.flush();
+
+    this.isLoadingPuzzle = true;
+    const title = jgwFileName.replace(/\.jgw$/i, '');
+    const isLargeBuffer = buffer.byteLength >= 150 * 1024;
+    this.loadingOverlay.begin({
+      title: t('loading.importing'),
+      subtitle: title,
+      stage: t('loading.stage.image'),
+      progress: 0.06,
+      immediate: isLargeBuffer,
+    });
+
+    let loadedJigsaw: Jigsaw | null = null;
+    let preparedRenderer: JigsawRenderer | null = null;
+
     try {
+      if (isLargeBuffer) {
+        await this.loadingOverlay.ensureVisibleAndPaint();
+      }
+      await this.autoSave.flush();
       const img = await blobToImage(storedImage.blob);
       const canvasImg = resizeImageIfTooBig(img, this.maxTextureSize);
-      const { jigsaw } = Jigsaw.deserialize(jgwFileName, buffer, canvasImg);
+
+      this.loadingOverlay.update({
+        stage: t('loading.stage.tiles'),
+        progress: 0.14,
+      });
+      const { jigsaw } = await Jigsaw.deserializeAsync(jgwFileName, buffer, canvasImg, (done, total) => {
+        const ratio = total > 0 ? done / total : 1;
+        this.loadingOverlay.update({
+          subtitle: this.formatLoadingSubtitle(title, total),
+          stage: total > 0
+            ? t('loading.stage.tilesCount', { done, total })
+            : t('loading.stage.tiles'),
+          progress: 0.14 + ratio * 0.44,
+        });
+      });
+      loadedJigsaw = jigsaw;
 
       const now = Date.now();
       const puzzleId = generateId();
       const totalTiles = jigsaw.totalTiles;
       const groupsLeft = jigsaw.getTileGroupsLeft();
+
+      this.loadingOverlay.update({
+        subtitle: this.formatLoadingSubtitle(title, totalTiles),
+      });
+      if (totalTiles >= JigsawApp.IMMEDIATE_LOADING_TILES_THRESHOLD) {
+        await this.loadingOverlay.ensureVisibleAndPaint();
+      }
+
+      const renderer = await this.prepareRendererForJigsaw(jigsaw, 0.58, 0.92);
+      preparedRenderer = renderer;
+
+      this.loadingOverlay.update({
+        stage: t('loading.stage.saving'),
+        progress: 0.94,
+      });
+
       const meta: StoredPuzzleMeta = {
         id: puzzleId,
-        title: jgwFileName.replace(/\.jgw$/i, ''),
+        title,
         jgwFileName,
         imageId: storedImage.id,
         nx: jigsaw.nx,
@@ -1274,7 +1567,9 @@ class JigsawApp {
       this.currentPuzzleId = puzzleId;
       this.currentPuzzleMeta = meta;
       this.currentStoredImage = storedImage;
-      this.setJigsaw(jigsaw);
+      this.setJigsaw(jigsaw, undefined, renderer, true);
+      loadedJigsaw = null;
+      preparedRenderer = null;
 
       await this.repo.savePuzzle(meta, {
         puzzleId,
@@ -1286,11 +1581,17 @@ class JigsawApp {
       this.unsavedPlayTimeMs = 0;
       this.autoSave.reset('saved');
     } catch (err) {
+      preparedRenderer?.dispose();
+      loadedJigsaw?.dispose();
+      this.loadingOverlay.end();
       await appDialog.alert({
         title: t('app.error.importTitle'),
         message: t('app.error.loadJgw', { msg: (err as Error).message }),
         tone: 'error',
       });
+    } finally {
+      this.loadingOverlay.end();
+      this.isLoadingPuzzle = false;
     }
   }
 
@@ -1443,81 +1744,166 @@ class JigsawApp {
   }
 
   private async replayPuzzleWithSamePieces(puzzleId: string, options: ReplayOptions): Promise<void> {
+    if (this.isLoadingPuzzle) return;
     if (!(await this.confirmDiscardUnsavedChanges(t('app.action.replay')))) return;
-    await this.autoSave.flush();
-    const now = Date.now();
 
-    // Case A: In-place replay of currently open puzzle
-    if (!options.asCopy && puzzleId === this.currentPuzzleId && this.jigsaw && this.currentPuzzleMeta) {
-      this.flushPlayTime();
-      this.cancelCompletionCelebration(false);
-      this.clearLiftAnimation();
-      this.disposeSceneCache();
+    this.isLoadingPuzzle = true;
+    const isInPlace =
+      !options.asCopy &&
+      puzzleId === this.currentPuzzleId &&
+      Boolean(this.jigsaw) &&
+      Boolean(this.currentPuzzleMeta);
+    const inPlaceTiles = isInPlace ? this.jigsaw!.totalTiles : 0;
+    const isLargeInPlace = inPlaceTiles >= JigsawApp.IMMEDIATE_LOADING_TILES_THRESHOLD;
 
-      for (const tile of this.jigsaw.getAllTiles()) {
-        tile.dispose();
-      }
-      this.jigsawRenderer?.invalidateTileAtlas();
-      this.jigsaw.resetWithSamePieces(options.moveToGrid, options.rotate, true);
+    this.loadingOverlay.begin({
+      title: t('loading.replaying'),
+      subtitle: isInPlace && this.currentPuzzleMeta
+        ? this.formatLoadingSubtitle(this.currentPuzzleMeta.title, inPlaceTiles)
+        : undefined,
+      stage: isInPlace ? t('loading.stage.tiles') : t('loading.stage.storage'),
+      progress: isInPlace ? 0.1 : null,
+      immediate: isLargeInPlace,
+    });
 
-      const nextStats = archiveAndStartNextRun(this.currentPuzzleMeta.stats, this.jigsaw.totalTiles, now);
-      const groupsLeft = this.jigsaw.getTileGroupsLeft();
-      const nextMeta: StoredPuzzleMeta = {
-        ...this.currentPuzzleMeta,
-        totalTiles: this.jigsaw.totalTiles,
-        groupsLeft,
-        progress: calculateProgress(this.jigsaw.totalTiles, groupsLeft),
-        updatedAt: now,
-        stats: nextStats,
-      };
-      this.currentPuzzleMeta = nextMeta;
-      this.clearUndoHistory();
-      this.sessionCountedForCurrentPuzzle = false;
-      this.unsavedPlayTimeMs = 0;
-      this.playTimer.reset(false);
-      this.clearViewHistory();
-      this.viewAll(false, false);
-      this.invalidateSceneCache();
-      this.adjustBoxButtons();
-      this.updateStatus();
-      this.updateStatusTimer();
-      this.draw();
-
-      const bytes = this.jigsaw.serialize();
-      const bufferCopy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-      await this.repo.savePuzzle(nextMeta, {
-        puzzleId: nextMeta.id,
-        jgwBytes: bufferCopy,
-        viewMatrix: this.getViewMatrixTuple(),
-        background: this.getCurrentBackgroundConfig(),
-        boxNames: this.jigsaw.getBoxNames(),
-      });
-      await this.repo.setLastOpenedPuzzleId(nextMeta.id);
-      this.autoSave.reset('saved');
-      this.syncTimerEnvironment();
-      return;
-    }
-
-    // Load target puzzle from repository (Cases B & C)
-    const loaded = await this.repo.loadPuzzle(puzzleId);
-    if (!loaded) {
-      await appDialog.alert({
-        title: t('common.error'),
-        message: t('app.error.loadLibrary'),
-        tone: 'error',
-      });
-      return;
-    }
+    let loadedJigsaw: Jigsaw | null = null;
+    let preparedRenderer: JigsawRenderer | null = null;
 
     try {
+      if (isLargeInPlace) {
+        await this.loadingOverlay.ensureVisibleAndPaint();
+      }
+      await this.autoSave.flush();
+      const now = Date.now();
+
+      // Case A: In-place replay of currently open puzzle
+      if (isInPlace && this.jigsaw && this.currentPuzzleMeta) {
+        this.flushPlayTime();
+        this.cancelCompletionCelebration(false);
+        this.clearLiftAnimation();
+        this.disposeSceneCache();
+
+        for (const tile of this.jigsaw.getAllTiles()) {
+          tile.dispose();
+        }
+        this.jigsawRenderer?.invalidateTileAtlas();
+        this.jigsaw.resetWithSamePieces(options.moveToGrid, options.rotate, true);
+
+        if (this.jigsawRenderer && !this.contextLost && !this.gl.isContextLost()) {
+          this.loadingOverlay.update({
+            stage: t('loading.stage.graphics'),
+            progress: 0.25,
+          });
+          await this.jigsawRenderer.ensureTileAtlasAsync(this.gl, (done, total) => {
+            const ratio = total > 0 ? done / total : 1;
+            this.loadingOverlay.update({
+              stage: total > 0
+                ? t('loading.stage.graphicsCount', { done, total })
+                : t('loading.stage.graphics'),
+              progress: 0.25 + ratio * 0.65,
+            });
+          });
+        }
+
+        const nextStats = archiveAndStartNextRun(this.currentPuzzleMeta.stats, this.jigsaw.totalTiles, now);
+        const groupsLeft = this.jigsaw.getTileGroupsLeft();
+        const nextMeta: StoredPuzzleMeta = {
+          ...this.currentPuzzleMeta,
+          totalTiles: this.jigsaw.totalTiles,
+          groupsLeft,
+          progress: calculateProgress(this.jigsaw.totalTiles, groupsLeft),
+          updatedAt: now,
+          stats: nextStats,
+        };
+        this.currentPuzzleMeta = nextMeta;
+        this.clearUndoHistory();
+        this.sessionCountedForCurrentPuzzle = false;
+        this.unsavedPlayTimeMs = 0;
+        this.playTimer.reset(false);
+        this.clearViewHistory();
+        this.viewAll(false, false);
+        this.invalidateSceneCache();
+        this.adjustBoxButtons();
+        this.updateStatus();
+        this.updateStatusTimer();
+        this.drawNow();
+
+        this.loadingOverlay.update({
+          stage: t('loading.stage.saving'),
+          progress: 0.94,
+        });
+        const bytes = this.jigsaw.serialize();
+        const bufferCopy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+        await this.repo.savePuzzle(nextMeta, {
+          puzzleId: nextMeta.id,
+          jgwBytes: bufferCopy,
+          viewMatrix: this.getViewMatrixTuple(),
+          background: this.getCurrentBackgroundConfig(),
+          boxNames: this.jigsaw.getBoxNames(),
+        });
+        await this.repo.setLastOpenedPuzzleId(nextMeta.id);
+        this.autoSave.reset('saved');
+        return;
+      }
+
+      // Load target puzzle from repository (Cases B & C)
+      const loaded = await this.repo.loadPuzzle(puzzleId);
+      if (!loaded) {
+        this.loadingOverlay.end();
+        await appDialog.alert({
+          title: t('common.error'),
+          message: t('app.error.loadLibrary'),
+          tone: 'error',
+        });
+        return;
+      }
+
+      const isLarge = loaded.meta.totalTiles >= JigsawApp.IMMEDIATE_LOADING_TILES_THRESHOLD;
+      this.loadingOverlay.update({
+        subtitle: this.formatLoadingSubtitle(loaded.meta.title, loaded.meta.totalTiles),
+        stage: t('loading.stage.image'),
+        progress: 0.08,
+      });
+      if (isLarge) {
+        await this.loadingOverlay.ensureVisibleAndPaint();
+      }
+
       const img = await blobToImage(loaded.image.blob);
       const canvasImg = resizeImageIfTooBig(img, this.maxTextureSize);
-      const { jigsaw } = Jigsaw.deserialize(loaded.meta.jgwFileName, loaded.state.jgwBytes, canvasImg);
+
+      this.loadingOverlay.update({
+        stage: t('loading.stage.tiles'),
+        progress: 0.14,
+      });
+      const { jigsaw } = await Jigsaw.deserializeAsync(
+        loaded.meta.jgwFileName,
+        loaded.state.jgwBytes,
+        canvasImg,
+        (done, total) => {
+          const ratio = total > 0 ? done / total : 1;
+          this.loadingOverlay.update({
+            stage: total > 0
+              ? t('loading.stage.tilesCount', { done, total })
+              : t('loading.stage.tiles'),
+            progress: 0.14 + ratio * 0.42,
+          });
+        }
+      );
+      loadedJigsaw = jigsaw;
       jigsaw.applyBoxNames(loaded.state.boxNames);
       jigsaw.resetWithSamePieces(options.moveToGrid, options.rotate, true);
 
       const totalTiles = jigsaw.totalTiles;
       const groupsLeft = jigsaw.getTileGroupsLeft();
+
+      const renderer = await this.prepareRendererForJigsaw(jigsaw, 0.56, 0.9);
+      preparedRenderer = renderer;
+
+      this.loadingOverlay.update({
+        stage: t('loading.stage.saving'),
+        progress: 0.93,
+      });
+
       const bytes = jigsaw.serialize();
       const bufferCopy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 
@@ -1550,7 +1936,9 @@ class JigsawApp {
       this.currentPuzzleMeta = nextMeta;
       this.currentStoredImage = loaded.image;
       this.applyBackgroundConfig(loaded.state.background);
-      this.setJigsaw(jigsaw);
+      this.setJigsaw(jigsaw, undefined, renderer, true);
+      loadedJigsaw = null;
+      preparedRenderer = null;
 
       await this.repo.savePuzzle(nextMeta, {
         puzzleId: nextMeta.id,
@@ -1563,11 +1951,18 @@ class JigsawApp {
       this.unsavedPlayTimeMs = 0;
       this.autoSave.reset('saved');
     } catch (err) {
+      preparedRenderer?.dispose();
+      loadedJigsaw?.dispose();
+      this.loadingOverlay.end();
       await appDialog.alert({
         title: t('common.error'),
         message: t('app.error.replay', { msg: (err as Error).message }),
         tone: 'error',
       });
+    } finally {
+      this.loadingOverlay.end();
+      this.isLoadingPuzzle = false;
+      this.syncTimerEnvironment();
     }
   }
 
@@ -1721,14 +2116,19 @@ class JigsawApp {
     }
   }
 
-  private setJigsaw(jigsaw: Jigsaw, savedViewMatrix?: ViewMatrixTuple): void {
+  private setJigsaw(
+    jigsaw: Jigsaw,
+    savedViewMatrix?: ViewMatrixTuple,
+    preparedRenderer?: JigsawRenderer,
+    immediateDraw = false
+  ): void {
     this.cancelCompletionCelebration(false);
     this.jigsawRenderer?.dispose();
     if (this.jigsaw) this.jigsaw.dispose();
     this.disposeSceneCache();
     this.clearLiftAnimation();
     this.jigsaw = jigsaw;
-    this.jigsawRenderer = new JigsawRenderer(jigsaw);
+    this.jigsawRenderer = preparedRenderer ?? new JigsawRenderer(jigsaw);
     this.leftDown = false;
     this.rightDown = false;
     this.middleDown = false;
@@ -1764,7 +2164,11 @@ class JigsawApp {
     }
     this.updateViewHistoryButtons();
     this.invalidateSceneCache();
-    this.draw();
+    if (immediateDraw) {
+      this.drawNow();
+    } else {
+      this.draw();
+    }
   }
 
   private clearWheelUndoCoalescing(): void {
@@ -1794,6 +2198,7 @@ class JigsawApp {
   }
 
   private isAnyModalOpen(): boolean {
+    if (this.loadingOverlay?.isActive()) return true;
     return ['#modal-app-dialog', '#modal-new', '#modal-library', '#modal-jgw-image', '#modal-path', '#modal-colors', '#modal-stats', '#modal-replay', '#modal-help'].some((sel) => {
       const el = document.querySelector(sel);
       return Boolean(el && !el.classList.contains('hidden'));
@@ -2206,12 +2611,14 @@ class JigsawApp {
 
     // Global Drag & Drop for images, .jgwz and .jgw files
     window.addEventListener('dragenter', (e) => {
+      if (this.loadingOverlay.isActive()) return;
       if (!e.dataTransfer?.types.includes('Files')) return;
       e.preventDefault();
       this.dragCounter++;
       this.dropOverlay.classList.remove('hidden');
     });
     window.addEventListener('dragover', (e) => {
+      if (this.loadingOverlay.isActive()) return;
       if (!e.dataTransfer?.types.includes('Files')) return;
       e.preventDefault();
     });
@@ -2222,6 +2629,10 @@ class JigsawApp {
     window.addEventListener('drop', (e) => {
       this.dragCounter = 0;
       this.dropOverlay.classList.add('hidden');
+      if (this.loadingOverlay.isActive()) {
+        e.preventDefault();
+        return;
+      }
       // If dropped directly inside a modal dropzone, let its own handler take it
       if ((e.target as HTMLElement | null)?.closest('#new-dropzone, #jgw-image-dropzone')) return;
       if (!e.dataTransfer?.files || e.dataTransfer.files.length === 0) return;
@@ -2231,6 +2642,7 @@ class JigsawApp {
 
     // Clipboard paste (Ctrl+V) for images
     window.addEventListener('paste', (e) => {
+      if (this.loadingOverlay.isActive()) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const items = e.clipboardData?.items;
       if (!items) return;
@@ -2761,6 +3173,7 @@ class JigsawApp {
   }
 
   private onKeyDown(e: KeyboardEvent): void {
+    if (this.loadingOverlay.isActive()) return;
     if ((e.ctrlKey || e.metaKey) && !e.altKey) {
       const key = e.key.toLowerCase();
       if (key === 's') {

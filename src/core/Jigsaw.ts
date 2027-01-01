@@ -1,8 +1,9 @@
+import { ProgressCallback } from './AsyncTask';
 import { Bounds } from './Bounds';
 import { Box, DEFAULT_BOX_COUNT, MAX_BOX_COUNT, sanitizeBoxName, sanitizeBoxNames } from './Box';
 import type { BoxNamesMap } from '../storage/types';
-import { buildNewJigsawData, resizeImageIfTooBig } from './JigsawFactory';
-import { deserializeJgwData, peekJgwPictureName, serializeJgw } from './JgwSerializer';
+import { buildNewJigsawData, buildNewJigsawDataAsync, resizeImageIfTooBig } from './JigsawFactory';
+import { deserializeJgwData, deserializeJgwDataAsync, peekJgwPictureName, serializeJgw } from './JgwSerializer';
 import { Settings } from './Settings';
 import { Tile, TileConnectionState } from './Tile';
 import { TileGroup } from './TileGroup';
@@ -103,6 +104,21 @@ export class Jigsaw {
     outline?: Point[] | null
   ): Jigsaw {
     return Jigsaw.fromInitData(buildNewJigsawData(name, image, nx, ny, moveToGrid, rotate, shuffle, outline));
+  }
+
+  public static async createNewAsync(
+    name: string,
+    image: PuzzleImageSource,
+    nx: number,
+    ny: number,
+    moveToGrid = true,
+    rotate = true,
+    shuffle = true,
+    outline?: Point[] | null,
+    onProgress?: ProgressCallback
+  ): Promise<Jigsaw> {
+    const data = await buildNewJigsawDataAsync(name, image, nx, ny, moveToGrid, rotate, shuffle, outline, onProgress);
+    return Jigsaw.fromInitData(data);
   }
 
   public static fromInitData(data: JigsawInitData): Jigsaw {
@@ -1067,6 +1083,19 @@ export class Jigsaw {
     image: PuzzleImageSource
   ): { jigsaw: Jigsaw; expectedPictureName: string } {
     const { data, expectedPictureName } = deserializeJgwData(filename, buffer, image);
+    return {
+      jigsaw: Jigsaw.fromInitData(data),
+      expectedPictureName,
+    };
+  }
+
+  public static async deserializeAsync(
+    filename: string,
+    buffer: ArrayBuffer,
+    image: PuzzleImageSource,
+    onProgress?: ProgressCallback
+  ): Promise<{ jigsaw: Jigsaw; expectedPictureName: string }> {
+    const { data, expectedPictureName } = await deserializeJgwDataAsync(filename, buffer, image, onProgress);
     return {
       jigsaw: Jigsaw.fromInitData(data),
       expectedPictureName,

@@ -1,3 +1,4 @@
+import { createTaskYielder, ProgressCallback } from '../core/AsyncTask';
 import { Box } from '../core/Box';
 import type { LightSweepState } from '../core/CompletionCelebration';
 import { Jigsaw } from '../core/Jigsaw';
@@ -177,6 +178,108 @@ export class JigsawRenderer {
       totalCeFloats += ce.length;
     }
 
+    this.uploadTileAtlasChunks(
+      gl,
+      tiles,
+      triMeshes,
+      dcChunks,
+      ceChunks,
+      ceKeys,
+      totalTriVertFloats,
+      totalTriIndices,
+      totalDcFloats,
+      totalCeFloats
+    );
+  }
+
+  /**
+   * Pre-uploads the puzzle texture and builds the shared WebGL geometry atlas
+   * cooperatively across frames so large puzzles don't freeze the UI on first draw.
+   */
+  public async prepareResourcesAsync(
+    gl: WebGL2RenderingContext,
+    onProgress?: ProgressCallback
+  ): Promise<void> {
+    if (gl.isContextLost()) return;
+    this.getImageTexture(gl);
+    await this.ensureTileAtlasAsync(gl, onProgress);
+  }
+
+  public async ensureTileAtlasAsync(
+    gl: WebGL2RenderingContext,
+    onProgress?: ProgressCallback
+  ): Promise<void> {
+    if (this._atlasGl === gl || gl.isContextLost()) return;
+    this.disposeTileAtlas();
+
+    const tiles = this.jigsaw.getAllTiles();
+    if (tiles.length === 0) {
+      this._atlasGl = gl;
+      onProgress?.(0, 0);
+      return;
+    }
+
+    onProgress?.(0, tiles.length);
+    const yielder = createTaskYielder(40);
+
+    const triMeshes: IndexedTriangulation[] = new Array(tiles.length);
+    const dcChunks: Float32Array[] = new Array(tiles.length);
+    const ceChunks: Float32Array[] = new Array(tiles.length);
+    const ceKeys: string[] = new Array(tiles.length);
+
+    let totalTriVertFloats = 0;
+    let totalTriIndices = 0;
+    let totalDcFloats = 0;
+    let totalCeFloats = 0;
+
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      const tri = t.getTriangleMeshData();
+      const dc = t.buildDieCutVertexData();
+      const ce = t.buildCutEdgeVertexData();
+      triMeshes[i] = tri;
+      dcChunks[i] = dc;
+      ceChunks[i] = ce;
+      ceKeys[i] = t.outlineKey();
+      totalTriVertFloats += tri.vertices.length;
+      totalTriIndices += tri.indices.length;
+      totalDcFloats += dc.length;
+      totalCeFloats += ce.length;
+
+      if ((i & 15) === 15 && (await yielder.maybeYield())) {
+        if (gl.isContextLost()) return;
+        onProgress?.(i + 1, tiles.length);
+      }
+    }
+
+    if (gl.isContextLost()) return;
+    this.uploadTileAtlasChunks(
+      gl,
+      tiles,
+      triMeshes,
+      dcChunks,
+      ceChunks,
+      ceKeys,
+      totalTriVertFloats,
+      totalTriIndices,
+      totalDcFloats,
+      totalCeFloats
+    );
+    onProgress?.(tiles.length, tiles.length);
+  }
+
+  private uploadTileAtlasChunks(
+    gl: WebGL2RenderingContext,
+    tiles: readonly Tile[],
+    triMeshes: readonly IndexedTriangulation[],
+    dcChunks: readonly Float32Array[],
+    ceChunks: readonly Float32Array[],
+    ceKeys: readonly string[],
+    totalTriVertFloats: number,
+    totalTriIndices: number,
+    totalDcFloats: number,
+    totalCeFloats: number
+  ): void {
     const totalTriVerts = totalTriVertFloats >>> 1;
     const useUint32 = totalTriVerts > 65535;
     const indexType = useUint32 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
@@ -216,7 +319,7 @@ export class JigsawRenderer {
     }
 
     const uploadAtlas = (
-      chunks: Float32Array[],
+      chunks: readonly Float32Array[],
       totalFloats: number,
       createVao: (g: WebGL2RenderingContext, vbo: WebGLBuffer) => WebGLVertexArrayObject
     ): { vbo: WebGLBuffer | null; vao: WebGLVertexArrayObject | null } => {

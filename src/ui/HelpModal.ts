@@ -277,6 +277,7 @@ export const HELP_SECTIONS_DE: readonly HelpSection[] = [
         bullets: [
           'Meine Puzzles: Suche nach Namen, Urhebern oder Stanzform/Vorlage, filtere nach „In Arbeit“ oder „Fertig“ und sortiere nach zuletzt gespielt, Name oder Fortschritt. Auf gespeicherten Puzzles zeigt ein klickbares Badge die verwendete Stanzform (Vorlage, Whimsy-Thema, Außenform) und öffnet die exakten Einstellungen im Stanzform-Editor.',
           'Aktionen pro Puzzle: „Spielen“ lädt den Stand, „↻“ startet dasselbe Puzzle mit exakt den gleichen Teilen neu, „Neu“ startet dasselbe Bild mit neuer Teilezahl/Stanzform, „✎“ benennt um, „Export“ lädt eine .jgwz-Datei herunter und „Löschen“ entfernt das Puzzle.',
+          'Ladefortschritt bei großen Puzzles: Beim Öffnen, Erstellen, Importieren oder Neu-Mischen großer Puzzles zeigt ein Lade-Overlay den aktuellen Fortschritt (Teile- und Grafikaufbau) an, während die Oberfläche reaktionsfähig bleibt.',
           'Meine Bilder: Übersicht aller gespeicherten Bilder inkl. Auflösung und Wiederverwendung für neue Puzzles.',
           'Speicheranzeige: Oben im Bibliotheksfenster siehst du, wie viel lokalen Browser-Speicher deine Puzzles belegen.',
         ],
@@ -650,6 +651,7 @@ export const HELP_SECTIONS_EN: readonly HelpSection[] = [
         bullets: [
           'My Puzzles: Search by title, author, or cut preset, filter by status (“In progress” / “Done”), and sort by recent, name, or progress. Click the cut badge on any card to inspect its exact parameters in the Shape Editor.',
           'Per-puzzle actions: Play, replay exact same pieces (↻), start new from same image, rename (✎), export .jgwz (↓), or delete (🗑).',
+          'Loading progress for large puzzles: When opening, creating, importing, or replaying large puzzles, a progress overlay shows live piece and graphics preparation while keeping the interface responsive.',
           'My Images: View all stored images with resolution suitability and start new puzzles from them.',
           'Storage pill: Shows how much local browser storage your library uses.',
         ],

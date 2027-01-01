@@ -29,6 +29,24 @@ export const en: Record<MessageKey, string> = {
   'common.empty': 'Empty',
   'common.emptyLower': 'empty',
 
+  // Loading overlay
+  'loading.opening': 'Opening puzzle…',
+  'loading.creating': 'Creating new puzzle…',
+  'loading.importing': 'Importing puzzle…',
+  'loading.replaying': 'Shuffling puzzle…',
+  'loading.stage.storage': 'Loading save data & image…',
+  'loading.stage.image': 'Preparing image…',
+  'loading.stage.unpack': 'Unpacking archive…',
+  'loading.stage.generate': 'Generating puzzle pieces…',
+  'loading.stage.generateCount': 'Generating puzzle pieces… ({done} / {total})',
+  'loading.stage.tiles': 'Preparing puzzle pieces…',
+  'loading.stage.tilesCount': 'Preparing puzzle pieces… ({done} / {total})',
+  'loading.stage.graphics': 'Building graphics & die-cut edges…',
+  'loading.stage.graphicsCount': 'Building graphics & die-cut edges… ({done} / {total})',
+  'loading.stage.saving': 'Saving puzzle…',
+  'loading.stage.rendering': 'Rendering board…',
+  'loading.subtitlePieces': '{title} · {pieces}',
+
   // Plural / counts
   'count.pieceOne': '1 piece',
   'count.pieceMany': '{n} pieces',
