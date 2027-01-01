@@ -1,7 +1,7 @@
 {
   "name": "jigsaw-workshop",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "WebGL 2 jigsaw puzzle web application with custom cut styles, woodcut whimsies, sorting boxes, and local library",
   "license": "MIT",
   "repository": {
